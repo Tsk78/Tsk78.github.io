@@ -142,7 +142,7 @@ function hud(t) {
     const size = small ? 56 : Math.min(120, vw * 0.08);
     r.font = `700 ${size}px ${CONFIG.fontFamily}`;
     r.textBaseline = 'top';
-    r.fillStyle = hsv(40, 0.85, 0.95 * a);
+    r.fillStyle = hsv(40, 0.9, 0.8 * a);
     r.strokeStyle = r.fillStyle; r.lineWidth = size * 0.06; r.lineJoin = 'round';
     let tx = R.cw * 2;
     for (const ch of 'TSK78') {
@@ -150,7 +150,7 @@ function hud(t) {
       tx += r.measureText(ch).width + size * 0.16;
     }
     const row = Math.ceil((R.ch * 1.5 + size * 0.95) / R.ch) + 1;
-    if (a > 0.5) R.text(2, row, small ? ' SURAJ // PROJECTS MAP ' : ' SURAJ // FOLLOW THE ROADS TO MY PROJECTS ', a > 0.9 ? L - 2 : 5);
+    if (a > 0.5) R.text(2, row, small ? ' SURAJ // PROJECTS MAP ' : ' SURAJ // FOLLOW THE ROADS TO MY PROJECTS ', a > 0.9 ? L - 4 : 5);
     const hint = touchFirst || small ? ' tap the map to walk ' : ' move the cursor to walk  |  keys 1-6 travel  |  C colour ';
     const k = Math.floor(Math.min(1, exploreT / 1.2) * hint.length);
     if (mode === 'explore') R.text(Math.floor((R.cols - hint.length) / 2), R.rows - 3, hint.slice(0, k), 6 + Math.round(2 * Math.sin(t * 2)));
