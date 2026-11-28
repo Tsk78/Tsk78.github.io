@@ -60,12 +60,13 @@ function projectNear(wx, wy) {
 }
 
 function aim() {
-  if (mode !== 'explore' || !pointer) return;
+  if (mode !== 'explore' || !pointer || !vw) return;
   const w = toWorld(pointer.x, pointer.y);
+  if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) return;
   const p = projectNear(w.x, w.y);
   if (p) { const l = nodeLoc(graph, p.node); knight.setTarget(l.e, l.d); return; }
   const n = nearest(graph, w.x, w.y);
-  knight.setTarget(n.e, n.d);
+  if (n) knight.setTarget(n.e, n.d);
 }
 
 function travelTo(p) {
@@ -176,7 +177,7 @@ function labels(t, dt) {
     const v = show ? (labelT.get(p.id) || 0) + dt : 0;
     labelT.set(p.id, v);
     if (!show) continue;
-    const text = ` [${p.key}] ${p.title.toUpperCase()} `;
+    const text = ` [${p.key}] ${p.title.toUpperCase().replace(/[^\x20-\x7e]/g, '-')} `;
     const chars = Math.min(text.length, Math.floor(v * 40));
     const [cx, cy] = R.worldToCell(cam, p.label.x, p.label.y);
     R.text(cx - Math.floor(text.length / 2), cy, text.slice(0, chars), L - 1);
@@ -255,14 +256,8 @@ function frame(now) {
       swordStone(ctx);
     }
   }
-  if (mode === 'explore') {
-    // soft halo of darkness around the knight so he pops off the roads
-    const h = ctx.createRadialGradient(knight.x, knight.y - 80, 10, knight.x, knight.y - 80, 85);
-    h.addColorStop(0, 'rgba(0,0,0,0.5)'); h.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = h; ctx.fillRect(knight.x - 90, knight.y - 170, 180, 180);
-  }
-  if (knight.swordMode === 'stone') knight.drawStoneSword(ctx);
-  knight.draw(ctx);
+  if (knight.swordMode === 'stone') knight.drawStoneSword(R.lctx);
+  knight.draw(R.lctx);
   if (mode === 'intro') fx.draw(ctx, info, introT, knight);
 
   // target marker while walking

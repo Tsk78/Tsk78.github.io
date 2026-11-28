@@ -78,7 +78,7 @@ export function nearest(graph, x, y) {
       if (d < bd) { bd = d; best = { e: ei, d: e.cum[j], x: p.x, y: p.y }; }
     });
   });
-  best.dist = Math.sqrt(bd);
+  if (best) best.dist = Math.sqrt(bd);
   return best;
 }
 

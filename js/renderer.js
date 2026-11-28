@@ -30,6 +30,11 @@ export class AsciiRenderer {
     this.rctx = this.raster.getContext('2d', { willReadFrequently: true });
     this.bg = document.createElement('canvas');
     this.bctx = this.bg.getContext('2d');
+    // Sprite layer (the knight): drawn separately and rendered with its own
+    // dense glyph ramp so it reads clearly in front of anything.
+    this.layer = document.createElement('canvas');
+    this.lctx = this.layer.getContext('2d', { willReadFrequently: true });
+    this.spriteRamp = [...' .:-=+*#%@@'].map((c) => c.charCodeAt(0));
     this.phrase = [...CONFIG.phrase].map((c) => c.charCodeAt(0));
     this.bgKey = '';
     this.textRgb = hexToRgb(CONFIG.theme.text);
@@ -58,8 +63,8 @@ export class AsciiRenderer {
     this.glow.style.width = this.main.style.width;
     this.glow.style.height = this.main.style.height;
 
-    this.raster.width = this.bg.width = this.cols;
-    this.raster.height = this.bg.height = this.rows;
+    this.raster.width = this.bg.width = this.layer.width = this.cols;
+    this.raster.height = this.bg.height = this.layer.height = this.rows;
 
     const n = this.cols * this.rows;
     this.prev = new Int32Array(n).fill(-1);
@@ -140,6 +145,10 @@ export class AsciiRenderer {
     r.fillRect(0, 0, this.cols, this.rows);
     r.drawImage(this.bg, 0, 0);
     this.worldTf(r, cam);
+    const l = this.lctx;
+    l.setTransform(1, 0, 0, 1, 0, 0);
+    l.clearRect(0, 0, this.cols, this.rows);
+    this.worldTf(l, cam);
     this.ovCode.fill(0);
     return r;
   }
@@ -160,6 +169,8 @@ export class AsciiRenderer {
   present(revealT = null) {
     const { cols, rows, cwD, chD } = this;
     const data = this.rctx.getImageData(0, 0, cols, rows).data;
+    const sdata = this.lctx.getImageData(0, 0, cols, rows).data;
+    const SR = this.spriteRamp, SRn = SR.length - 1;
     const L = CONFIG.levels, thr = CONFIG.threshold;
     const mono = CONFIG.theme.mode === 'mono';
     const m = this.mctx, ph = this.phrase, plen = ph.length;
@@ -181,7 +192,14 @@ export class AsciiRenderer {
         let r = data[o], g = data[o + 1], b = data[o + 2];
         let code, lvl;
         const ov = this.ovCode[i];
-        if (ov) {
+        const sa = sdata[o + 3];
+        if (!ov && sa > 110) {
+          // sprite cell: its own colour, brightness-ramped dense glyphs
+          r = sdata[o]; g = sdata[o + 1]; b = sdata[o + 2];
+          lvl = LUT[r > g ? (r > b ? r : b) : (g > b ? g : b)];
+          code = SR[Math.max(1, Math.round((lvl / (L - 1)) * SRn))];
+          if (lvl && lvl < 3) lvl = 3;
+        } else if (ov) {
           code = ov; lvl = ov === 32 ? 0 : this.ovLvl[i];
           if (!mono && lvl) { const k = lvl / (L - 1); r = tr * k; g = tg * k; b = tb * k; }
         } else {

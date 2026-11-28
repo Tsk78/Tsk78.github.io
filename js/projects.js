@@ -8,7 +8,7 @@ export const PROJECTS = [
     desc: "Hi, I'm Suraj. Welcome to my realm. Every road out of this castle leads to something I've built. Walk the paths to explore.",
     tags: ['about', 'builder'],
     link: { label: 'github.com/Tsk78', url: 'https://github.com/Tsk78' },
-    label: { x: 800, y: 326 },
+    label: { x: 1000, y: 440 },
   },
   {
     key: '2', node: 5, id: 'keyglance',
