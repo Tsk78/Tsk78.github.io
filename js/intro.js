@@ -27,7 +27,7 @@ export const T = {
 };
 
 const P = (o) => ({ ...STAND, ...o });
-const KNEEL = P({ hx: -2, hy: -34, lean: 0.18, ffx: 18, ffy: 0, fbx: -30, fby: 0, hfx: 24, hfy: -33, hbx: 14, hby: -36, head: 0.4, sw: Math.PI / 2, cape: 0.1 });
+const KNEEL = P({ hx: -2, hy: -34, lean: 0.18, ffx: 18, ffy: 0, fbx: -30, fby: 0, fba: 0.6, hfx: 24, hfy: -33, hbx: 14, hby: -36, head: 0.4, sw: Math.PI / 2, cape: 0.1 });
 const GRIP = P({ hy: -55, lean: 0.22, ffx: 10, fbx: -12, hfx: 34, hfy: -75, hbx: 33, hby: -69, head: 0.2, sw: Math.PI / 2 });
 const STRAIN = P({ ...GRIP, hy: -50, lean: -0.08, ffx: 14, fbx: -18, head: -0.1 });
 const YANK = P({ hy: -58, lean: -0.18, ffx: 12, fbx: -14, hfx: 26, hfy: -117, hbx: 22, hby: -111, head: -0.25, sw: Math.PI / 2, cape: 0.5 });

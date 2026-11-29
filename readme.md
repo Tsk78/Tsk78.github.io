@@ -6,12 +6,15 @@ ends at a landmark that opens a project card.
 
 Every frame is drawn with ordinary canvas shapes onto a tiny hidden canvas (one
 pixel per text cell). Each pixel's brightness then picks a glyph from the phrase
-`Tsk78Suraj`, drawn in amber. Press **C** to switch to full colour.
+`Tsk78Suraj`, drawn in amber. The colour mode (button bottom-right, or **C**)
+renders a dusk palette as a bead-mosaic: each cell is a tinted tile with a
+lighter glyph on top. The knight is drawn on his own layer with dense glyphs,
+a walk cycle with heel-strike/toe-off, and a cloth-simulated cape.
 
 ## Controls
 - Move the cursor (or tap) to walk the roads
 - `1`-`6` fast-travel to a landmark, `Esc` closes a card
-- `C` toggles amber / full colour
+- `C` or the corner button toggles amber / colour (remembered per browser)
 - Any key or click skips the intro
 
 ## Editing

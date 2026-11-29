@@ -51,6 +51,7 @@ export class AsciiRenderer {
     this.cols = Math.ceil(vw / this.cw);
     this.rows = Math.ceil(vh / this.ch);
     this.cwD = Math.round(this.cw * dpr);
+    this.gap = Math.max(1, Math.round(dpr * 0.6));
     this.chD = Math.round(this.ch * dpr);
 
     this.main.width = this.cols * this.cwD;
@@ -129,7 +130,7 @@ export class AsciiRenderer {
   }
 
   begin(cam, drawStatic) {
-    const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.s.toFixed(4)}|${this.cols}|${this.rows}`;
+    const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.s.toFixed(4)}|${this.cols}|${this.rows}|${CONFIG.theme.mode}`;
     if (key !== this.bgKey) {
       const b = this.bctx;
       b.setTransform(1, 0, 0, 1, 0, 0);
@@ -193,6 +194,7 @@ export class AsciiRenderer {
         let code, lvl;
         const ov = this.ovCode[i];
         const sa = sdata[o + 3];
+        let strong = true;
         if (!ov && sa > 110) {
           // sprite cell: its own colour, brightness-ramped dense glyphs
           r = sdata[o]; g = sdata[o + 1]; b = sdata[o + 2];
@@ -205,6 +207,7 @@ export class AsciiRenderer {
         } else {
           lvl = LUT[r > g ? (r > b ? r : b) : (g > b ? g : b)];
           code = lvl <= 1 ? 46 : lvl === 2 ? 58 : ph[(x + y * 7) % plen];
+          strong = lvl >= 5;
           if (revealT !== null && revealT < this.revealAt[i]) {
             if (revealT > this.revealAt[i] - 0.55 && (lvl > 0 || Math.random() < 0.04)) {
               code = 33 + ((Math.random() * 94) | 0);
@@ -214,9 +217,11 @@ export class AsciiRenderer {
           }
         }
         let key = 0;
-        if (lvl) {
-          key = mono ? (code - 32) * L + lvl
-            : ((code << 12) | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)) + 1;
+        if (mono) { if (lvl) key = (code - 32) * L + lvl; }
+        else {
+          // colour mosaic: every lit cell gets a tile, bright cells also a glyph
+          const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+          if (mx > 10) key = (((lvl && strong ? code : 1) << 15) | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)) + 1;
         }
         if (key !== this.prev[i]) {
           this.changed++;
@@ -226,9 +231,16 @@ export class AsciiRenderer {
           if (key) {
             if (mono) m.drawImage(this.atlas, (code - 32) * cwD, lvl * chD, cwD, chD, px, py, cwD, chD);
             else {
-              const boost = 1.25;
-              m.fillStyle = `rgb(${Math.min(255, ((r >> 4) * 17) * boost)},${Math.min(255, ((g >> 4) * 17) * boost)},${Math.min(255, ((b >> 4) * 17) * boost)})`;
-              m.fillText(String.fromCharCode(code), px + cwD / 2, py + chD / 2 + this.dpr * 0.5);
+              const qr = (r >> 3) << 3, qg = (g >> 3) << 3, qb = (b >> 3) << 3;
+              m.fillStyle = `rgb(${(qr * 0.72) | 0},${(qg * 0.72) | 0},${(qb * 0.72) | 0})`;
+              m.fillRect(px + this.gap, py + this.gap, cwD - this.gap, chD - this.gap);
+              if (lvl && strong) {
+                // glyph: same hue, lifted toward full brightness
+                // a lighter tint of the tile: reads as texture, like a bead mosaic
+                const w = sa > 110 && !ov ? 0.45 : 0.3;
+                m.fillStyle = `rgb(${(qr + (255 - qr) * w) | 0},${(qg + (255 - qg) * w) | 0},${(qb + (255 - qb) * w) | 0})`;
+                m.fillText(String.fromCharCode(code), px + cwD / 2, py + chD / 2 + this.dpr * 0.5);
+              }
             }
           }
         }

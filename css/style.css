@@ -159,3 +159,24 @@ html, body {
 
 .noscript { padding: 24px; }
 .noscript a { color: var(--amber); }
+
+/* ------------------------------------------------------- colour switch */
+#mode-toggle {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  background: rgba(10, 6, 0, 0.75);
+  border: 1px solid var(--amber-dim);
+  color: var(--amber);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  cursor: pointer;
+  text-shadow: 0 0 6px rgba(255, 176, 0, 0.5);
+}
+#mode-toggle:hover, #mode-toggle:focus-visible { border-color: var(--amber); outline: none; color: var(--amber-hi); }
+#mode-toggle[aria-pressed="true"] { color: #ffb3c7; border-color: #a0506a; text-shadow: 0 0 6px rgba(255, 140, 170, 0.5); }
+@media (max-width: 700px) {
+  #mode-toggle { bottom: auto; top: calc(12px + env(safe-area-inset-top, 0px)); }
+}

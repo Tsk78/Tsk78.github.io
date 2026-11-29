@@ -26,5 +26,5 @@ export const CONFIG = {
 
   world: { w: 1600, h: 900 },
   knightScale: 1.4,
-  speed: 190,           // knight walking speed (world px / s)
+  speed: 150,           // knight walking speed (world px / s)
 };

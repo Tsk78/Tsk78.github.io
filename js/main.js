@@ -125,12 +125,22 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && openP) { dismissed = openP; closePanel(); }
   const p = PROJECTS.find((q) => q.key === e.key);
   if (p) travelTo(p);
-  if (e.key === 'c' || e.key === 'C') {
-    CONFIG.theme.mode = CONFIG.theme.mode === 'mono' ? 'color' : 'mono';
-    R.invalidate();
-  }
+  if (e.key === 'c' || e.key === 'C') setMode(CONFIG.theme.mode === 'mono' ? 'color' : 'mono');
 });
 addEventListener('resize', () => { resize(); camX = null; });
+
+// amber / colour switch (remembered per browser)
+const modeBtn = document.getElementById('mode-toggle');
+function setMode(m) {
+  CONFIG.theme.mode = m;
+  if (vw) R.invalidate();
+  modeBtn.textContent = m === 'mono' ? '[ amber ]' : '[ colour ]';
+  modeBtn.setAttribute('aria-pressed', String(m === 'color'));
+  try { localStorage.setItem('tsk78-mode', m); } catch (e) { /* storage blocked */ }
+}
+modeBtn.addEventListener('click', () => setMode(CONFIG.theme.mode === 'mono' ? 'color' : 'mono'));
+try { const m = localStorage.getItem('tsk78-mode'); if (m === 'mono' || m === 'color') CONFIG.theme.mode = m; } catch (e) { /* ignore */ }
+setMode(CONFIG.theme.mode);
 
 // ------------------------------------------------------------------ HUD
 function hud(t) {
@@ -152,7 +162,7 @@ function hud(t) {
     }
     const row = Math.ceil((R.ch * 1.5 + size * 0.95) / R.ch) + 1;
     if (a > 0.5) R.text(2, row, small ? ' SURAJ // PROJECTS MAP ' : ' SURAJ // FOLLOW THE ROADS TO MY PROJECTS ', a > 0.9 ? L - 4 : 5);
-    const hint = touchFirst || small ? ' tap the map to walk ' : ' move the cursor to walk  |  keys 1-6 travel  |  C colour ';
+    const hint = touchFirst || small ? ' tap the map to walk ' : ' move the cursor to walk  |  keys 1-6 travel ';
     const k = Math.floor(Math.min(1, exploreT / 1.2) * hint.length);
     if (mode === 'explore') R.text(Math.floor((R.cols - hint.length) / 2), R.rows - 3, hint.slice(0, k), 6 + Math.round(2 * Math.sin(t * 2)));
   }
@@ -202,11 +212,14 @@ function frame(now) {
     knight.pose = ip.pose; knight.swordMode = ip.mode; knight.stoneJitter = ip.jitter;
     knight.glint = introT > T.yank && introT < T.twirlStart ? 1 : 0;
     fx.update(dt, introT, knight);
+    if (introT >= T.pull && introT - dt < T.pull) knight.windGust(1);
+    if (introT >= T.yank && introT - dt < T.yank) knight.windGust(0.8);
     if (introT >= T.end) { mode = 'explore'; knight.swordMode = 'back'; knight.glint = 0; aim(); }
   } else {
     exploreT += dt;
     knight.update(dt, t);
   }
+  knight.animate(dt, t);
 
   // camera
   const ec = exploreCam();

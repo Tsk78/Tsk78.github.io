@@ -113,12 +113,12 @@ function catmull(points, per = 10) {
 const RIVER = catmull(RIVER_PTS, 14);
 
 const TREES = [
-  [470, 380, 46], [505, 395, 38], [440, 400, 34], [530, 372, 30],
+  [420, 405, 30],
   [1125, 380, 40], [1160, 396, 34], [1195, 372, 30],
   [90, 610, 44], [130, 632, 36], [60, 650, 32], [160, 600, 30],
-  [530, 800, 40], [565, 818, 32], [960, 800, 40], [995, 780, 34], [930, 820, 28],
-  [410, 520, 34], [700, 540, 30], [900, 545, 34], [1380, 430, 36], [1420, 450, 30], [1560, 480, 40],
-  [120, 860, 34], [470, 880, 30], [1150, 850, 36], [1190, 870, 30], [30, 470, 30], [1580, 600, 34],
+  [600, 815, 28], [960, 800, 40], [995, 780, 34], [930, 820, 28],
+  [410, 520, 34], [700, 540, 30], [900, 545, 34], [1380, 430, 36], [1420, 450, 30],
+  [470, 880, 30], [1150, 850, 36], [1190, 870, 30], [30, 470, 30], [1580, 600, 34],
 ];
 
 // ---------------------------------------------------------- draw helpers
@@ -154,28 +154,77 @@ function ellipse(ctx, x, y, rx, ry, fill) {
   ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
 }
 
+// Cherry trees (inspired by the dusk blossom mosaic): dark crooked trunk,
+// three-tone blossom clusters lit from the sunset side.
+export const CHERRIES = [[455, 400, 1.0], [70, 905, 1.55], [1578, 545, 1.05], [545, 838, 0.75]];
+function cherry(ctx, x, y, s, seed) {
+  const R = rng(seed);
+  const trunk = hsv(330, 0.35, 0.26);
+  const tops = [];
+  const tx = x + 14 * s, ty = y - 78 * s;
+  ctx.beginPath(); ctx.moveTo(x - 6 * s, y); ctx.quadraticCurveTo(x - 14 * s, y - 40 * s, tx, ty);
+  ctx.lineWidth = 15 * s; ctx.strokeStyle = trunk; ctx.lineCap = 'round'; ctx.stroke();
+  for (let i = 0; i < 6; i++) {
+    const a = -Math.PI * (0.12 + 0.76 * (i / 5)) + (R() - 0.5) * 0.3;
+    const l = (48 + R() * 40) * s;
+    const ex = tx + Math.cos(a) * l, ey = ty + Math.sin(a) * l * 0.7;
+    const mx = tx + Math.cos(a) * l * 0.5 + (R() - 0.5) * 16 * s, my = ty + Math.sin(a) * l * 0.35 - 8 * s;
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.quadraticCurveTo(mx, my, ex, ey);
+    ctx.lineWidth = (7 - i * 0.6) * s; ctx.strokeStyle = trunk; ctx.stroke();
+    tops.push([ex, ey], [mx, my]);
+  }
+  const blobs = tops.map(([bx, by]) => [bx + (R() - 0.5) * 14 * s, by - R() * 8 * s, (13 + R() * 12) * s]);
+  for (const [bx, by, r] of blobs) ellipse(ctx, bx, by, r * 1.1, r * 0.95, hsv(336, 0.55, 0.48));
+  for (const [bx, by, r] of blobs) ellipse(ctx, bx - r * 0.15, by - r * 0.22, r * 0.85, r * 0.7, hsv(342, 0.42, 0.7));
+  for (const [bx, by, r] of blobs) {
+    ellipse(ctx, bx - r * 0.35, by - r * 0.4, r * 0.5, r * 0.36, hsv(350, 0.28, 0.94));
+    for (let k = 0; k < 3; k++) ellipse(ctx, bx + (R() - 0.3) * r * 1.6, by + (R() - 0.4) * r, 2.2 * s, 2.2 * s, hsv(355, 0.2, 1));
+  }
+}
+
 function pine(ctx, x, y, h) {
   rect(ctx, x - 2.5, y - h * 0.2, 5, h * 0.2, hsv(25, 0.5, 0.3));
   const w = h * 0.42;
   for (let i = 0; i < 3; i++) {
     const by = y - h * 0.15 - i * h * 0.24, ty = by - h * 0.45;
     const ww = w * (1 - i * 0.22);
-    poly(ctx, [x - ww, by, x + ww, by, x, ty], hsv(135, 0.45, 0.3));
-    poly(ctx, [x, by, x + ww, by, x, ty], hsv(135, 0.45, 0.4));
+    poly(ctx, [x - ww, by, x + ww, by, x, ty], hsv(172, 0.42, 0.3));
+    poly(ctx, [x, by, x + ww, by, x, ty], hsv(165, 0.35, 0.4));
   }
 }
 
 // ------------------------------------------------------------ static scene
 export function drawStatic(ctx, info) {
   const R = rng(7);
+  const COL = CONFIG.theme.mode === 'color';
+
+  // colour mode only: dusk sky, sunset clouds and dark ground tiles
+  if (COL) {
+    const sky = ctx.createLinearGradient(0, -400, 0, 345);
+    sky.addColorStop(0, hsv(240, 0.62, 0.11)); sky.addColorStop(0.5, hsv(258, 0.52, 0.17));
+    sky.addColorStop(0.8, hsv(295, 0.45, 0.27)); sky.addColorStop(1, hsv(16, 0.65, 0.5));
+    ctx.fillStyle = sky; ctx.fillRect(-1000, -400, 3600, 750);
+    const CR = rng(21);
+    for (let i = 0; i < 26; i++) {
+      const cx = -900 + CR() * 3400, cy = 40 + CR() * 230, w = 80 + CR() * 160;
+      for (let j = 0; j < 5; j++) {
+        const ox = cx + (j - 2) * w * 0.22, oy = cy + Math.abs(j - 2) * 5;
+        ellipse(ctx, ox, oy + 6, w * 0.2, 11, hsv(270, 0.4, 0.26));
+        ellipse(ctx, ox - 4, oy, w * 0.17, 7, hsv(14 + cy * 0.04, 0.55, 0.58 + cy * 0.0012));
+      }
+    }
+    const gr = ctx.createLinearGradient(0, 330, 0, 920);
+    gr.addColorStop(0, hsv(275, 0.4, 0.17)); gr.addColorStop(1, hsv(250, 0.45, 0.1));
+    ctx.fillStyle = gr; ctx.fillRect(-1000, 330, 3600, 700);
+  }
 
   // mountains
   ctx.beginPath(); ctx.moveTo(-1000, 345);
   for (let x = -1000; x <= 2600; x += 12) ctx.lineTo(x, ridge(x));
-  ctx.lineTo(2600, 345); ctx.closePath(); ctx.fillStyle = hsv(230, 0.25, 0.04); ctx.fill();
+  ctx.lineTo(2600, 345); ctx.closePath(); ctx.fillStyle = COL ? hsv(255, 0.42, 0.2) : hsv(230, 0.25, 0.04); ctx.fill();
   ctx.beginPath();
   for (let x = -1000; x <= 2600; x += 12) x === -1000 ? ctx.moveTo(x, ridge(x)) : ctx.lineTo(x, ridge(x));
-  ctx.lineWidth = 4; ctx.strokeStyle = hsv(230, 0.2, 0.42); ctx.stroke();
+  ctx.lineWidth = 4; ctx.strokeStyle = hsv(20, 0.5, 0.42); ctx.stroke();
   // snow caps on peaks
   for (let x = -1000; x <= 2600; x += 6) {
     const y = ridge(x);
@@ -183,13 +232,13 @@ export function drawStatic(ctx, info) {
   }
 
   // moon (crescent)
-  ellipse(ctx, 1430, 105, 42, 42, hsv(45, 0.2, 0.95));
-  ellipse(ctx, 1448, 94, 37, 37, '#000');
+  ctx.save(); ctx.beginPath(); ctx.rect(1300, 0, 300, 250); ctx.arc(1448, 94, 37, 0, Math.PI * 2);
+  ctx.clip('evenodd'); ellipse(ctx, 1430, 105, 42, 42, hsv(40, 0.22, 0.96)); ctx.restore();
 
   // ground texture
   for (let i = 0; i < 140; i++) {
     const x = -900 + R() * 3400, y = 350 + R() * 560;
-    const c = hsv(110, 0.4, 0.18 + R() * 0.1);
+    const c = hsv(160 + R() * 160, 0.35, 0.18 + R() * 0.1);
     line(ctx, x, y, x - 2, y - 6, 1.6, c); line(ctx, x, y, x + 3, y - 5, 1.6, c);
   }
 
@@ -209,19 +258,20 @@ export function drawStatic(ctx, info) {
 
   // trees (behind roads)
   TREES.forEach(([x, y, h]) => pine(ctx, x, y, h));
+  CHERRIES.forEach(([x, y, s], i) => cherry(ctx, x, y, s, 40 + i));
 
   // roads
   const graph = buildGraph();
   for (const e of graph.edges) {
     ctx.beginPath(); e.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.lineWidth = 22; ctx.strokeStyle = hsv(34, 0.45, 0.36); ctx.stroke();
-    ctx.lineWidth = 15; ctx.strokeStyle = hsv(34, 0.45, 0.12); ctx.stroke();
+    ctx.lineWidth = 22; ctx.strokeStyle = hsv(22, 0.45, 0.36); ctx.stroke();
+    ctx.lineWidth = 15; ctx.strokeStyle = hsv(285, 0.3, 0.12); ctx.stroke();
   }
   for (const e of graph.edges) {
     for (let d = 8; d < e.len - 4; d += 18) {
       const p = pointAt(e, d);
-      info.dot(ctx, p.x, p.y, hsv(36, 0.4, 0.3));
+      info.dot(ctx, p.x, p.y, hsv(25, 0.45, 0.3));
     }
   }
   // plazas at the project stops
@@ -241,8 +291,8 @@ export function drawStatic(ctx, info) {
 }
 
 function castle(ctx) {
-  const st = hsv(32, 0.22, 0.55), st2 = hsv(32, 0.22, 0.42), ln = hsv(32, 0.25, 0.3);
-  const roof = hsv(12, 0.55, 0.6), roofD = hsv(12, 0.55, 0.42), win = hsv(42, 0.75, 1);
+  const st = hsv(238, 0.16, 0.55), st2 = hsv(242, 0.2, 0.42), ln = hsv(245, 0.25, 0.3);
+  const roof = hsv(345, 0.5, 0.6), roofD = hsv(340, 0.55, 0.42), win = hsv(36, 0.8, 1);
   // keep
   brick(ctx, 730, 175, 140, 235, st2, ln);
   merlons(ctx, 730, 175, 140, 14, st2);
@@ -400,6 +450,15 @@ const WAVES = (() => {
   return out;
 })();
 
+const PETALS = (() => {
+  const R = rng(5), out = [];
+  for (let i = 0; i < 60; i++) {
+    const [cx, cy, s] = CHERRIES[i % CHERRIES.length];
+    out.push({ x: cx + 14 * s + (R() - 0.3) * 120 * s, y: cy - 110 * s + R() * 40 * s, p: R() });
+  }
+  return out;
+})();
+
 function flag(ctx, px, py, t, len = 30, h = 14) {
   ctx.beginPath(); ctx.moveTo(px, py);
   const n = 8;
@@ -495,6 +554,15 @@ export function drawDynamic(ctx, info, t, state) {
     ctx.fillStyle = g; ctx.fill();
   }
   rect(ctx, lx - 9, ly - 8, 18, 16, hsv(48, 0.6, 0.9 + 0.1 * Math.sin(t * 9)));
+
+  // cherry petals drifting down and sideways in the breeze
+  for (const pt of PETALS) {
+    const life = 7, u = ((t / life + pt.p) % 1);
+    const x = pt.x - u * 170 + Math.sin(t * 1.7 + pt.p * 9) * 12;
+    const y = pt.y + u * 230 + Math.sin(t * 2.3 + pt.p * 5) * 5;
+    const v = 0.95 * Math.min(1, (1 - u) * 3, u * 8);
+    if (v > 0.15) info.dot(ctx, x, y, hsv(348, 0.35, v));
+  }
 
   // fireflies
   for (const f of FIREFLIES) {
