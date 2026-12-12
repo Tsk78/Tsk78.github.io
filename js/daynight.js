@@ -13,6 +13,8 @@ const PAL = {
   skyTopNight: new THREE.Color(0.01, 0.015, 0.04), skyTopDay: new THREE.Color(0.16, 0.33, 0.72),
   horNight: new THREE.Color(0.045, 0.035, 0.075), horDay: new THREE.Color(0.52, 0.66, 0.84),
   horDusk: new THREE.Color(0.95, 0.42, 0.22), topDusk: new THREE.Color(0.32, 0.18, 0.42),
+  // dawn is cooler and pinker than dusk so the two read differently
+  horDawn: new THREE.Color(0.92, 0.62, 0.66), topDawn: new THREE.Color(0.30, 0.38, 0.62), sunDawn: C(0xffc4b4),
   hemiSkyNight: C(0x4a5c9a), hemiSkyDay: C(0xb4d0ff), hemiGroundNight: C(0x10140c), hemiGroundDay: C(0x3c4a2c),
   sunLow: C(0xffa060), sunHigh: C(0xfff3e0), moon: C(0xb4c4ff),
 };
@@ -57,12 +59,13 @@ export class DayNight {
     const day = smooth(sunEl, -0.1, 0.28);
     const night = 1 - day;
     const dusk = Math.max(0, 1 - Math.abs(sunEl) * 4.5);          // strongest at the horizon
+    const rising = this.p < 0.5;
 
     // key light: sun by day, moon by night
     const key = this.env.key;
     if (sunEl > -0.04) {
       key.position.copy(focus).addScaledVector(sunDir, 60);
-      lerpC(PAL.sunLow, PAL.sunHigh, smooth(sunEl, 0, 0.4), key.color);
+      lerpC(rising ? PAL.sunDawn : PAL.sunLow, PAL.sunHigh, smooth(sunEl, 0, 0.4), key.color);
       key.intensity = 4.2 * smooth(sunEl, -0.04, 0.22);
     } else {
       key.position.copy(focus).addScaledVector(moonDir, 60);
@@ -72,10 +75,10 @@ export class DayNight {
     key.target.position.copy(focus); key.target.updateMatrixWorld();
 
     // sky, sun glow, fog
-    const top = lerpC(PAL.skyTopNight, PAL.skyTopDay, day, SHARED.uSkyTop.value).lerp(PAL.topDusk, dusk * 0.5);
-    const hor = lerpC(PAL.horNight, PAL.horDay, day, SHARED.uSkyHorizon.value).lerp(PAL.horDusk, dusk * 0.75);
+    const top = lerpC(PAL.skyTopNight, PAL.skyTopDay, day, SHARED.uSkyTop.value).lerp(rising ? PAL.topDawn : PAL.topDusk, dusk * 0.5);
+    const hor = lerpC(PAL.horNight, PAL.horDay, day, SHARED.uSkyHorizon.value).lerp(rising ? PAL.horDawn : PAL.horDusk, dusk * 0.75);
     SHARED.uSunDir.value.copy(sunDir);
-    SHARED.uSunCol.value.copy(PAL.sunLow).lerp(PAL.sunHigh, smooth(sunEl, 0, 0.5)).multiplyScalar(smooth(sunEl, -0.08, 0.05));
+    SHARED.uSunCol.value.copy(rising ? PAL.sunDawn : PAL.sunLow).lerp(PAL.sunHigh, smooth(sunEl, 0, 0.5)).multiplyScalar(smooth(sunEl, -0.08, 0.05));
     const fog = lerpC(PAL.horNight, hor, 0.85, this.tmp.a).multiplyScalar(0.55 + 0.25 * day);
     SHARED.uFogColor.value.copy(fog);
     SHARED.uFogDensity.value = 0.016 - 0.005 * day;
@@ -86,16 +89,17 @@ export class DayNight {
     lerpC(PAL.hemiSkyNight, PAL.hemiSkyDay, day, this.env.hemi.color);
     lerpC(PAL.hemiGroundNight, PAL.hemiGroundDay, day, this.env.hemi.groundColor);
     this.env.hemi.intensity = 0.75 + 1.1 * day;
-    if (this.env.ground) this.env.ground.material.color.setScalar(1 + 1.4 * day);
+    if (this.env.ground) this.env.ground.material.color.setScalar(1 + 0.75 * day);
 
     // raw things, lamps, stars, the ASCII filter and exposure
-    SHARED.uLight.value = 1 + 3.2 * day;
+    SHARED.uLight.value = 1 + 2.6 * day;
     SHARED.uNight.value = smooth(night, 0.35, 0.95);
     const lampOn = smooth(night, 0.25, 0.7);
     this.env.lamp.value = lampOn;
     this.env.flameMat.emissiveIntensity = 0.4 + 2.8 * lampOn;
     if (this.hero) this.hero.intensity = 12 * (0.2 + 0.8 * night);
-    this.ascii.mat.uniforms.uGain.value = 3.4 - 0.9 * day;
+    this.ascii.mat.uniforms.uGain.value = 3.4 - 1.35 * day;
+    if (this.bloom) this.bloom.strength = this.bloomBase * (1 - 0.5 * day);
     this.renderer.toneMappingExposure = 1.45 - 0.2 * day;
 
     // sun and moon discs, kept far away around the focus point

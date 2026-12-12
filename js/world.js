@@ -280,7 +280,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     o.rotation.y = rot;
     scene.add(o);
     if (obstacle) obstacles.push({ x, z, r: obstacle });
-    if (stop !== null) { o.userData.stop = stop; clickables.push(o); buildingAt[stop] = { x, z }; }
+    if (stop !== null) { o.userData.stop = stop; clickables.push(o); buildingAt[stop] = { x, z }; o.traverse((m) => { m.userData.landmark = true; }); }
     return o;
   };
   const face = (x, z, n) => Math.atan2(NODES[n].x - x, NODES[n].z - z);
@@ -355,7 +355,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const z = -40 + rand() * 80, side = rand() < 0.5 ? -1 : 1;
     const x = i < 22 ? riverX(z) + side * (RIVER_HW + 0.6 + rand() * 1.2) : (rand() - 0.5) * 70;
     if (distToRoad(graph, x, z) < 1.8 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r)) continue;
-    await place(['rock_single_C', 'rock_single_D', 'rock_single_E'][i % 3], x, z, { s: 2.5 + rand() * 3, rot: rand() * 6.28, y: heightAt(x, z) - 0.05 });
+    const s = 2.5 + rand() * 3;
+    await place(['rock_single_C', 'rock_single_D', 'rock_single_E'][i % 3], x, z, { s, rot: rand() * 6.28, y: heightAt(x, z) - 0.05 });
+    obstacles.push({ x, z, r: s * 0.16 });
   }
   for (let i = 0; i < 14; i++) {
     const z = -30 + rand() * 60, x = riverX(z) + (rand() - 0.5) * RIVER_HW * 1.4;
@@ -372,7 +374,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const N = NODES[n], ang = n === 0 ? 0.6 : n * 1.7;
     const rr = n === 0 ? 4.2 : 2.2;
     let lx = N.x + Math.cos(ang) * rr, lz = N.z + Math.sin(ang) * rr;
-    if (n === 8) { lx = riverX(N.z) - RIVER_HW - 1.6; lz = N.z - 1.8; }   // on the west bank, not in the water
+    if (n === 8) { lx = riverX(N.z) - RIVER_HW - 2.4; lz = N.z - 2.8; }   // on the west bank, not in the water
     const g = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.5), lanternMat);
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.9, 6), lanternMat);

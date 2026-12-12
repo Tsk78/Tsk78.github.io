@@ -11,7 +11,7 @@ import { heightAt, riverX, RIVER_HW, NODES } from './world.js';
 // local +Y points toward its child.
 
 export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar' };
-const WALK = 1.7, RUN = 3.9;           // m/s (clips cover 1.37 and 3.3 m/s at 1x)
+const WALK = 1.7, RUN = 3.9, FAST = 5.2;           // m/s (clips cover 1.37 and 3.3 m/s at 1x)
 const HEIGHT = 1.86;
 // The Blender-built knight (assets/knight/knight.glb, rebuilt by
 // tools/knight/build.sh) is the default; ?model=code brings back the
@@ -335,7 +335,7 @@ export class Knight3D {
 
   swordTip(out = new THREE.Vector3()) { return this.handSword.localToWorld(out.copy(this.tipLocal)); }
 
-  setPath(points) { this.path = points.map((p) => p.clone()); }
+  setPath(points, fast = false) { this.path = points.map((p) => p.clone()); this.fast = fast; }
   get moving() { return this.path.length > 0; }
   remaining() {
     let d = 0, p = this.pos;
@@ -363,7 +363,7 @@ export class Knight3D {
     } else if (!this.locked) {
       if (this.path.length) {
         const rem = this.remaining();
-        const want = rem > 8 ? RUN : WALK;
+        const want = rem > 8 ? (this.fast ? FAST : RUN) : WALK;
         const target = rem < 1.0 ? Math.max(0.8, rem * 1.6) : want;
         this.speed += (target - this.speed) * Math.min(1, dt * 4);
         let step = this.speed * dt;

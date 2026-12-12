@@ -122,7 +122,10 @@ function followTargets(outPos, outLook) {
   outLook.set(k.x, k.y + 1.0, k.z);
   // at an open project stop, frame the knight and its building together
   const b = state.openStop !== null && world.buildingAt[state.openStop];
-  if (b) { outLook.x += (b.x - k.x) * 0.45; outLook.z += (b.z - k.z) * 0.45; outLook.y += 1.2; }
+  if (b) {
+    const d = Math.hypot(b.x - k.x, b.z - k.z), w = 0.45 * Math.max(0, 1 - Math.max(0, d - 6) / 4);
+    outLook.x += (b.x - k.x) * w; outLook.z += (b.z - k.z) * w; outLook.y += 1.2 * w / 0.45;
+  }
   const off = OFF.clone().multiplyScalar(innerWidth < innerHeight ? 0.95 : 1);
   outPos.copy(outLook).add(off);
 }
@@ -148,9 +151,10 @@ function pushOut(x, z) {
   return [x, z];
 }
 
-function goTo(x, z, stopNode = null) {
+function goTo(x, z, stopNode = null, fast = false) {
   const k = knight.pos;
   state.pendingStop = stopNode;
+  if (!fast) { arriveFocus = false; toast(''); }
   if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
   else {
     // clicked into the river: walk to the nearest road point instead
@@ -166,9 +170,24 @@ function goTo(x, z, stopNode = null) {
     pts = routeOnGraph(world.graph, s, t);
     if (t.dist > 0.6 && !segmentBlocked(t.x, t.z, x, z)) pts.push(new THREE.Vector2(x, z));
   }
-  knight.setPath(pts);
+  knight.setPath(pts, fast);
   marker.position.set(x, walkHeight(x, z) + 0.05, z); marker.visible = true; markerT = 0;
   closePanel();
+}
+
+// picking a stop from the menu, keys or About: run there, then open its card
+// on arrival (with focus, since a control asked for it)
+const toastEl = document.getElementById('toast');
+function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('show', !!text); }
+let arriveFocus = false, arriveReturn = null;
+function travelTo(p) {
+  const a = document.activeElement;
+  arriveReturn = menu.contains(a) ? menuBtn : a;
+  const N = NODES[p.node];
+  if (Math.hypot(knight.pos.x - N.x, knight.pos.y - N.z) < 1.2 && !knight.moving) { closePanel(); openPanel(p, { returnTo: arriveReturn }); return; }
+  goTo(0, 0, p.node, true);
+  arriveFocus = true;
+  toast(`Travelling to ${p.title}…`);
 }
 
 // ------------------------------------------------------------ input
@@ -198,7 +217,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
   if (onControl) return;
   const p = PROJECTS.find((q) => q.key === e.key);
-  if (p && state.mode === 'explore') { goTo(0, 0, p.node); openPanel(p); }
+  if (p && state.mode === 'explore') travelTo(p);
 });
 addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
 addEventListener('blur', () => held.clear());
@@ -208,7 +227,7 @@ addEventListener('blur', () => held.clear());
 function canStand(x, z) {
   if (Math.abs(x) > 46 || z < -40 || z > 42) return false;
   if (Math.abs(x - riverX(z)) < RIVER_HW + 0.15 && Math.abs(z - NODES[8].z) > 1.3) return false;
-  for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r * 0.85) ** 2) return false;
+  for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.3) ** 2) return false;
   return true;
 }
 let steering = false;
@@ -218,7 +237,7 @@ function readKeys() {
   knight.input.x = x; knight.input.z = z;
   knight.input.run = held.size > 0 && (window.__shift || false);
   if (x || z) {
-    if (!steering) { steering = true; state.pendingStop = null; closePanel(); marker.visible = false; }
+    if (!steering) { steering = true; state.pendingStop = null; arriveFocus = false; toast(''); closePanel(); marker.visible = false; }
   } else if (steering) {
     // released next to a building: open its card
     steering = false;
@@ -234,7 +253,7 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
-function openPanel(p, { focus = true } = {}) {
+function openPanel(p, { focus = true, returnTo = null } = {}) {
   state.openStop = p.node;
   pEls['p-landmark'].textContent = p.landmark;
   pEls['p-title'].textContent = p.title;
@@ -246,7 +265,8 @@ function openPanel(p, { focus = true } = {}) {
   // not when the knight simply walked up to a building
   if (focus) {
     const a = document.activeElement;
-    if (!panel.contains(a)) panelReturn = menu.contains(a) ? menuBtn : a;
+    if (returnTo) panelReturn = returnTo;
+    else if (!panel.contains(a)) panelReturn = menu.contains(a) ? menuBtn : a;
     pEls['p-title'].focus({ preventScroll: true });
   }
 }
@@ -265,7 +285,7 @@ const menuBtn = document.getElementById('btn-projects');
 menu.replaceChildren(...PROJECTS.map((p) => {
   const b = document.createElement('button');
   b.type = 'button'; b.innerHTML = `<span class="k">${p.key}</span>${p.title}<small>${p.landmark}</small>`;
-  b.addEventListener('click', () => { toggleMenu(false); if (state.mode !== 'explore') skipIntro(); goTo(0, 0, p.node); openPanel(p); });
+  b.addEventListener('click', () => { toggleMenu(false); if (state.mode !== 'explore') skipIntro(); travelTo(p); });
   return b;
 }));
 function toggleMenu(on = menu.hidden) {
@@ -274,7 +294,7 @@ function toggleMenu(on = menu.hidden) {
 }
 menuBtn.addEventListener('click', () => toggleMenu());
 addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) toggleMenu(false); });
-document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); goTo(0, 0, 2); openPanel(PROJECTS[0]); });
+document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); travelTo(PROJECTS[0]); });
 const timeBtn = document.getElementById('btn-time');
 const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
 function setTimeLabel() {
@@ -368,6 +388,7 @@ async function boot() {
   const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
   knight.canStand = canStand;
   dayNight = new DayNight({ scene, renderer, env: world.env, ascii, hero });
+  dayNight.bloom = bloom; dayNight.bloomBase = CONFIG.bloom.strength;
   timeBtn.hidden = false;
   // ?time=day|dusk|night|dawn starts at that time, held
   const tq = (params.get('time') || '').toLowerCase();
@@ -432,8 +453,8 @@ function frame(now) {
     const s = NODES[state.pendingStop];
     if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 1.0) {
       const p = PROJECTS.find((q) => q.node === state.pendingStop);
-      if (p && state.openStop !== p.node) openPanel(p, { focus: false });
-      state.pendingStop = null;
+      if (p && state.openStop !== p.node) openPanel(p, arriveFocus ? { returnTo: arriveReturn } : { focus: false });
+      state.pendingStop = null; arriveFocus = false; toast('');
     }
   }
 

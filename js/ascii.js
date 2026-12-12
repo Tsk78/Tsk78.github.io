@@ -60,6 +60,10 @@ const COMPOSITE = {
       vec3 cc = w > 0.0 ? acc / w : vec3(0.0);
       float lum = dot(cc, vec3(0.299, 0.587, 0.114));
       float lv = pow(clamp((lum * uGain - 0.06) / 0.94, 0.0, 1.0), 0.75);
+      // the knight (0.5) and project buildings (0.85) never sink into blank
+      // glyphs, so they keep a silhouette in the dark
+      float floorLv = (mpx > 0.25 && mpx < 0.75) ? 0.34 : ((mpx > 0.75 && mpx < 0.95) ? 0.24 : 0.0);
+      lv = max(lv, floorLv * step(0.5, w));
       float gi = floor(lv * (uCount - 1.0) + 0.5);
       vec2 f = fract(px / cs);
       float g = texture2D(tGlyph, vec2((gi + f.x) / uCount, 1.0 - f.y)).r;
@@ -98,6 +102,7 @@ export class AsciiPass extends Pass {
   collect() {
     this.swaps = [];
     this.black = this.black || new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
+    this.landmarkMat = this.landmarkMat || new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.85, 0.85, 0.85, THREE.LinearSRGBColorSpace), fog: false });
     this.grey = this.grey || new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.LinearSRGBColorSpace), fog: false });
     this.scene.traverse((o) => {
       if (!o.isMesh) return;
@@ -107,6 +112,7 @@ export class AsciiPass extends Pass {
         return;
       }
       if (o.userData.fine) o.userData.maskMat = this.grey;
+      else if (o.userData.landmark) o.userData.maskMat = this.landmarkMat;
       this.swaps.push(o);
     });
   }
