@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
+import { ShaftsShader, loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
@@ -60,6 +60,8 @@ ao.enabled = !params.has('flat') && !CONFIG.mobile;
 composer.addPass(ao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
 composer.addPass(bloom);
+const shafts = new ShaderPass(ShaftsShader);
+composer.addPass(shafts);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass(GradeShader);
 composer.addPass(grade);
@@ -572,8 +574,10 @@ function frame(now) {
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   camera.lookAt(camLook);
+  if (DEBUG_CAM) { camera.position.set(DEBUG_CAM[0], DEBUG_CAM[1], DEBUG_CAM[2]); camera.lookAt(DEBUG_CAM[3], DEBUG_CAM[4], DEBUG_CAM[5]); }
 
   grade.uniforms.uTime.value = now * 0.001;
+  updateShafts();
   composer.render(dt);
   stats.frames++; stats.ms += performance.now() - f0;
   adaptQuality(raw);
@@ -581,6 +585,28 @@ function frame(now) {
 }
 
 // step quality down when frames are slow: first resolution and glow, then
+// sun shafts: aim at the sun on screen, fade when it is behind the camera,
+// far off screen, low under the horizon, or behind rain clouds
+// ?cam=x,y,z,lookX,lookY,lookZ pins the camera (for screenshots)
+const DEBUG_CAM = params.has('cam') ? params.get('cam').split(',').map(Number) : null;
+const _sunV = new THREE.Vector3();
+function updateShafts() {
+  const u = shafts.uniforms;
+  if (!dayNight || params.has('flat') || !dayNight.sunMesh.visible) { u.uStrength.value = 0; return; }
+  _sunV.copy(dayNight.sunMesh.position);
+  const el = (_sunV.y - camera.position.y) / 330;
+  _sunV.project(camera);
+  if (_sunV.z > 1) { u.uStrength.value = 0; return; }
+  const sx = _sunV.x * 0.5 + 0.5, sy = _sunV.y * 0.5 + 0.5;
+  const off = Math.max(0, Math.abs(sx - 0.5) - 0.5, Math.abs(sy - 0.5) - 0.5);
+  u.uSun.value.set(sx, sy);
+  u.uAspect.value = innerWidth / innerHeight;
+  const low = THREE.MathUtils.smoothstep(el, -0.03, 0.08) * (1 - 0.45 * THREE.MathUtils.smoothstep(el, 0.3, 0.7));
+  const rain = world?.weather ? world.weather.rain : 0;
+  u.uStrength.value = 1.1 * low * (1 - THREE.MathUtils.smoothstep(off, 0, 0.7)) * (1 - THREE.MathUtils.smoothstep(rain, 0.05, 0.5));
+  u.uTint.value.setRGB(1.0, 0.72 + 0.2 * Math.min(1, el * 3), 0.45 + 0.35 * Math.min(1, el * 3));
+}
+
 // half the grass and frozen shadows
 let qLevel = 0, qTime = 0, qFrames = 0;
 function adaptQuality(raw) {

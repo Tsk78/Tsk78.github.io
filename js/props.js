@@ -25,13 +25,13 @@ function toFloat(src) {
 // -> [{ name, parts: [{ geo, mat }], size: Vector3 }], one per top-level node
 // (a node with several materials has several parts). Geometry is re-centred
 // on its footprint (x/z centre, y = 0 at the base) unless raw is true.
-export async function loadPieces(loader, name, { raw = false } = {}) {
-  const key = name + (raw ? ':raw' : '');
+export async function loadPieces(loader, name, { raw = false, whole = false } = {}) {
+  const key = name + (raw ? ':raw' : '') + (whole ? ':whole' : '');
   if (!sets.has(key)) {
     sets.set(key, loader.loadAsync(`assets/real/${name}.glb`).then((g) => {
       const out = [];
       g.scene.updateMatrixWorld(true);
-      for (const node of g.scene.children) {
+      for (const node of whole ? [g.scene] : g.scene.children) {
         const origin = node.getWorldPosition(new THREE.Vector3());
         const parts = [], box = new THREE.Box3();
         node.traverse((o) => {
@@ -89,10 +89,10 @@ export function plantPieces(scene, pieces, spots, rand = Math.random, { shadow =
 // One wall segment of the fort kit from (x0, z0) to (x1, z1). The kit's wall
 // pieces run along their local +z from a corner origin, with their thickness
 // along +x; the piece is stretched slightly to fit the span exactly.
-export function wallSegment(piece, x0, z0, x1, z1, y, scale) {
+export function wallSegment(piece, x0, z0, x1, z1, y, scale, yScale = 1) {
   const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
   const m = pieceMesh(piece);
-  m.scale.set(scale, scale, L / piece.size.z);
+  m.scale.set(scale, scale * yScale, L / piece.size.z);
   m.position.set(-(piece.box.min.x + piece.size.x / 2) * scale, 0, -piece.box.min.z * L / piece.size.z);
   const g = new THREE.Group();
   g.add(m);

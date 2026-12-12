@@ -331,6 +331,37 @@ export const GradeShader = {
     }`,
 };
 
+// -------------------------------------------------------------- sun shafts
+// Screen-space light shafts: march from each pixel toward the sun's position
+// on screen, gathering the bright sky seen through gaps in trees and roofs, so
+// light streams out from behind silhouettes. Runs on the linear HDR image
+// before tone mapping.
+export const ShaftsShader = {
+  uniforms: { tDiffuse: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.8) }, uStrength: { value: 0 }, uThr: { value: 1.0 }, uAspect: { value: 1.7 }, uTint: { value: new THREE.Color(1.0, 0.82, 0.6) } },
+  vertexShader: /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tDiffuse; uniform vec2 uSun; uniform float uStrength, uThr, uAspect; uniform vec3 uTint; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      if (uStrength > 0.001) {
+        const int N = 56;
+        vec2 d = (uSun - vUv) * (0.92 / float(N));
+        vec2 p = vUv + d * fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
+        float acc = 0.0, w = 1.0;
+        for (int i = 0; i < N; i++) {
+          p += d;
+          vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb;
+          acc += smoothstep(uThr, uThr * 2.4, dot(s, vec3(0.2126, 0.7152, 0.0722))) * w;
+          w *= 0.968;
+        }
+        acc /= float(N);
+        float fall = exp(-length((vUv - uSun) * vec2(uAspect, 1.0)) * 1.6);
+        c += uTint * acc * uStrength * (0.25 + 1.6 * fall);
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
 // -------------------------------------------------------------- ambient occlusion
 // GTAO with the things that should not cast it left out of its normal/depth
 // pass: raw shader effects (grass blades, sky, rain, petals), the water and

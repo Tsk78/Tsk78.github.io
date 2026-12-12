@@ -39,10 +39,11 @@ downstream. Each building is a project: walk up to it to open its card.
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 | Real textures, HDR sky light, terrain splat, colour grade | `js/premium.js` |
 | Scanned models: loading, instancing, fort walls | `js/props.js` |
+| Modelled buildings: church, market hall, towers, watermill | `js/buildings.js` |
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures).
+stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots).
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0
@@ -53,7 +54,8 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
   (`assets/medieval/LICENSE.txt`).
 - Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0.
 - HDR skies (`assets/hdri/`): Poly Haven, CC0, via pmndrs/assets; stored as PNG.
-- Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, crate, stone fire pit and tree stump; recompressed with gltf-transform.
+- Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, large castle door, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, wine barrel, crates, bucket, wicker basket, apples, onions, sweet potatoes, wooden lantern, stone fire pit and tree stump; recompressed with gltf-transform.
+- Building materials (`assets/tex/hq/`, 2k colour/normal/AO-roughness): Poly Haven, CC0: rustic_stone_wall_02, castle_wall_slates, old_stone_wall, medieval_wood, white_plaster_rough_01, roof_slates_02, clay_roof_tiles_02, cobblestone_floor_08, weathered_planks, thatch_roof_angled, wooden_gate.
 - Trees: [ez-tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck, MIT
   (`vendor/ez-tree/LICENSE`), with its bark and leaf textures.
 - [three.js](https://threejs.org) r160, MIT (`vendor/three/LICENSE`).

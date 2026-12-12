@@ -3,10 +3,12 @@ import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
 import { plantForest } from './trees.js';
 import { loadPieces, plantPieces, wallSegment, pieceMesh } from './props.js';
 import { rawUniforms } from './ascii.js';
+import { loadBuildingMats, buildChurch, buildMarket, buildTower, buildMill, glass } from './buildings.js';
 
 // ----------------------------------------------------------------- layout
 // x = east, z = south (toward the camera). Units are metres; the knight is 1.8.
 export const SB = 2.3;                         // KayKit building scale
+const GATE_SHIFT = -0.3;                       // kit gate arch offset from the piece centre (m at scale 1)
 
 export function riverX(z) { return 10.8 + 2.0 * Math.sin(z * 0.15 + 0.6) + 0.02 * z; }
 export const RIVER_HW = 2.0;                   // water half-width
@@ -44,7 +46,7 @@ export const NODES = [
   { x: 4.3, z: 1.6 },   // 4 east fork
   { x: -10, z: -3 },    // 5 key tower            (Keyglance)
   { x: -9.4, z: 8.3 },  // 6 signal tower         (Wi-Fi fall detection)
-  { x: 2.9, z: -3.6 },  // 7 market               (Mandai WildDex)
+  { x: 3.2, z: -2.6 },  // 7 market               (Mandai WildDex)
   { x: BX, z: BZ },     // 8 bridge               (TELEBOT)
   { x: 18, z: 8 },      // 9 church               (MyLifeOS)
   bEnd(-1),             // 10 west end of the bridge
@@ -221,6 +223,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const obstacles = [];   // {x, z, r}
   const stops = [];
   const updaters = [];
+  const world_extra = {};
   const clickables = [];
   const buildingAt = {};
   const TEX_ON = !!TEX.grass;
@@ -522,44 +525,93 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const kit = await loadPieces(loader, 'modular_fort_01', { raw: true });
     const P = (n) => kit.find((k) => k.name.endsWith(n));
     const fort = new THREE.Group(), S = 0.6, y = heightAt(0, -13.2) - 0.15;
-    const zf = -9.9, zb = -17.4, xw = 6.6, gw = 7.41 * S / 2;
-    fort.add(wallSegment(P('wall_thin_straight_04'), -xw, zf, -gw, zf, y, S));
-    fort.add(wallSegment(P('wall_thin_gate_01'), -gw, zf, gw, zf, y, S));
-    fort.add(wallSegment(P('wall_thin_straight_04'), gw, zf, xw, zf, y, S));
+    // the gate piece is drawn larger than the curtain walls so it reads as a
+    // gatehouse; its arch sits off-centre in the kit piece, so the piece is
+    // shifted to bring the opening onto the road (x = 0)
+    const SG = 0.84, zf = -9.9, zb = -17.4, xw = 6.6, gw = 7.41 * SG / 2, go = GATE_SHIFT * SG;
+    fort.add(wallSegment(P('wall_thin_straight_04'), -xw, zf, go - gw, zf, y, S));
+    fort.add(wallSegment(P('wall_thin_gate_01'), go - gw, zf, go + gw, zf, y - 0.05, SG, 1.32));
+    fort.add(wallSegment(P('wall_thin_straight_04'), go + gw, zf, xw, zf, y, S));
     fort.add(wallSegment(P('wall_thin_straight_01'), xw, zb, -xw, zb, y, S));
     fort.add(wallSegment(P('wall_thin_straight_01'), -xw, zb, -xw, zf, y, S));
     fort.add(wallSegment(P('wall_thin_straight_01'), xw, zf, xw, zb, y, S));
     const tower = P('tower_round');
-    for (const [tx, tz, ts] of [[-xw, zf, 0.4], [xw, zf, 0.4], [-xw, zb, 0.4], [xw, zb, 0.4], [0, -14.4, 0.62]]) {
+    for (const [tx, tz, ts] of [[-xw, zf, 0.4], [xw, zf, 0.4], [-xw, zb, 0.4], [xw, zb, 0.4], [-2.4, -14.9, 0.46]]) {
       const t = pieceMesh(tower);
       t.scale.setScalar(ts); t.position.set(tx, y, tz); t.rotation.y = tx * 0.3;
       fort.add(t);
       obstacles.push({ x: tx, z: tz, r: 7.92 * ts + 0.2 });
     }
     // walls as rows of small obstacles, leaving the gate open
-    for (let x = -xw; x <= xw; x += 1.2) { if (Math.abs(x) > gw * 0.6) obstacles.push({ x, z: zf, r: 0.9 }); obstacles.push({ x, z: zb, r: 0.9 }); }
+    for (let x = -xw; x <= xw; x += 1.2) { if (Math.abs(x) > 1.3) obstacles.push({ x, z: zf, r: 0.9 }); obstacles.push({ x, z: zb, r: 0.9 }); }
     for (let z = zb; z <= zf; z += 1.2) { obstacles.push({ x: -xw, z, r: 0.9 }); obstacles.push({ x: xw, z, r: 0.9 }); }
     fort.userData.stop = 2; clickables.push(fort); buildingAt[2] = { x: 0, z: -13.2 };
     scene.add(fort);
   } else await place('building_castle_red', 0, -13.2, { s: 3.4, obstacle: 6.2, stop: 2 });
 
-  // watermill on the east bank just upstream of the bridge. The model's wheel
-  // sits on its local -z side, so turning it +90 degrees puts the wheel in the
-  // river (plane parallel to the flow) and the house on the bank.
-  {
-    const mz = -1, mx = riverX(mz) + RIVER_HW - 0.35;
-    const mill = await place('building_watermill_red', mx, mz, { s: 2.6, rot: Math.PI / 2, y: Math.max(heightAt(mx + 1.2, mz), 0) - 0.05 });
-    obstacles.push({ x: mx + 1.3, z: mz, r: 1.6 });
-    const wheel = mill.getObjectByName('building_watermill_wheel_red');
-    if (wheel) updaters.push((dt) => { wheel.rotation.z -= dt * 0.9; });
+  // landmarks. With real textures they are modelled buildings (buildings.js);
+  // without, the KayKit set.
+  const sited = (grp, x, z, rot, stop) => {
+    // stand on the lowest ground under the footprint; plinths reach down
+    let y = heightAt(x, z);
+    const r = grp.userData.radius * 0.7;
+    for (let a = 0; a < 6.28; a += 0.785) y = Math.min(y, heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r));
+    grp.position.set(x, y - 0.05, z); grp.rotation.y = rot;
+    scene.add(grp); grp.updateMatrixWorld(true);
+    if (stop !== undefined) { grp.userData.stop = stop; clickables.push(grp); buildingAt[stop] = { x, z }; }
+    return grp;
+  };
+  const at = (grp, lx, lz, ly = 0) => grp.localToWorld(new THREE.Vector3(lx, ly, lz));
+  const block = (grp, pts) => { for (const [lx, lz, r] of pts) { const p = at(grp, lx, lz); obstacles.push({ x: p.x, z: p.z, r }); } };
+  if (TEX_ON) {
+    await loadBuildingMats();
+    const door = pieceMesh((await loadPieces(loader, 'large_castle_door', { whole: true }))[0]);
+    const towerA = sited(buildTower('roof'), -12.6, -5, face(-12.6, -5, 5), 5); block(towerA, [[0, 0, 2.5]]);
+    const towerB = sited(buildTower('signal'), -12.2, 10.4, face(-12.2, 10.4, 6), 6); block(towerB, [[0, 0, 2.5]]);
+    const market = sited(buildMarket(), 6.6, -3.4, face(6.6, -3.4, 7), 7);
+    block(market, [[-1.6, -0.9, 1.3], [1.6, -0.9, 1.3], [0, 0.4, 1.0], [-2.5, 1.9, 0.4], [2.5, 1.9, 0.4], [-0.8, 1.9, 0.3], [0.8, 1.9, 0.3], [-2.4, -1.6, 0.8], [2.4, -1.6, 0.8], [0, -1.8, 0.8], [4.1, 1.0, 0.9], [4.1, -1.0, 0.9]]);
+    scene.add(buildBridge(stops, clickables, buildingAt));
+    const ux = 20.8 - NODES[9].x, uz = 10.2 - NODES[9].z, ul = Math.hypot(ux, uz);
+    const cx = NODES[9].x + (ux / ul) * 6.6, cz = NODES[9].z + (uz / ul) * 6.6;
+    const church = sited(buildChurch({ door }), cx, cz, face(cx, cz, 9), 9);
+    block(church, [[-2.4, 0, 3.0], [1.6, 0, 3.0], [5.0, 0, 2.3]]);
+    // watermill on the east bank just upstream of the bridge, wheel in the river
+    const mz = -1, mx = riverX(mz) + RIVER_HW - 0.25;
+    const mill = buildMill();
+    mill.position.set(mx, Math.max(heightAt(mx + 2, mz), 0) - 0.05, mz); mill.rotation.y = Math.PI / 2;
+    scene.add(mill); mill.updateMatrixWorld(true);
+    block(mill, [[0, 2.3, 2.4]]);
+    // night: windows glow, the signal fire burns, the wheel turns, the flag flies
+    const fire = towerB.userData.fire, flag = towerA.userData.flag;
+    const fireLight = new THREE.PointLight(0xff8a3a, 0, 22, 1.6);
+    fireLight.position.copy(fire.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3(0, 0.4, 0)); scene.add(fireLight);
+    const flagPos = flag.geometry.attributes.position, flag0 = Float32Array.from(flagPos.array);
+    updaters.push((dt, t) => {
+      const lampOn = flameMat.userData.lamp?.value ?? 0;
+      glass.emissiveIntensity = 1.6 * lampOn;
+      const fl = 0.85 + 0.15 * Math.sin(t * 11) * Math.sin(t * 7.3 + 1);
+      fire.material.emissiveIntensity = (0.6 + 4 * lampOn) * fl;
+      fire.scale.set(1, 0.85 + 0.25 * fl, 1);
+      fireLight.intensity = 9 * lampOn * fl;
+      mill.userData.wheel.rotation.z -= dt * 0.9;
+      for (let i = 0; i < flagPos.count; i++) { const u = (flag0[i * 3] + 0.35) / 0.7; flagPos.setZ(i, Math.sin(t * 5 + u * 5) * 0.08 * u); }
+      flagPos.needsUpdate = true;
+    });
+    world_extra.market = market; world_extra.church = church; world_extra.at = at;
+  } else {
+    {
+      const mz = -1, mx = riverX(mz) + RIVER_HW - 0.35;
+      const mill = await place('building_watermill_red', mx, mz, { s: 2.6, rot: Math.PI / 2, y: Math.max(heightAt(mx + 1.2, mz), 0) - 0.05 });
+      obstacles.push({ x: mx + 1.3, z: mz, r: 1.6 });
+      const wheel = mill.getObjectByName('building_watermill_wheel_red');
+      if (wheel) updaters.push((dt) => { wheel.rotation.z -= dt * 0.9; });
+    }
+    await place('building_tower_A_red', -12.6, -5, { s: 3.0, rot: face(-12.6, -5, 5), obstacle: 2.6, stop: 5 });
+    await place('building_tower_B_red', -12.2, 10.4, { s: 2.8, rot: face(-12.2, 10.4, 6), obstacle: 2.8, stop: 6 });
+    await place('building_market_red', 5.3, -6.6, { s: 2.6, rot: face(5.3, -6.6, 7), obstacle: 3.2, stop: 7 });
+    scene.add(buildBridge(stops, clickables, buildingAt));
+    await place('building_church_red', 20.8, 10.2, { s: 3.0, rot: face(20.8, 10.2, 9), obstacle: 2.8, stop: 9 });
   }
-  onProgress?.(0.35);
-  // landmarks
-  await place('building_tower_A_red', -12.6, -5, { s: 3.0, rot: face(-12.6, -5, 5), obstacle: 2.6, stop: 5 });
-  await place('building_tower_B_red', -12.2, 10.4, { s: 2.8, rot: face(-12.2, 10.4, 6), obstacle: 2.8, stop: 6 });
-  await place('building_market_red', 5.3, -6.6, { s: 2.6, rot: face(5.3, -6.6, 7), obstacle: 3.2, stop: 7 });
-  scene.add(buildBridge(stops, clickables, buildingAt));
-  await place('building_church_red', 20.8, 10.2, { s: 3.0, rot: face(20.8, 10.2, 9), obstacle: 2.8, stop: 9 });
   onProgress?.(0.5);
 
   // boulders framing the waterfall and along the cliff top
@@ -669,18 +721,55 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     };
     const meadow = () => [-22 + rand() * 44, -20 + rand() * 40];
     const nearTrees = () => { const o = obstacles[Math.floor(rand() * obstacles.length)]; const a = rand() * 6.28, r = o.r + 0.3 + rand() * 2.5; return [o.x + Math.cos(a) * r, o.z + Math.sin(a) * r]; };
-    const lite = quality.grass < 80000 ? 0.5 : 1;
+    const lite = quality.grass < 80000 ? 0.5 : 1.6;
     plantPieces(scene, await loadPieces(loader, 'fern_02'), scatter(260 * lite, nearTrees, 1.4, () => 0.6 + rand() * 0.6), rand, { shadow: false });
     plantPieces(scene, await loadPieces(loader, 'nettle_plant'), scatter(220 * lite, () => (rand() < 0.5 ? nearTrees() : meadow()), 1.2, () => 0.8 + rand() * 0.6), rand, { shadow: false });
     plantPieces(scene, await loadPieces(loader, 'shrub_04'), scatter(120 * lite, nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
     plantPieces(scene, await loadPieces(loader, 'dandelion_01'), scatter(420 * lite, meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
     // props: barrels and a chest by the market, a fire pit by the signal tower, stumps
     const barrels = (await loadPieces(loader, 'wooden_barrels_01')).filter((p) => /barrel0/.test(p.name));
-    plantPieces(scene, barrels, [[7.6, -4.4], [8.3, -3.8], [2.4, -6.9]].map(([x, z]) => ({ x, z, y: heightAt(x, z) - 0.02, s: 0.9 })), rand);
-    plantPieces(scene, await loadPieces(loader, 'wooden_crate_01'), [{ x: 7.3, z: -3.3, y: heightAt(7.3, -3.3), s: 0.9, rot: 0.4 }], rand);
+    plantPieces(scene, barrels, [[2.4, -6.9], [-10.2, 7.6]].map(([x, z]) => ({ x, z, y: heightAt(x, z) - 0.02, s: 0.9 })), rand);
+    // the market: baskets of apples, onions and sweet potatoes on the stall
+    // tables, wine barrels and crates in the arcade
+    const { market, church, at } = world_extra;
+    if (market) {
+      const basket = await loadPieces(loader, 'wicker_basket_01', { whole: true });
+      const produce = await Promise.all(['food_apple_01', 'yellow_onion', 'sweet_potato'].map((n) => loadPieces(loader, n, { whole: true })));
+      const bSpots = [], fSpots = [[], [], []];
+      let k = 0;
+      for (const tb of market.userData.tables) {
+        const alongZ = tb.along === 'z', len = alongZ ? tb.d : tb.w;
+        const n = Math.max(1, Math.floor(len / 0.55));
+        for (let i = 0; i < n; i++) {
+          const t = -len / 2 + (len * (i + 0.5)) / n, j = (rand() - 0.5) * 0.1;
+          const lx = alongZ ? tb.x + j : tb.x + t, lz = alongZ ? tb.z + t : tb.z + j, rot = rand() * 0.6 - 0.3;
+          const p = at(market, lx, lz, tb.y);
+          bSpots.push({ x: p.x, y: p.y, z: p.z, s: 1.35, rot: market.rotation.y + rot });
+          const kind = k++ % 3;
+          for (let j = 0; j < 16; j++) {
+            const a = rand() * 6.28, rr = Math.sqrt(rand());
+            const q = at(market, lx + Math.cos(a) * rr * 0.19, lz + Math.sin(a) * rr * 0.14, tb.y + 0.06 + (1 - rr) * 0.07 + rand() * 0.03);
+            fSpots[kind].push({ x: q.x, y: q.y, z: q.z, s: kind === 0 ? 0.95 : 1.1, rot: rand() * 6.28 });
+          }
+        }
+      }
+      plantPieces(scene, basket, bSpots, rand);
+      produce.forEach((pc, i) => plantPieces(scene, pc, fSpots[i], rand, { shadow: false }));
+      const wine = await loadPieces(loader, 'wine_barrel_01', { whole: true });
+      const crate = await loadPieces(loader, 'wooden_crate_02', { whole: true });
+      const bucket = await loadPieces(loader, 'wooden_bucket_01', { whole: true });
+      const W = (lx, lz, ly = 0.15) => at(market, lx, lz, ly);
+      plantPieces(scene, wine, [[-2.2, -1.35], [-1.45, -1.4]].map(([lx, lz]) => { const p = W(lx, lz); return { x: p.x, y: p.y, z: p.z, s: 1, rot: rand() * 6 }; }), rand);
+      plantPieces(scene, crate, [[2.2, -1.3, 0.15], [2.2, -1.3, 0.62]].map(([lx, lz, ly]) => { const p = W(lx, lz, ly); return { x: p.x, y: p.y, z: p.z, s: 1, rot: market.rotation.y + Math.PI / 2 + (ly > 0.3 ? 0.15 : 0) }; }), rand);
+      plantPieces(scene, bucket, [[0.9, 1.5], [-2.9, 2.1]].map(([lx, lz]) => { const p = W(lx, lz); return { x: p.x, y: p.y, z: p.z, s: 1, rot: rand() * 6 }; }), rand);
+    }
+    if (church) {
+      const lantern = await loadPieces(loader, 'wooden_lantern_01', { whole: true });
+      plantPieces(scene, lantern, [[-1.5, 3.25], [1.5, 3.25]].map(([lx, lz]) => { const p = at(church, lx, lz, 0.35); return { x: p.x, y: p.y, z: p.z, s: 1.4, rot: church.rotation.y }; }), rand);
+    }
     plantPieces(scene, await loadPieces(loader, 'stone_fire_pit'), [{ x: -6.8, z: 9.2, y: heightAt(-6.8, 9.2) - 0.04, s: 0.75 }], rand);
     plantPieces(scene, await loadPieces(loader, 'tree_stump_01'), scatter(5, meadow, 2.5, () => 0.6 + rand() * 0.3), rand);
-    for (const [x, z, r] of [[7.6, -4.4, 0.45], [8.3, -3.8, 0.45], [2.4, -6.9, 0.45], [7.3, -3.3, 0.5], [-6.8, 9.2, 0.6]]) obstacles.push({ x, z, r });
+    for (const [x, z, r] of [[2.4, -6.9, 0.45], [-10.2, 7.6, 0.45], [-6.8, 9.2, 0.6]]) obstacles.push({ x, z, r });
   }
 
   // lanterns at every stop: stone body (ASCII), warm light
@@ -689,7 +778,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1d1b19, metalness: 0.7, roughness: 0.45 });
   const lanterns = [];
   for (const n of [0, 2, 5, 6, 7, 10, 11, 9, 1, 12]) {
-    const N = NODES[n], ang = n === 0 ? 0.6 : n * 1.7;
+    const N = NODES[n], ang = n === 0 ? 0.6 : n === 7 ? 2.0 : n * 1.7;
     const rr = n === 0 ? 4.2 : 2.2;
     let lx = N.x + Math.cos(ang) * rr, lz = N.z + Math.sin(ang) * rr;
     // bridge lanterns stand beside the deck ends, upstream, off the road
@@ -723,7 +812,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   // -- cherry trees along the river (ASCII trunks, raw blossom strokes)
   const blossomPts = [];
-  const cherrySpots = [[1, -11], [1, -4.3], [-1, -2], [1, 7.5], [-1, 11.5], [1, 16.5], [1, -15]];
+  const cherrySpots = [[1, -11], [1, -4.3], [-1, 11.5], [1, 16.5], [1, -15]];
   const barkMat = triMaterial('wood', { scale: 1.4, color: 0x6a4a44, rough: 0.95, bump: 1.4 });
   if (TEX_ON) {
     const spots = [];
