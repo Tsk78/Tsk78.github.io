@@ -16,8 +16,23 @@ const loaderEl = document.getElementById('loader');
 const barEl = document.getElementById('loader-bar');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+THREE.Cache.enabled = true;       // the KayKit models share one texture: fetch it once
+
 // ------------------------------------------------------------ renderer
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+function fail(note) {
+  if (window.showSimple) window.showSimple(note, { final: true });
+  document.body.classList.remove('intro');
+}
+// without WebGL the plain portfolio is already showing: stop here quietly
+if (window.__noWebGL) await new Promise(() => {});
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  fail("This browser couldn't start the 3D world, so here is the plain version of the portfolio.");
+  console.warn(err);
+  await new Promise(() => {});
+}
 renderer.setPixelRatio(CONFIG.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
@@ -174,11 +189,14 @@ canvas.addEventListener('pointerup', (e) => {
 const held = new Set();
 const MOVE_KEYS = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
 addEventListener('keydown', (e) => {
-  if (e.target.closest && e.target.closest('input, textarea')) return;
-  if (state.mode === 'intro') { skipIntro(); return; }
+  if (e.target.closest && e.target.closest('input, textarea, select, #simple')) return;
+  if (!document.getElementById('simple').hidden) return;
+  const onControl = e.target.closest && e.target.closest('button, a, input, .menu');
+  if (state.mode === 'intro') { if (e.key !== 'Tab' && e.key !== 'Shift' && (!onControl || e.key === 'Escape')) skipIntro(); return; }
   const k = e.key.toLowerCase();
-  if (MOVE_KEYS[k]) { held.add(k); e.preventDefault(); return; }
-  if (e.key === 'Escape') closePanel();
+  if (MOVE_KEYS[k] && !onControl) { held.add(k); e.preventDefault(); return; }
+  if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
+  if (onControl) return;
   const p = PROJECTS.find((q) => q.key === e.key);
   if (p && state.mode === 'explore') { goTo(0, 0, p.node); openPanel(p); }
 });
@@ -205,7 +223,7 @@ function readKeys() {
     // released next to a building: open its card
     steering = false;
     for (const s of world.stops) if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 2.2) {
-      const p = PROJECTS.find((q) => q.node === s.node); if (p) openPanel(p);
+      const p = PROJECTS.find((q) => q.node === s.node); if (p) openPanel(p, { focus: false });
     }
   }
 }
@@ -215,20 +233,32 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 // ------------------------------------------------------------ panel + HUD
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
-let typeTimer = null;
-function openPanel(p) {
+let panelReturn = null;
+function openPanel(p, { focus = true } = {}) {
   state.openStop = p.node;
   pEls['p-landmark'].textContent = p.landmark;
+  pEls['p-title'].textContent = p.title;
   pEls['p-desc'].textContent = p.desc;
   pEls['p-tags'].replaceChildren(...p.tags.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
   pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
-  clearInterval(typeTimer);
-  let i = 0; pEls['p-title'].textContent = '';
-  typeTimer = setInterval(() => { pEls['p-title'].textContent = p.title.slice(0, ++i); if (i >= p.title.length) clearInterval(typeTimer); }, 35);
-  panel.classList.add('open'); panel.setAttribute('aria-hidden', 'false');
+  panel.inert = false; panel.classList.add('open');
+  // move focus into the card when it was opened from a control (menu, keys),
+  // not when the knight simply walked up to a building
+  if (focus) {
+    const a = document.activeElement;
+    if (!panel.contains(a)) panelReturn = menu.contains(a) ? menuBtn : a;
+    pEls['p-title'].focus({ preventScroll: true });
+  }
 }
-function closePanel() { state.openStop = null; panel.classList.remove('open'); panel.setAttribute('aria-hidden', 'true'); }
-document.getElementById('p-close').addEventListener('click', closePanel);
+function closePanel(restore = false) {
+  if (!panel.classList.contains('open')) return;
+  const hadFocus = panel.contains(document.activeElement);
+  state.openStop = null; panel.classList.remove('open'); panel.inert = true;
+  if (hadFocus && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if ((restore || hadFocus) && panelReturn && panelReturn !== document.body && document.contains(panelReturn)) panelReturn.focus({ preventScroll: true });
+  panelReturn = null;
+}
+document.getElementById('p-close').addEventListener('click', () => closePanel(true));
 
 const menu = document.getElementById('menu');
 const menuBtn = document.getElementById('btn-projects');
@@ -238,8 +268,12 @@ menu.replaceChildren(...PROJECTS.map((p) => {
   b.addEventListener('click', () => { toggleMenu(false); if (state.mode !== 'explore') skipIntro(); goTo(0, 0, p.node); openPanel(p); });
   return b;
 }));
-function toggleMenu(on = menu.hidden) { menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on)); }
+function toggleMenu(on = menu.hidden) {
+  menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on));
+  if (on) menu.querySelector('button')?.focus();
+}
 menuBtn.addEventListener('click', () => toggleMenu());
+addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) toggleMenu(false); });
 document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); goTo(0, 0, 2); openPanel(PROJECTS[0]); });
 const timeBtn = document.getElementById('btn-time');
 const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
@@ -266,11 +300,6 @@ function setTheme(mono) {
 themeBtn.addEventListener('click', () => setTheme(!ascii.mat.uniforms.uMono.value));
 try { setTheme(localStorage.getItem('tsk78-theme') === 'amber'); } catch (e) { setTheme(false); }
 
-document.getElementById('fallback-list').replaceChildren(...PROJECTS.map((p) => {
-  const li = document.createElement('li');
-  li.appendChild(Object.assign(document.createElement('a'), { href: p.link.url, textContent: `${p.title}: ${p.desc}` }));
-  return li;
-}));
 
 // ------------------------------------------------------------ intro
 // the sword in the stone: grip -> wrench free -> raise -> spin -> point -> sheathe,
@@ -292,6 +321,7 @@ function swordToHand() {
 }
 function swordToBack() { knight.handSword.visible = false; knight.backSword.visible = true; }
 function finishIntro() {
+  try { localStorage.setItem('tsk78-intro-seen', '1'); } catch (e) { /* storage blocked */ }
   state.mode = 'explore'; knight.locked = false;
   stoneSword.visible = false; knight.handSword.visible = false; knight.backSword.visible = true;
   knight.spin = 0;
@@ -362,12 +392,17 @@ async function boot() {
   if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); }
   if (params.get('view') === 'wide') OFF.set(0, 34, 36);
   knight.update(0);
-  if (reduceMotion || params.has('skip')) { startIntro(); finishIntro(); }
+  // the intro plays once per visitor (?intro replays it); never with reduced motion
+  let seen = false;
+  try { seen = localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage blocked */ }
+  if (reduceMotion || params.has('skip') || (seen && !params.has('intro'))) { startIntro(); finishIntro(); }
   else startIntro();
+  if (reduceMotion && ph === undefined) dayNight.setMode(dayNight.label);   // hold the current time of day
   followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
   loaderEl.classList.add('done');
   setTimeout(() => loaderEl.remove(), 900);
+  window.__worldReady = true;
   renderer.compile(scene, camera);
   last = performance.now();
   requestAnimationFrame(frame);
@@ -380,22 +415,24 @@ window.__dbg = () => ({ x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1)
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
 function frame(now) {
   const f0 = performance.now();
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const raw = (now - last) / 1000; last = now;
+  const dt = Math.min(0.1, raw);
   state.t += dt;
-  if (state.mode === 'intro') updateIntro(dt);
+  // the intro runs on the wall clock, so slow devices don't get a longer one
+  if (state.mode === 'intro') updateIntro(Math.min(0.25, raw));
   else updateTrail(false);
   if (state.mode === 'explore') readKeys();
   knight.update(dt);
   dayNight.update(dt, knight.group.position);
   SHARED.uKnight.value.copy(knight.group.position);
-  world.update(dt, state.t);
+  if (reduceMotion) world.update(0, 0); else world.update(dt, state.t);
 
   // arrival at a project stop opens its card
   if (state.mode === 'explore' && !knight.moving && state.pendingStop !== null) {
     const s = NODES[state.pendingStop];
     if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 1.0) {
       const p = PROJECTS.find((q) => q.node === state.pendingStop);
-      if (p && state.openStop !== p.node) openPanel(p);
+      if (p && state.openStop !== p.node) openPanel(p, { focus: false });
       state.pendingStop = null;
     }
   }
@@ -415,10 +452,31 @@ function frame(now) {
 
   composer.render(dt);
   stats.frames++; stats.ms += performance.now() - f0;
+  adaptQuality(raw);
   requestAnimationFrame(frame);
+}
+
+// step quality down when frames are slow: first resolution and glow, then
+// half the grass and frozen shadows
+let qLevel = 0, qTime = 0, qFrames = 0;
+function adaptQuality(raw) {
+  if (state.mode !== 'explore' || qLevel >= 2 || params.has('hq')) return;
+  qTime += raw; qFrames++;
+  if (qTime < 4) return;
+  const avg = qTime / qFrames; qTime = 0; qFrames = 0;
+  if (avg < 0.032) return;
+  qLevel++;
+  if (qLevel === 1) {
+    renderer.setPixelRatio(Math.max(0.6, renderer.getPixelRatio() * 0.7));
+    bloom.enabled = false;
+    resize();
+  } else {
+    if (world.env.grass) world.env.grass.geometry.instanceCount = Math.floor(world.env.grass.geometry.instanceCount / 2);
+    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  }
 }
 
 boot().catch((err) => {
   console.error(err);
-  loaderEl.querySelector('.msg').textContent = 'Could not load the world. ' + err.message;
+  fail("The 3D world couldn't load (" + err.message + "), so here is the plain version of the portfolio.");
 });

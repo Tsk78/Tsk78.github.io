@@ -37,7 +37,7 @@ export const PROJECTS = [
     key: '5', node: 8, id: 'unibridge',
     landmark: 'The Bridge',
     title: 'UniBridge',
-    desc: 'A Vue web app. (Description coming soon.)',
+    desc: 'A Vue web app.',
     tags: ['Vue'],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/UniBridge' },
   },

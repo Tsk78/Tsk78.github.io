@@ -257,8 +257,17 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   // -- KayKit models
   const cache = {};
+  // every KayKit model points at the same palette texture: keep one GPU copy
+  const textures = new Map();
+  const shareTextures = (root) => root.traverse((m) => {
+    const map = m.isMesh && m.material && m.material.map;
+    if (!map) return;
+    const key = map.image || map.source;
+    if (!textures.has(key)) textures.set(key, map);
+    else if (textures.get(key) !== map) { map.dispose(); m.material.map = textures.get(key); }
+  });
   const load = async (name) => {
-    if (!cache[name]) cache[name] = loader.loadAsync(`assets/medieval/${name}.gltf`).then((g) => g.scene);
+    if (!cache[name]) cache[name] = loader.loadAsync(`assets/medieval/${name}.gltf`).then((g) => { shareTextures(g.scene); return g.scene; });
     const src = await cache[name];
     const o = src.clone(true);
     o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
@@ -497,6 +506,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       { side: THREE.DoubleSide }));
     mesh.userData.raw = true; mesh.frustumCulled = false;
     scene.add(mesh);
+    env.grass = mesh;
   }
 
   // -- petals: fall from the blossoms and drift down the river (raw)

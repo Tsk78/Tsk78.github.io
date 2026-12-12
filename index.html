@@ -3,74 +3,118 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Suraj · Tsk78</title>
-  <meta name="description" content="Suraj (Tsk78): a 3D ASCII world of my projects. Click to walk the knight to each one.">
+  <title>Suraj (Tsk78) · Developer portfolio</title>
+  <meta name="description" content="Suraj (Tsk78), developer. Projects: keyglance (Raycast keyboard-layout extension), MVP (Wi-Fi CSI sensing with phones and ESP32), 4Fingers, UniBridge and TJC WayFinder, presented as an explorable 3D ASCII world with a plain list view.">
   <meta name="theme-color" content="#05070e">
-  <meta property="og:title" content="Suraj · Tsk78">
-  <meta property="og:description" content="A 3D ASCII world of my projects. Click to walk.">
+  <link rel="canonical" href="https://tsk78.github.io/">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Suraj · Tsk78">
+  <meta property="og:url" content="https://tsk78.github.io/">
+  <meta property="og:title" content="Suraj (Tsk78) · Developer portfolio">
+  <meta property="og:description" content="Projects by Suraj, explorable as a 3D ASCII world: walk a knight to each one, or read the plain list.">
+  <meta property="og:image" content="https://tsk78.github.io/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A knight in a moonlit ASCII valley with a castle, a river and cherry trees, with the title Suraj · Tsk78.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Suraj (Tsk78) · Developer portfolio">
+  <meta name="twitter:description" content="Projects by Suraj, explorable as a 3D ASCII world.">
+  <meta name="twitter:image" content="https://tsk78.github.io/assets/og.jpg">
+  <script type="application/ld+json">
+    { "@context": "https://schema.org", "@type": "Person", "name": "Suraj", "alternateName": "Tsk78",
+      "url": "https://tsk78.github.io/", "sameAs": ["https://github.com/Tsk78"] }
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070e'/%3E%3Cpath d='M16 3v20M10 21h12M16 23v6' stroke='%23ffb000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <!-- without JavaScript: no loader or game UI, just the plain portfolio -->
+  <noscript><style>#loader, .hud, .hint, .skip, #panel, #gl, .skip-link, .brand { display: none !important; } html, body { overflow: auto !important; } #simple { display: block !important; position: static !important; }</style></noscript>
   <script type="importmap">
-    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+    { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
   </script>
 </head>
 <body class="intro">
-  <canvas id="gl" aria-label="3D ASCII world. Click the ground to walk the knight; walk to a building to open its project."></canvas>
+  <a class="skip-link" href="#simple">Skip to the project list</a>
+
+  <canvas id="gl" aria-label="3D ASCII world. Click the ground or use WASD to walk the knight; walk to a building to open its project. Use the List button for a plain version."></canvas>
 
   <header class="brand">
-    <h1>TSK78</h1>
-    <p>Suraj &middot; projects realm</p>
+    <h1>Suraj <span class="handle">Tsk78</span></h1>
+    <p>Developer &middot; projects you can walk through</p>
   </header>
 
   <nav class="hud" aria-label="Site">
     <button id="btn-projects" type="button" aria-expanded="false" aria-controls="menu">Projects</button>
+    <div id="menu" class="menu" hidden></div>
     <button id="btn-about" type="button">About</button>
+    <button id="btn-list" type="button">List</button>
     <button id="btn-time" type="button" hidden>Night</button>
     <button id="btn-theme" type="button" aria-pressed="false">Colour</button>
-    <div id="menu" class="menu" hidden></div>
   </nav>
 
   <p class="hint"><span class="long">Click or WASD to walk &middot; Shift to run &middot; walk to a building to open it &middot; keys 1&ndash;6</span><span class="short">Tap anywhere to walk</span></p>
   <p class="skip"><span class="long">Click or press any key to skip</span><span class="short">Tap to skip</span></p>
 
-  <aside id="panel" aria-live="polite" aria-hidden="true">
+  <aside id="panel" role="dialog" aria-labelledby="p-title" inert>
     <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
     <div class="p-head"><span id="p-landmark"></span><span class="p-line"></span></div>
-    <h2 id="p-title"></h2>
+    <h2 id="p-title" tabindex="-1"></h2>
     <p id="p-desc"></p>
     <div id="p-tags"></div>
     <a id="p-link" target="_blank" rel="noopener"></a>
-    <button id="p-close" type="button" aria-label="Close">&times;</button>
+    <button id="p-close" type="button" aria-label="Close project card">&times;</button>
   </aside>
 
   <div id="loader" role="status">
     <div class="msg">Summoning the realm</div>
     <div class="track"><div id="loader-bar"></div></div>
+    <button id="loader-simple" type="button" hidden>Taking a while? Open the simple version</button>
   </div>
 
-  <nav class="sr-only" aria-label="Projects list">
-    <h2>Suraj (Tsk78): projects</h2>
-    <ul id="fallback-list"></ul>
-  </nav>
-
-  <noscript>
-    <div class="noscript">
-      <h1>Suraj &middot; Tsk78</h1>
-      <p>This site is a 3D world and needs JavaScript. Projects:</p>
-      <ul>
-        <li><a href="https://github.com/Tsk78/keyglance">keyglance</a></li>
-        <li><a href="https://github.com/Tsk78/MVP">MVP</a></li>
-        <li><a href="https://github.com/Tsk78/4Fingers">4Fingers</a></li>
-        <li><a href="https://github.com/Tsk78/UniBridge">UniBridge</a></li>
-        <li><a href="https://github.com/Tsk78/TJC-WayFinder-Frontend">TJC WayFinder</a></li>
-      </ul>
+  <!-- The plain portfolio: shown without JavaScript or WebGL, if the world is
+       slow to load, and from the List button. Keep in step with js/projects.js. -->
+  <section id="simple" hidden aria-labelledby="simple-title">
+    <div class="simple-inner">
+      <p id="simple-msg" class="simple-msg" hidden></p>
+      <header class="simple-head">
+        <h2 id="simple-title" tabindex="-1">Suraj <span class="handle">Tsk78</span></h2>
+        <p>Developer. Every project below also sits in the 3D world as a building you can walk to.</p>
+        <p class="simple-links"><a href="https://github.com/Tsk78">github.com/Tsk78</a></p>
+        <button id="simple-close" type="button">Back to the world</button>
+      </header>
+      <ol class="simple-list">
+        <li>
+          <h3><a href="https://github.com/Tsk78/keyglance">keyglance</a></h3>
+          <p>Raycast extension: a beautiful floating reference of your current keyboard layout, made for learning Colemak, Dvorak &amp; co.</p>
+          <p class="tags">Swift · Raycast · macOS</p>
+        </li>
+        <li>
+          <h3><a href="https://github.com/Tsk78/MVP">MVP</a></h3>
+          <p>Hackathon MVP that senses the world through Wi-Fi Channel State Information (CSI), using phones and ESP32 boards.</p>
+          <p class="tags">ESP32 · Wi-Fi CSI · Hackathon</p>
+        </li>
+        <li>
+          <h3><a href="https://github.com/Tsk78/4Fingers">4Fingers</a></h3>
+          <p>AWS × Kiro hackathon project.</p>
+          <p class="tags">TypeScript · AWS · Kiro</p>
+        </li>
+        <li>
+          <h3><a href="https://github.com/Tsk78/UniBridge">UniBridge</a></h3>
+          <p>A Vue web app.</p>
+          <p class="tags">Vue</p>
+        </li>
+        <li>
+          <h3><a href="https://github.com/Tsk78/TJC-WayFinder-Frontend">TJC WayFinder</a></h3>
+          <p>Front end for TJC WayFinder.</p>
+          <p class="tags">TypeScript · Front end</p>
+        </li>
+      </ol>
     </div>
-  </noscript>
+  </section>
 
+  <script src="js/fallback.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
