@@ -13,9 +13,10 @@ import { heightAt, riverX, RIVER_HW, NODES } from './world.js';
 export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar' };
 const WALK = 1.7, RUN = 3.9;           // m/s (clips cover 1.37 and 3.3 m/s at 1x)
 const HEIGHT = 1.86;
-// ?model=glb swaps the code-built armour for the Blender-built knight
-// (assets/knight/knight.glb, rebuilt by tools/knight/build.sh). Same rig and clips.
-const USE_GLB = typeof location !== 'undefined' && new URLSearchParams(location.search).get('model') === 'glb';
+// The Blender-built knight (assets/knight/knight.glb, rebuilt by
+// tools/knight/build.sh) is the default; ?model=code brings back the
+// code-built armour on the plain rig. Same skeleton and clips either way.
+const USE_GLB = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('model') === 'code');
 const RIG_HEIGHT = 1.82;               // body.glb, feet to crown of the head
 
 function angleLerp(a, b, t) {

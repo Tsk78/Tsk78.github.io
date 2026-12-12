@@ -43,7 +43,7 @@ Materials: `glow_visor`, `glow_cyan`, `glow_blue` and `glow_violet` are emissive
 
 ## On the site
 
-`index.html?model=glb` loads this model instead of the code-built armour. The default is unchanged. In that mode `js/knight.js`:
+This model is the site's default knight (`index.html?model=code` shows the older code-built armour instead). With it, `js/knight.js`:
 
 - uses `Sword_Back`, `Sword_Hand` and `Sword_Tip` for the existing draw and sheath logic,
 - flags `glow_*` meshes `raw`, so the veins and visor keep their real colour through the ASCII pass,
