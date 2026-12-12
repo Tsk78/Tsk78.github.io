@@ -13,6 +13,10 @@ import { heightAt, riverX, RIVER_HW, NODES } from './world.js';
 export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar' };
 const WALK = 1.7, RUN = 3.9;           // m/s (clips cover 1.37 and 3.3 m/s at 1x)
 const HEIGHT = 1.86;
+// ?model=glb swaps the code-built armour for the Blender-built knight
+// (assets/knight/knight.glb, rebuilt by tools/knight/build.sh). Same rig and clips.
+const USE_GLB = typeof location !== 'undefined' && new URLSearchParams(location.search).get('model') === 'glb';
+const RIG_HEIGHT = 1.82;               // body.glb, feet to crown of the head
 
 function angleLerp(a, b, t) {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -135,7 +139,7 @@ class Cape {
 // ------------------------------------------------------------------ knight
 export class Knight3D {
   async load(loader) {
-    const gltf = await loader.loadAsync('assets/knight/body.glb');
+    const gltf = await loader.loadAsync(USE_GLB ? 'assets/knight/knight.glb' : 'assets/knight/body.glb');
     const root = gltf.scene;
     this.root = root;
     this.group = new THREE.Group();
@@ -147,7 +151,7 @@ export class Knight3D {
     root.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-      o.material = M.mail;
+      if (!USE_GLB) o.material = M.mail;
     });
 
     this.mixer = new THREE.AnimationMixer(root);
@@ -156,14 +160,14 @@ export class Knight3D {
     const idle = this.action(CLIP.idle); idle.play(); this.mixer.update(0.01);
     this.current = idle;
 
-    // normalise height
+    // normalise height (the GLB's crown and plume would skew a bounding box)
     root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root, true);
-    this.scale = HEIGHT / (box.max.y - box.min.y);
+    this.scale = HEIGHT / (USE_GLB ? RIG_HEIGHT : box.max.y - box.min.y);
     root.scale.setScalar(this.scale);
     root.updateMatrixWorld(true);
 
-    this.buildArmour();
+    if (USE_GLB) this.useModelParts(); else this.buildArmour();
 
     this.pos = new THREE.Vector2(NODES[0].x, NODES[0].z);
     this.yaw = 0; this.path = []; this.speed = 0;
@@ -282,6 +286,31 @@ export class Knight3D {
     for (const g of [this.root, this.extras]) g.traverse((m) => { if (m.isMesh && !m.userData.raw) m.userData.fine = true; });
   }
 
+  // knight.glb carries its own armour, cape and swords
+  useModelParts() {
+    this.backSword = this.root.getObjectByName('Sword_Back');
+    this.handSword = this.root.getObjectByName('Sword_Hand');
+    this.handSword.visible = false;
+    const tip = this.root.getObjectByName('Sword_Tip');
+    this.tipLocal = tip ? tip.position.clone() : new THREE.Vector3(0, 1.1, 0);
+    this.root.traverse((m) => {
+      if (!m.isMesh) return;
+      // rune veins, visor and gems keep their real colour through the ASCII pass
+      if (/^glow/.test(m.material.name)) m.userData.raw = true;
+      else m.userData.fine = true;
+    });
+    // the site has no environment map and the ASCII pass reads luminance, so
+    // blackened steel would vanish: lift it to dark slate with bright trims
+    const lift = { steel: [0x4a5160, 0x161c28], edge: [0xb4bccb, 0x283041], mail: [0x24272f, 0x07080b] };
+    const seen = new Set();
+    this.root.traverse((m) => {
+      if (!m.isMesh || seen.has(m.material) || !lift[m.material.name]) return;
+      seen.add(m.material);
+      const [c, e] = lift[m.material.name];
+      m.material.color.setHex(c); m.material.emissive.setHex(e); m.material.metalness = 0.3;
+    });
+  }
+
   action(name) {
     if (!this.actions[name]) this.actions[name] = this.mixer.clipAction(this.clips[name]);
     return this.actions[name];
@@ -343,6 +372,7 @@ export class Knight3D {
     this.group.updateMatrixWorld(true);
 
     // cape: pinned across the shoulder blades, simulated in world space
+    if (!this.cape) return;
     const chest = this.bone('Peito');
     if (!this.capeFrame) this.capeFrame = this.frame(chest);
     const { up, r, f, s } = this.capeFrame;
