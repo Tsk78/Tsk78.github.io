@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
-import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple } from './world.js';
+import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
 import { Knight3D, walkHeight, makeSword } from './knight.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
@@ -127,6 +127,12 @@ function followTargets(outPos, outLook) {
     const d = Math.hypot(b.x - k.x, b.z - k.z), w = 0.45 * Math.max(0, 1 - Math.max(0, d - 6) / 4);
     outLook.x += (b.x - k.x) * w; outLook.z += (b.z - k.z) * w; outLook.y += 1.2 * w / 0.45;
   }
+  // by the pond, turn the view up toward the waterfall
+  const dp = Math.hypot(k.x - POND.x, k.z - POND.z);
+  if (dp < 13) {
+    const w = 0.33 * (1 - THREE.MathUtils.smoothstep(dp, 6, 13));
+    outLook.x += (CLIFF.x - k.x) * w; outLook.z += (CLIFF.z + 1 - k.z) * w; outLook.y += 1.8 * w / 0.33;
+  }
   const off = OFF.clone().multiplyScalar(innerWidth < innerHeight ? 0.95 : 1);
   outPos.copy(outLook).add(off);
 }
@@ -159,7 +165,7 @@ function goTo(x, z, stopNode = null, fast = false) {
   if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
   else {
     // clicked into the river: walk to the nearest road point instead
-    if (Math.abs(x - riverX(z)) < RIVER_HW + 0.3) { const n = nearestOnGraph(world.graph, x, z); x = n.x; z = n.z; }
+    if (inWater(x, z, 0.3)) { const n = nearestOnGraph(world.graph, x, z); x = n.x; z = n.z; }
     [x, z] = pushOut(x, z);
     // close to a stop counts as visiting it
     for (const s of world.stops) if (Math.hypot(x - s.x, z - s.z) < 2.4) { state.pendingStop = s.node; x = s.x; z = s.z; }
@@ -227,7 +233,7 @@ addEventListener('blur', () => held.clear());
 // the river except on the bridge, not off the edge of the valley
 function canStand(x, z) {
   if (Math.abs(x) > 34 || z < -28 || z > 30) return false;
-  if (Math.abs(x - riverX(z)) < RIVER_HW + 0.15 && !onBridge(x, z)) return false;
+  if (inWater(x, z, 0.15) && !onBridge(x, z)) return false;
   for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.3) ** 2) return false;
   return true;
 }
