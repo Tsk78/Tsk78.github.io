@@ -8,7 +8,7 @@ import { loadBuildingMats, buildChurch, buildMarket, buildTower, buildMill, glas
 // ----------------------------------------------------------------- layout
 // x = east, z = south (toward the camera). Units are metres; the knight is 1.8.
 export const SB = 2.3;                         // KayKit building scale
-const GATE_SHIFT = -0.3;                       // kit gate arch offset from the piece centre (m at scale 1)
+const GATE_SHIFT = 0;                          // kit gate arch offset from the piece centre (m at scale 1; measured: centred)
 
 export function riverX(z) { return 10.8 + 2.0 * Math.sin(z * 0.15 + 0.6) + 0.02 * z; }
 export const RIVER_HW = 2.0;                   // water half-width
@@ -530,7 +530,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     // shifted to bring the opening onto the road (x = 0)
     const SG = 0.84, zf = -9.9, zb = -17.4, xw = 6.6, gw = 7.41 * SG / 2, go = GATE_SHIFT * SG;
     fort.add(wallSegment(P('wall_thin_straight_04'), -xw, zf, go - gw, zf, y, S));
-    fort.add(wallSegment(P('wall_thin_gate_01'), go - gw, zf, go + gw, zf, y - 0.05, SG, 1.32));
+    // the kit pieces are centred on their middle, so half of each sits below
+    // ground; the gate is lifted until its threshold (0.27 m above the piece's
+    // base) is on the road, giving an arch 3.6 m high at the crown, 2.75 m at
+    // the springing (the knight is 1.86 m), in a gatehouse about 5.5 m tall
+    const gate = P('wall_thin_gate_01'), GY = 0.66;
+    const gy = heightAt(go, zf) - (gate.box.min.y + 0.27) * GY - 0.02;
+    fort.add(wallSegment(gate, go - gw, zf, go + gw, zf, gy, SG, GY / SG));
     fort.add(wallSegment(P('wall_thin_straight_04'), go + gw, zf, xw, zf, y, S));
     fort.add(wallSegment(P('wall_thin_straight_01'), xw, zb, -xw, zb, y, S));
     fort.add(wallSegment(P('wall_thin_straight_01'), -xw, zb, -xw, zf, y, S));

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-// Selective ASCII: only chosen surfaces become glyphs (the river, the project
-// buildings and the knight); everything else keeps its real pixels.
+// ASCII pass. Chosen surfaces (the river and the knight) get full glyph
+// treatment; everything else is posterised with an ordered dither under a
+// fine grid of glyphs picked from each cell's brightness (uAll, ?dither=).
 //
 // Mask values: 0 raw, 0.5 knight (finer grid), 0.7 water (glyphs from ripple
 // and flow data), 0.85 landmark (never fades to blank), 1 plain ASCII.
@@ -41,15 +42,50 @@ const COMPOSITE = {
     uGain: { value: 3.4 }, uAtlasN: { value: ATLAS.length },
     uWaterCol: { value: new THREE.Color(0.62, 0.76, 1.0) }, uWaterDeep: { value: new THREE.Color(0.006, 0.014, 0.04) },
     uFog: { value: new THREE.Color(0.03, 0.04, 0.08) },
+    uAll: { value: 0.9 }, uAllCell: { value: 1.0 }, uLevels: { value: 6 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tColor, tMask, tGlyph;
-    uniform vec2 uRes, uCell; uniform float uCount, uAtlasN, uMono, uGain; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
+    uniform vec2 uRes, uCell; uniform float uCount, uAtlasN, uMono, uGain, uAll, uAllCell, uLevels; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
     varying vec2 vUv;
     float glyph(float gi, vec2 f) { return texture2D(tGlyph, vec2((gi + f.x) / uAtlasN, 1.0 - f.y)).r; }
+    float bayer(vec2 p) {
+      vec2 q = mod(floor(p), 4.0);
+      float m[16];
+      m[0]=0.;m[1]=8.;m[2]=2.;m[3]=10.;m[4]=12.;m[5]=4.;m[6]=14.;m[7]=6.;m[8]=3.;m[9]=11.;m[10]=1.;m[11]=9.;m[12]=15.;m[13]=7.;m[14]=13.;m[15]=5.;
+      int k = int(q.y * 4.0 + q.x);
+      float v = 0.0;
+      for (int j = 0; j < 16; j++) if (j == k) v = m[j];
+      return (v + 0.5) / 16.0;
+    }
+    // everything that isn't a special ASCII surface: posterised, ordered-dithered
+    // colour under a fine grid of glyphs picked from the cell's brightness
+    vec3 dithered(vec3 raw, vec2 px, float sky) {
+      vec3 g = sqrt(max(raw, 0.0));                    // dither in a perceptual-ish space
+      vec3 q = floor(g * uLevels + bayer(px * 0.5)) / uLevels;
+      vec3 dith = q * q;
+      if (sky > 0.5) return mix(raw, dith, 0.8);
+      vec2 cs = max(uCell * uAllCell, vec2(3.0, 5.0));
+      vec2 f = fract(px / cs);
+      vec2 c0 = (floor(px / cs) + 0.5) * cs / uRes;
+      vec3 cc = texture2D(tColor, c0).rgb;
+      float lum = dot(cc, vec3(0.299, 0.587, 0.114));
+      // local detail (cell centre vs. this pixel's neighbourhood) and a little
+      // per-cell jitter vary the characters across flat surfaces
+      vec3 cn = texture2D(tColor, c0 + vec2(cs.x, 0.0) / uRes).rgb;
+      float det = abs(lum - dot(cn, vec3(0.299, 0.587, 0.114)));
+      float lk = lum * uGain * 0.7;
+      float lv = clamp(lk / (1.0 + lk) * 1.35 + det * 1.5 + (fract(sin(dot(floor(px / cs), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.16, 0.0, 1.0);
+      float gi = floor(lv * (uCount - 1.0) + 0.5);
+      float gl = glyph(gi, f);
+      vec3 hue = cc / max(max(cc.r, max(cc.g, cc.b)), 1e-4);
+      vec3 ink = cc * 1.25 + hue * lv * 0.35;
+      // keep a dim dithered image under the glyphs, so shapes still read
+      return mix(dith, dith * 0.28 + ink * gl, uAll);
+    }
     void main() {
       vec2 px = vUv * uRes;
       float mpx = texture2D(tMask, vUv).r;
@@ -71,7 +107,7 @@ const COMPOSITE = {
       vec4 cd = w > 0.0 ? acc / w : texture2D(tColor, vUv);
       vec3 raw = texture2D(tColor, vUv).rgb;
       if (uMono > 0.5) raw = uMonoCol * dot(raw, vec3(0.3, 0.55, 0.15)) * 1.6;
-      if (mpx < 0.25) { gl_FragColor = vec4(raw, 1.0); return; }
+      if (mpx < 0.25) { gl_FragColor = vec4(uAll > 0.0 ? dithered(raw, px, step(0.05, mpx)) : raw, 1.0); return; }
 
       vec3 ascii;
       if (water) {
@@ -179,8 +215,9 @@ export class AsciiPass extends Pass {
       const fog = this.scene.fog; this.scene.fog = null; this.scene.background = null;
       rawUniforms.uMask.value = 1;
       renderer.setRenderTarget(this.maskRT);
-      renderer.setClearColor(0x000000, 1); renderer.clear();
+      renderer.setClearColor(this.skyMark || (this.skyMark = new THREE.Color().setRGB(0.1, 0.1, 0.1, THREE.LinearSRGBColorSpace)), 1); renderer.clear();   // sky marker
       renderer.render(this.scene, this.camera);
+      renderer.setClearColor(0x000000, 1);
       rawUniforms.uMask.value = 0;
       this.swaps.forEach((m, i) => { m.material = mats[i]; });
       this.scene.fog = fog; this.scene.background = bg;

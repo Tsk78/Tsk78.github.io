@@ -51,6 +51,8 @@ const fovFor = () => (cam.map ? (innerWidth < innerHeight ? 44 : CONFIG.camera.f
 const composer = new EffectComposer(renderer);
 const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell, samples: CONFIG.mobile ? 0 : 4 });
 ascii.ascii = !params.has('raw');
+if (params.has('dither')) ascii.mat.uniforms.uAll.value = +params.get('dither');
+if (params.has('dcell')) ascii.mat.uniforms.uAllCell.value = +params.get('dcell');   // 0 = old look (raw pixels outside the ASCII surfaces)
 composer.addPass(ascii);
 // contact shadows in every corner (off with ?flat and on slow devices)
 const ao = new SceneAOPass(scene, camera, innerWidth, innerHeight);
@@ -179,6 +181,53 @@ function followTargets(outPos, outLook) {
   outPos.y = Math.max(outPos.y, heightAt(outPos.x, outPos.z) + 0.8);
 }
 let shake = 0;
+
+// Camera collision: rays from the knight's head to the camera (centre plus the
+// four corners of a small box round it, for the near plane) against solid
+// scene meshes, and a sweep over the terrain; the camera stops just in front
+// of the first thing in the way.
+const colliders = [];
+function collectColliders() {
+  colliders.length = 0;
+  const skip = new Set();
+  knight.group.traverse((o) => skip.add(o));
+  scene.traverse((o) => {
+    if (!o.isMesh || skip.has(o) || o.isSkinnedMesh || !o.visible) return;
+    const u = o.userData, m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (u.water || u.fine || u.noCollide || !m || m.transparent || m.alphaTest > 0 || !m.depthWrite) return;
+    if (o.isInstancedMesh && o.count > 300) return;           // grass blades
+    if (!o.castShadow) return;                                 // decals, glows, sky, the ground (swept below)
+    colliders.push(o);
+  });
+}
+const camRay = new THREE.Raycaster(), _head = new THREE.Vector3(), _dir = new THREE.Vector3(), _o = new THREE.Vector3();
+const _right = new THREE.Vector3(), _up = new THREE.Vector3();
+function keepCameraClear(pos) {
+  if (!knight || !colliders.length) return;
+  const k = knight.group.position;
+  _head.set(k.x, k.y + 1.5, k.z);
+  _dir.subVectors(pos, _head);
+  const len = _dir.length();
+  if (len < 0.3) return;
+  _dir.divideScalar(len);
+  _right.crossVectors(_dir, camera.up).normalize();
+  _up.crossVectors(_right, _dir).normalize();
+  let best = len;
+  const R = 0.28;
+  for (let i = 0; i < 5; i++) {
+    const sx = i === 0 ? 0 : (i % 2 ? R : -R), sy = i === 0 ? 0 : (i < 3 ? R : -R);
+    _o.copy(_head).addScaledVector(_right, sx * 0.5).addScaledVector(_up, sy * 0.5);
+    camRay.set(_o, _dir); camRay.near = 0; camRay.far = best;
+    const hit = camRay.intersectObjects(colliders, false)[0];
+    if (hit) best = Math.min(best, hit.distance);
+  }
+  // terrain: walk out along the ray and stop where it would go under the ground
+  for (let t = 0.5; t < best; t += 0.25) {
+    const x = _head.x + _dir.x * t, y = _head.y + _dir.y * t, z = _head.z + _dir.z * t;
+    if (y < heightAt(x, z) + 0.35) { best = t; break; }
+  }
+  if (best < len) pos.copy(_head).addScaledVector(_dir, Math.max(0.45, best - 0.35));
+}
 
 // ------------------------------------------------------------ navigation
 function sideOfRiver(x, z) { return Math.sign(x - riverX(z)); }
@@ -506,6 +555,7 @@ async function boot() {
   world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
 
   ascii.collect();
+  collectColliders();
   collectLit(scene);
   if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); }
   if (params.get('view') === 'wide') { OFF.set(0, 34, 36); setView(true); }
@@ -571,6 +621,7 @@ function frame(now) {
   if (state.mode === 'intro') introCamera(tmpP, tmpL); else followTargets(tmpP, tmpL);
   const k = state.mode === 'intro' ? 1 : Math.min(1, dt * 3.2);
   camPos.lerp(tmpP, k); camLook.lerp(tmpL, k);
+  if (state.mode !== 'intro') keepCameraClear(camPos);
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   camera.lookAt(camLook);
