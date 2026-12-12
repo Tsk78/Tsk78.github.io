@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>knight.glb check</title>
+<style>html,body{margin:0;background:#111}</style>
+<script type="importmap">
+  { "imports": { "three": "../../../vendor/three/three.module.js", "three/addons/": "../../../vendor/three/addons/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const out = { errors: [] };
+try {
+  const loader = new GLTFLoader();
+  const [k, b] = await Promise.all(['../../../assets/knight/knight.glb', '../../../assets/knight/body.glb'].map((u) => loader.loadAsync(u)));
+  out.revision = THREE.REVISION;
+  out.clips = k.animations.map((c) => c.name);
+  out.meshes = {}; let tris = 0;
+  k.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    tris += n;
+    const key = o.parent && o.parent.type === 'Group' && o.parent.name ? o.parent.name : o.name;
+    out.meshes[key] = (out.meshes[key] || 0) + n;
+  });
+  out.tris = tris;
+  out.skinned = []; k.scene.traverse((o) => { if (o.isSkinnedMesh) out.skinned.push(o.name); });
+  out.swordHandHidden = !!k.scene.getObjectByName('Sword_Hand').userData.hidden;
+  out.swordTip = !!k.scene.getObjectByName('Sword_Tip');
+  out.emissive = []; k.scene.traverse((o) => { if (o.isMesh && o.material.emissiveIntensity > 1) out.emissive.push(o.material.name + ':' + o.material.emissiveIntensity); });
+  out.emissive = [...new Set(out.emissive)];
+  // play every clip on both rigs and compare bone world positions
+  const bones = ['Quadril','Peito','Cabeca','Mao_E','Mao_D','Pe_E','Pe_D','Antebraco_E','Canela_D'];
+  const mk = new THREE.AnimationMixer(k.scene), mb = new THREE.AnimationMixer(b.scene);
+  out.clipCheck = {};
+  for (const clip of b.animations) {
+    const kc = k.animations.find((c) => c.name === clip.name);
+    mk.stopAllAction(); mb.stopAllAction();
+    const ak = mk.clipAction(kc).play(), ab = mb.clipAction(clip).play();
+    let worst = 0, moved = 0;
+    for (let i = 0; i <= 10; i++) {
+      const t = clip.duration * i / 10;
+      ak.time = t; ab.time = t; mk.update(0); mb.update(0);
+      k.scene.updateMatrixWorld(true); b.scene.updateMatrixWorld(true);
+      for (const n of bones) {
+        const p1 = k.scene.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+        const p2 = b.scene.getObjectByName(n).getWorldPosition(new THREE.Vector3());
+        worst = Math.max(worst, p1.distanceTo(p2));
+      }
+      const h = k.scene.getObjectByName('Mao_D').getWorldPosition(new THREE.Vector3());
+      if (i === 0) out._h0 = h; else moved = Math.max(moved, h.distanceTo(out._h0));
+    }
+    out.clipCheck[clip.name] = { dur: +clip.duration.toFixed(2), maxBoneDiff_m: +worst.toExponential(2), rightHandTravel_m: +moved.toFixed(3) };
+  }
+  delete out._h0;
+  // draw one frame mid-walk so every skinned/emissive shader compiles
+  const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(480, 640); document.body.appendChild(r.domElement);
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  const sc = new THREE.Scene(); sc.background = new THREE.Color(0x15171c);
+  sc.add(new THREE.HemisphereLight(0xc8d4ff, 0x201810, 1.4));
+  const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(-2, 3, 3); sc.add(d);
+  sc.add(k.scene);
+  k.scene.getObjectByName('Sword_Hand').visible = false;
+  mk.stopAllAction(); const w = mk.clipAction(k.animations.find((c) => c.name === 'andar')).play(); w.time = 0.25; mk.update(0);
+  const cam = new THREE.PerspectiveCamera(30, 480 / 640, 0.1, 50); cam.position.set(2.2, 1.3, 4.2); cam.lookAt(0, 1.0, 0);
+  r.render(sc, cam);
+  out.glErrors = r.getContext().getError();
+} catch (e) { out.errors.push(String(e && e.stack || e)); }
+window.__result = out;
+</script>

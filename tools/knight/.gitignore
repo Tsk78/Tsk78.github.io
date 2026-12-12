@@ -1,0 +1,3 @@
+out/
+check/*.png
+__pycache__/

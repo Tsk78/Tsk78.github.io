@@ -121,4 +121,4 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 
-Body and animations: "Scitizia: people" by kayquer (https://github.com/kayquer/scitizia-pessoas-64), CC0 1.0. File: modelos/piloto_h01.glb. Armour, cape and sword are built in code (js/knight.js).
+Body and animations: "Scitizia: people" by kayquer (https://github.com/kayquer/scitizia-pessoas-64), CC0 1.0. File: modelos/piloto_h01.glb. Armour, cape and sword are built in code (js/knight.js); knight.glb adds original armour built by tools/knight/build_knight.py.
