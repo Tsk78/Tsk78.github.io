@@ -40,7 +40,7 @@ function resize() {
   composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   // keep the world framed on portrait phones
-  camera.fov = innerWidth < innerHeight ? 50 : CONFIG.camera.fov;
+  camera.fov = innerWidth < innerHeight ? 44 : CONFIG.camera.fov;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -67,7 +67,7 @@ burst.rotation.x = -Math.PI / 2; burst.userData.raw = true; burst.visible = fals
 const burstLight = new THREE.PointLight(0xffe2a0, 0, 14, 1.5); fx.add(burstLight);
 
 // slash trail: a ribbon between hand and sword tip, recent frames fading
-const TRAIL = 26;
+const TRAIL = 16;
 const trailGeo = new THREE.BufferGeometry();
 trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
 trailGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
@@ -80,7 +80,7 @@ function updateTrail(active) {
   if (active) {
     const tip = knight.swordTip(new THREE.Vector3());
     const hilt = knight.handSword.getWorldPosition(new THREE.Vector3());
-    trailPts.unshift([hilt.lerp(tip, 0.35), tip]);
+    trailPts.unshift([hilt.lerp(tip, 0.72), tip]);
   } else if (trailPts.length) trailPts.pop();
   if (trailPts.length > TRAIL) trailPts.length = TRAIL;
   trail.visible = trailPts.length > 1;
@@ -89,7 +89,7 @@ function updateTrail(active) {
     const s = trailPts[Math.min(i, trailPts.length - 1)] || [new THREE.Vector3(), new THREE.Vector3()];
     const f = Math.max(0, 1 - i / TRAIL);
     p.set([s[0].x, s[0].y, s[0].z, s[1].x, s[1].y, s[1].z], i * 6);
-    c.set([1.0 * f * 0.6, 0.55 * f * 0.6, 0.4 * f * 0.6, 1.2 * f, 0.95 * f, 0.7 * f], i * 6);
+    c.set([0.25 * f, 0.12 * f, 0.08 * f, 0.9 * f * f, 0.6 * f * f, 0.4 * f * f], i * 6);
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
 }
@@ -104,7 +104,10 @@ const OFF = new THREE.Vector3(...CONFIG.camera.offset);
 function followTargets(outPos, outLook) {
   const k = knight.group.position;
   outLook.set(k.x, k.y + 1.0, k.z);
-  const off = OFF.clone().multiplyScalar(innerWidth < innerHeight ? 1.25 : 1);
+  // at an open project stop, frame the knight and its building together
+  const b = state.openStop !== null && world.buildingAt[state.openStop];
+  if (b) { outLook.x += (b.x - k.x) * 0.45; outLook.z += (b.z - k.z) * 0.45; outLook.y += 1.2; }
+  const off = OFF.clone().multiplyScalar(innerWidth < innerHeight ? 0.95 : 1);
   outPos.copy(outLook).add(off);
 }
 let shake = 0;
@@ -264,7 +267,7 @@ function updateIntro(dt) {
 function introCamera(outPos, outLook) {
   const t = state.introT, k = knight.group.position;
   const a = 0.9 + t * 0.06;                                   // slow orbit
-  const close = new THREE.Vector3(k.x + Math.sin(a) * 6.2, k.y + 2.6, k.z + Math.cos(a) * 6.2 - 0.6);
+  const close = new THREE.Vector3(k.x + Math.sin(a) * 6.4, k.y + 3.6, k.z + Math.cos(a) * 6.4 - 0.6);
   const lookClose = new THREE.Vector3(k.x, k.y + 0.9, k.z - 0.6);
   const f = new THREE.Vector3(), fl = new THREE.Vector3();
   followTargets(f, fl);
@@ -278,7 +281,7 @@ async function boot() {
   world = await buildWorld(scene, loader, CONFIG.quality, (p) => { progress = Math.max(progress, p * 0.8); barEl.style.width = `${Math.round(progress * 100)}%`; });
   knight = await new Knight3D().load(loader);
   scene.add(knight.group);
-  const hero = new THREE.PointLight(0xc8d6ff, 9, 7, 1.4); hero.position.set(0.6, 2.6, 1.4); knight.group.add(hero);
+  const hero = new THREE.PointLight(0xc8d6ff, 5, 6, 1.6); hero.position.set(0.6, 2.6, 1.4); knight.group.add(hero);
 
   // stone with the sword in it
   const stoneGltf = await loader.loadAsync('assets/medieval/rock_single_E.gltf');
@@ -315,6 +318,7 @@ async function boot() {
 // ------------------------------------------------------------ loop
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
+window.__dbg = () => ({ x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
 function frame(now) {
   const f0 = performance.now();

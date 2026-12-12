@@ -169,8 +169,11 @@ body.ready .hint { animation: hint-out 1s ease 9s forwards; }
 #loader .track { width: min(260px, 70vw); height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; overflow: hidden; }
 #loader-bar { width: 0; height: 100%; background: linear-gradient(90deg, var(--blossom), var(--amber)); transition: width 0.2s ease; }
 
+.short { display: none; }
 /* ------------------------------------------------------------- phones */
 @media (max-width: 700px) {
+  .long { display: none; }
+  .short { display: inline; }
   .brand p { font-size: 11px; }
   .hud { top: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); right: 50%; transform: translateX(50%); }
   .menu { top: auto; bottom: calc(100% + 8px); right: 50%; transform: translateX(50%); }

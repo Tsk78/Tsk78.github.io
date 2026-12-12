@@ -32,7 +32,7 @@ export class Knight3D {
       o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
       // a faint self-glow keeps the knight readable at night, like the reel's hero
       const m = o.material;
-      if (m && m.map) { m.emissive = new THREE.Color(0xb8c8ff); m.emissiveMap = m.map; m.emissiveIntensity = 0.32; }
+      if (m && m.map) { m.emissive = new THREE.Color(0xb8c8ff); m.emissiveMap = m.map; m.emissiveIntensity = 0.2; }
     });
     WEAPONS.forEach((n) => { const o = root.getObjectByName(n); if (o) o.visible = false; });
     this.handSword = root.getObjectByName('2H_Sword');

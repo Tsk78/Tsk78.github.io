@@ -129,6 +129,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const stops = [];
   const updaters = [];
   const clickables = [];
+  const buildingAt = {};
 
   scene.background = new THREE.Color(0x05070e);
   scene.fog = new THREE.FogExp2(0x070a16, 0.016);
@@ -256,7 +257,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     o.rotation.y = rot;
     scene.add(o);
     if (obstacle) obstacles.push({ x, z, r: obstacle });
-    if (stop !== null) { o.userData.stop = stop; clickables.push(o); }
+    if (stop !== null) { o.userData.stop = stop; clickables.push(o); buildingAt[stop] = { x, z }; }
     return o;
   };
   const face = (x, z, n) => Math.atan2(NODES[n].x - x, NODES[n].z - z);
@@ -559,7 +560,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   onProgress?.(1);
 
   return {
-    graph, obstacles, stops, clickables, ground,
+    graph, obstacles, stops, clickables, ground, buildingAt,
     update(dt, t) { SHARED.uTime.value = t; updaters.forEach((u) => u(dt, t)); },
   };
 }

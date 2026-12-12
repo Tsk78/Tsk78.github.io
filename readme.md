@@ -1,30 +1,43 @@
 # tsk78.github.io
 
-An animated ASCII-art map of my projects. A knight pulls a sword from a stone,
-sheathes it on his back, then follows your cursor along the roads. Each road
-ends at a landmark that opens a project card.
+A 3D ASCII world of my projects. A knight pulls a sword from a stone, raises it,
+spins and sheathes it on his back; then you click anywhere to walk him around a
+night valley with a castle, roads, a river and cherry trees whose petals drift
+downstream. Each building is a project: walk up to it to open its card.
 
-Every frame is drawn with ordinary canvas shapes onto a tiny hidden canvas (one
-pixel per text cell). Each pixel's brightness then picks a glyph from the phrase
-`Tsk78Suraj`, drawn in amber. The colour mode (button bottom-right, or **C**)
-renders a dusk palette as a bead-mosaic: each cell is a tinted tile with a
-lighter glyph on top. The knight is drawn on his own layer with dense glyphs,
-a walk cycle with heel-strike/toe-off, and a cloth-simulated cape.
+## How it looks the way it does
+- **Three.js scene, selective ASCII.** Every frame is rendered twice: once lit
+  normally, once as a mask. Solid objects (buildings, rocks, the knight, water)
+  are redrawn as coloured glyphs picked by brightness; grass, blossoms, petals,
+  sky and effects keep their real pixels and glow (`js/ascii.js`).
+- **Grass** is ~120k instanced blades swaying in the wind and parting around
+  the knight; **petals** fall from the blossoms, land on the river and float
+  with the current (`js/world.js`).
+- **Click to move**: short hops go straight; longer trips follow the road graph
+  and cross the river only by the bridge (`js/main.js`, `js/world.js`).
 
 ## Controls
-- Move the cursor (or tap) to walk the roads
-- `1`-`6` fast-travel to a landmark, `Esc` closes a card
-- `C` or the corner button toggles amber / colour (remembered per browser)
-- Any key or click skips the intro
+- Click / tap the ground to walk; click a building to go to it
+- `Projects` menu or keys `1`–`6` jump to a project, `Esc` closes a card
+- `Colour` / `Amber` switches the glyph palette
+- Any click or key skips the intro
 
 ## Editing
 | What | Where |
 | --- | --- |
 | Project text and links | `js/projects.js` |
-| Phrase, font size, colours, knight size and speed | `js/config.js` |
-| Map layout, roads, landmarks | `js/world.js` |
-| Knight figure and walking | `js/knight.js` |
-| Intro animation timeline | `js/intro.js` |
+| Cell size, quality, camera, glow | `js/config.js` |
+| Map layout, river, roads, buildings, trees | `js/world.js` |
+| Knight loading, animation, movement | `js/knight.js` |
+| Intro timeline, input, HUD | `js/main.js` |
+
+Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
+stop), `?view=wide` (high camera).
+
+## Credits
+- Knight and medieval buildings: [KayKit](https://kaylousberg.com) by Kay
+  Lousberg, CC0 (`assets/*/LICENSE.txt`).
+- [three.js](https://threejs.org) r160, MIT (`vendor/three/LICENSE`).
 
 No build step. Serve the folder (e.g. `python3 -m http.server`) and open it;
 GitHub Pages serves it as-is.
