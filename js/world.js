@@ -564,7 +564,10 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     for (let i = 0; i < 26; i++) {
       const x = (rand() - 0.5) * 58, z = -22 + rand() * 50;
       if (distToRoad(graph, x, z) < 3.5 || inWater(x, z, 4) || Math.abs(x - riverX(z)) < 6 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
-      broad.push({ x, y: heightAt(x, z) - 0.05, z, h: 4.5 + rand() * 2.5 });
+      // the camera looks north from behind the knight: keep tall crowns out of
+      // the strip just south of every road, where they would hide the path
+      if (distToRoad(graph, x, z - 3) < 2.5 || distToRoad(graph, x, z - 6) < 2.5) continue;
+      broad.push({ x, y: heightAt(x, z) - 0.05, z, h: 4.2 + rand() * 2.0 });
       obstacles.push({ x, z, r: 0.7 });
     }
     plantForest(scene, [['Pine Medium', 101, 9], ['Pine Medium', 2207, 9], ['Pine Large', 31, 10]], pines, rand);
