@@ -89,7 +89,7 @@ export class DayNight {
     lerpC(PAL.hemiSkyNight, PAL.hemiSkyDay, day, this.env.hemi.color);
     lerpC(PAL.hemiGroundNight, PAL.hemiGroundDay, day, this.env.hemi.groundColor);
     this.env.hemi.intensity = 0.75 + 1.1 * day;
-    if (this.env.ground) this.env.ground.material.color.setScalar(1 + 0.75 * day);
+    if (this.env.ground) this.env.ground.material.color.setScalar(1 + 1.0 * day);
 
     // raw things, lamps, stars, the ASCII filter and exposure
     SHARED.uLight.value = 1 + 2.6 * day;
