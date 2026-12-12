@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
+import { PoseLayer } from './poses.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -175,6 +176,8 @@ export class Knight3D {
     this.input = { x: 0, z: 0, run: false };   // keyboard steering (camera-relative)
     this.canStand = () => true;
     this.spin = 0;                 // extra yaw used by the intro twirl
+    this.pose = new PoseLayer(root); // procedural poses (lying, getting up) over the clips
+    this.capeMesh = this.root.getObjectByName('Cape');   // knight.glb's skinned cape
     this.gust = 0;
     this.lastPos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
@@ -345,7 +348,9 @@ export class Knight3D {
   windGust(a = 1) { this.gust = Math.max(this.gust, a); }
 
   update(dt) {
+    this.pose.before();
     this.mixer.update(dt);
+    this.pose.after(dt);
     const il = Math.hypot(this.input.x, this.input.z);
     if (!this.locked && il > 0) {
       // keyboard: walk (Shift runs) toward the held direction, sliding along obstacles
@@ -388,8 +393,14 @@ export class Knight3D {
     this.group.rotation.y = this.yaw + this.spin;
     this.group.updateMatrixWorld(true);
 
+    // lying flat (intro) he is on top of the cape: hide it; the cloth starts
+    // again from his shoulders once he sits up
+    const lying = this.root.rotation.x < -0.6;
+    if (this.capeMesh) this.capeMesh.visible = !lying;
     // cape: pinned across the shoulder blades, simulated in world space
     if (!this.cape) return;
+    this.cape.mesh.visible = !lying;
+    if (lying) this.cape.ready = false;
     const chest = this.bone('Peito');
     if (!this.capeFrame) this.capeFrame = this.frame(chest);
     const { up, r, f, s } = this.capeFrame;

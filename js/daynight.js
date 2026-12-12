@@ -28,7 +28,8 @@ export class DayNight {
   constructor({ scene, renderer, env, ascii, hero, period = 300, start = 0.06 }) {
     Object.assign(this, { scene, renderer, env, ascii, hero, period });
     this.p = start;
-    this.mode = 'auto';            // 'auto' or a fixed phase name
+    this.mode = 'auto';            // 'auto', 'hold' (frozen, for the intro) or a fixed phase name
+    this.sunDir = new THREE.Vector3(); this.moonDir = new THREE.Vector3();
     this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.4, 1.6), fog: false }));
     this.sunMesh.userData.raw = true;
     scene.add(this.sunMesh);
@@ -36,6 +37,9 @@ export class DayNight {
   }
 
   setMode(mode) { this.mode = mode; }
+
+  // the visitor's local time: phase p lines up with the clock (6:00 is 0.25)
+  fromClock(d = new Date()) { this.p = (d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600) / 24; }
 
   get label() {
     const p = this.p;
@@ -47,7 +51,7 @@ export class DayNight {
 
   update(dt, focus) {
     if (this.mode === 'auto') this.p = (this.p + dt / this.period) % 1;
-    else {
+    else if (this.mode !== 'hold') {
       // glide to the chosen time along the shorter way round
       const target = PHASES.find((q) => q.name === this.mode).p;
       let d = target - this.p; d -= Math.round(d);
@@ -57,6 +61,7 @@ export class DayNight {
     const sunDir = new THREE.Vector3(Math.cos(a) * 0.85, Math.sin(a), -0.42).normalize();
     const moonDir = new THREE.Vector3(-sunDir.x, -sunDir.y, -0.5).normalize();
     const sunEl = sunDir.y, moonEl = moonDir.y;
+    this.sunDir.copy(sunDir); this.moonDir.copy(moonDir);
     const day = smooth(sunEl, -0.1, 0.28);
     const night = 1 - day;
     const dusk = Math.max(0, 1 - Math.abs(sunEl) * 4.5);          // strongest at the horizon
