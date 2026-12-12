@@ -65,6 +65,9 @@ html, body { margin: 0; height: 100%; background: var(--night); color: var(--ink
 }
 .hud > button:hover, .hud > button:focus-visible, .hud > button[aria-expanded="true"] { background: rgba(255, 181, 74, 0.16); color: var(--amber-hi); outline: none; }
 #btn-theme[aria-pressed="false"] { color: var(--blossom); }
+#btn-time { color: #9fc4ff; }
+#btn-time.fixed { color: var(--amber-hi); }
+#btn-time::before { content: "\25D0  "; }
 .menu {
   position: absolute;
   top: calc(100% + 8px);

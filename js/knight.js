@@ -168,6 +168,8 @@ export class Knight3D {
     this.pos = new THREE.Vector2(NODES[0].x, NODES[0].z);
     this.yaw = 0; this.path = []; this.speed = 0;
     this.locked = false;
+    this.input = { x: 0, z: 0, run: false };   // keyboard steering (camera-relative)
+    this.canStand = () => true;
     this.spin = 0;                 // extra yaw used by the intro twirl
     this.gust = 0;
     this.lastPos = new THREE.Vector3();
@@ -314,7 +316,21 @@ export class Knight3D {
 
   update(dt) {
     this.mixer.update(dt);
-    if (!this.locked) {
+    const il = Math.hypot(this.input.x, this.input.z);
+    if (!this.locked && il > 0) {
+      // keyboard: walk (Shift runs) toward the held direction, sliding along obstacles
+      this.path = [];
+      const dx = this.input.x / il, dz = this.input.z / il;
+      this.speed += ((this.input.run ? RUN : WALK) - this.speed) * Math.min(1, dt * 5);
+      const step = this.speed * dt;
+      const nx = this.pos.x + dx * step, nz = this.pos.y + dz * step;
+      if (this.canStand(nx, nz)) this.pos.set(nx, nz);
+      else if (this.canStand(nx, this.pos.y)) this.pos.x = nx;
+      else if (this.canStand(this.pos.x, nz)) this.pos.y = nz;
+      this.yaw = angleLerp(this.yaw, Math.atan2(dx, dz), Math.min(1, dt * 10));
+      const running = this.speed > 2.6;
+      this.fadeTo(running ? 'run' : 'walk', 0.25, { timeScale: running ? this.speed / 3.3 : this.speed / 1.37 });
+    } else if (!this.locked) {
       if (this.path.length) {
         const rem = this.remaining();
         const want = rem > 8 ? RUN : WALK;

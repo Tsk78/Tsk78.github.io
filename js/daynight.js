@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import { SHARED } from './world.js';
+
+// Day/night cycle. Phase p runs 0..1: 0 midnight, 0.25 sunrise, 0.5 noon,
+// 0.75 sunset. One shadow-casting key light follows whichever of the sun or
+// moon is above the horizon.
+
+const C = (hex) => new THREE.Color(hex);
+const lerpC = (a, b, t, out = new THREE.Color()) => out.copy(a).lerp(b, t);
+const smooth = THREE.MathUtils.smoothstep;
+
+const PAL = {
+  skyTopNight: new THREE.Color(0.01, 0.015, 0.04), skyTopDay: new THREE.Color(0.16, 0.33, 0.72),
+  horNight: new THREE.Color(0.045, 0.035, 0.075), horDay: new THREE.Color(0.52, 0.66, 0.84),
+  horDusk: new THREE.Color(0.95, 0.42, 0.22), topDusk: new THREE.Color(0.32, 0.18, 0.42),
+  hemiSkyNight: C(0x4a5c9a), hemiSkyDay: C(0xb4d0ff), hemiGroundNight: C(0x10140c), hemiGroundDay: C(0x3c4a2c),
+  sunLow: C(0xffa060), sunHigh: C(0xfff3e0), moon: C(0xb4c4ff),
+};
+
+export const PHASES = [
+  { name: 'Night', p: 0.02 }, { name: 'Dawn', p: 0.26 }, { name: 'Day', p: 0.45 }, { name: 'Dusk', p: 0.74 },
+];
+
+export class DayNight {
+  constructor({ scene, renderer, env, ascii, hero, period = 300, start = 0.06 }) {
+    Object.assign(this, { scene, renderer, env, ascii, hero, period });
+    this.p = start;
+    this.mode = 'auto';            // 'auto' or a fixed phase name
+    this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.4, 1.6), fog: false }));
+    this.sunMesh.userData.raw = true;
+    scene.add(this.sunMesh);
+    this.tmp = { a: new THREE.Color(), b: new THREE.Color() };
+  }
+
+  setMode(mode) { this.mode = mode; }
+
+  get label() {
+    const p = this.p;
+    if (p < 0.2 || p > 0.82) return 'Night';
+    if (p < 0.32) return 'Dawn';
+    if (p < 0.68) return 'Day';
+    return 'Dusk';
+  }
+
+  update(dt, focus) {
+    if (this.mode === 'auto') this.p = (this.p + dt / this.period) % 1;
+    else {
+      // glide to the chosen time along the shorter way round
+      const target = PHASES.find((q) => q.name === this.mode).p;
+      let d = target - this.p; d -= Math.round(d);
+      this.p = (this.p + Math.sign(d) * Math.min(Math.abs(d), dt * 0.25) + 1) % 1;
+    }
+    const a = Math.PI * 2 * (this.p - 0.25);
+    const sunDir = new THREE.Vector3(Math.cos(a) * 0.85, Math.sin(a), -0.42).normalize();
+    const moonDir = new THREE.Vector3(-sunDir.x, -sunDir.y, -0.5).normalize();
+    const sunEl = sunDir.y, moonEl = moonDir.y;
+    const day = smooth(sunEl, -0.1, 0.28);
+    const night = 1 - day;
+    const dusk = Math.max(0, 1 - Math.abs(sunEl) * 4.5);          // strongest at the horizon
+
+    // key light: sun by day, moon by night
+    const key = this.env.key;
+    if (sunEl > -0.04) {
+      key.position.copy(focus).addScaledVector(sunDir, 60);
+      lerpC(PAL.sunLow, PAL.sunHigh, smooth(sunEl, 0, 0.4), key.color);
+      key.intensity = 4.2 * smooth(sunEl, -0.04, 0.22);
+    } else {
+      key.position.copy(focus).addScaledVector(moonDir, 60);
+      key.color.copy(PAL.moon);
+      key.intensity = 2.2 * smooth(moonEl, 0.0, 0.3);
+    }
+    key.target.position.copy(focus); key.target.updateMatrixWorld();
+
+    // sky, sun glow, fog
+    const top = lerpC(PAL.skyTopNight, PAL.skyTopDay, day, SHARED.uSkyTop.value).lerp(PAL.topDusk, dusk * 0.5);
+    const hor = lerpC(PAL.horNight, PAL.horDay, day, SHARED.uSkyHorizon.value).lerp(PAL.horDusk, dusk * 0.75);
+    SHARED.uSunDir.value.copy(sunDir);
+    SHARED.uSunCol.value.copy(PAL.sunLow).lerp(PAL.sunHigh, smooth(sunEl, 0, 0.5)).multiplyScalar(smooth(sunEl, -0.08, 0.05));
+    const fog = lerpC(PAL.horNight, hor, 0.85, this.tmp.a).multiplyScalar(0.55 + 0.25 * day);
+    SHARED.uFogColor.value.copy(fog);
+    SHARED.uFogDensity.value = 0.016 - 0.005 * day;
+    this.scene.fog.color.copy(fog); this.scene.fog.density = SHARED.uFogDensity.value;
+    this.scene.background.copy(fog);
+
+    // ambient fill
+    lerpC(PAL.hemiSkyNight, PAL.hemiSkyDay, day, this.env.hemi.color);
+    lerpC(PAL.hemiGroundNight, PAL.hemiGroundDay, day, this.env.hemi.groundColor);
+    this.env.hemi.intensity = 0.75 + 1.1 * day;
+    if (this.env.ground) this.env.ground.material.color.setScalar(1 + 1.4 * day);
+
+    // raw things, lamps, stars, the ASCII filter and exposure
+    SHARED.uLight.value = 1 + 3.2 * day;
+    SHARED.uNight.value = smooth(night, 0.35, 0.95);
+    const lampOn = smooth(night, 0.25, 0.7);
+    this.env.lamp.value = lampOn;
+    this.env.flameMat.emissiveIntensity = 0.4 + 2.8 * lampOn;
+    if (this.hero) this.hero.intensity = 12 * (0.2 + 0.8 * night);
+    this.ascii.mat.uniforms.uGain.value = 3.4 - 0.9 * day;
+    this.renderer.toneMappingExposure = 1.45 - 0.2 * day;
+
+    // sun and moon discs, kept far away around the focus point
+    this.sunMesh.position.copy(focus).addScaledVector(sunDir, 330);
+    this.sunMesh.visible = sunEl > -0.05;
+    const mm = this.env.moonMesh;
+    if (mm) { mm.position.copy(focus).addScaledVector(moonDir, 330); mm.visible = moonEl > -0.05; }
+  }
+}

@@ -8,6 +8,7 @@ import { AsciiPass } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED } from './world.js';
 import { Knight3D, walkHeight, makeSword } from './knight.js';
 import { PROJECTS } from './projects.js';
+import { DayNight } from './daynight.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -51,7 +52,7 @@ let progress = 0;
 manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; };
 const loader = new GLTFLoader(manager);
 
-let world, knight;
+let world, knight, dayNight;
 const state = { mode: 'loading', t: 0, introT: 0, pendingStop: null, openStop: null };
 
 // ------------------------------------------------------------ effects (raw)
@@ -170,12 +171,46 @@ canvas.addEventListener('pointerup', (e) => {
   const hit = ray.intersectObject(world.ground, false)[0];
   if (hit) goTo(hit.point.x, hit.point.z);
 });
+const held = new Set();
+const MOVE_KEYS = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
 addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('input, textarea')) return;
   if (state.mode === 'intro') { skipIntro(); return; }
+  const k = e.key.toLowerCase();
+  if (MOVE_KEYS[k]) { held.add(k); e.preventDefault(); return; }
   if (e.key === 'Escape') closePanel();
   const p = PROJECTS.find((q) => q.key === e.key);
   if (p && state.mode === 'explore') { goTo(0, 0, p.node); openPanel(p); }
 });
+addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
+addEventListener('blur', () => held.clear());
+
+// where the knight may stand when steered by keys: not in buildings, not in
+// the river except on the bridge, not off the edge of the valley
+function canStand(x, z) {
+  if (Math.abs(x) > 46 || z < -40 || z > 42) return false;
+  if (Math.abs(x - riverX(z)) < RIVER_HW + 0.15 && Math.abs(z - NODES[8].z) > 1.3) return false;
+  for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r * 0.85) ** 2) return false;
+  return true;
+}
+let steering = false;
+function readKeys() {
+  let x = 0, z = 0;
+  for (const k of held) { const v = MOVE_KEYS[k]; if (v) { x += v[0]; z += v[1]; } }
+  knight.input.x = x; knight.input.z = z;
+  knight.input.run = held.size > 0 && (window.__shift || false);
+  if (x || z) {
+    if (!steering) { steering = true; state.pendingStop = null; closePanel(); marker.visible = false; }
+  } else if (steering) {
+    // released next to a building: open its card
+    steering = false;
+    for (const s of world.stops) if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 2.2) {
+      const p = PROJECTS.find((q) => q.node === s.node); if (p) openPanel(p);
+    }
+  }
+}
+addEventListener('keydown', (e) => { if (e.key === 'Shift') window.__shift = true; });
+addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false; });
 
 // ------------------------------------------------------------ panel + HUD
 const panel = document.getElementById('panel');
@@ -206,6 +241,21 @@ menu.replaceChildren(...PROJECTS.map((p) => {
 function toggleMenu(on = menu.hidden) { menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on)); }
 menuBtn.addEventListener('click', () => toggleMenu());
 document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); goTo(0, 0, 2); openPanel(PROJECTS[0]); });
+const timeBtn = document.getElementById('btn-time');
+const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
+function setTimeLabel() {
+  if (!dayNight) return;
+  timeBtn.textContent = dayNight.mode === 'auto' ? `${dayNight.label}` : dayNight.mode;
+  timeBtn.title = dayNight.mode === 'auto' ? 'Time: following the day/night cycle (click to choose)' : 'Time: fixed (click to change)';
+  timeBtn.setAttribute('aria-label', `Time of day: ${timeBtn.textContent}${dayNight.mode === 'auto' ? ', cycling' : ''}`);
+}
+timeBtn.addEventListener('click', () => {
+  const i = TIME_MODES.indexOf(dayNight.mode);
+  dayNight.setMode(TIME_MODES[(i + 1) % TIME_MODES.length]);
+  timeBtn.classList.toggle('fixed', dayNight.mode !== 'auto');
+  setTimeLabel();
+});
+setInterval(setTimeLabel, 1000);
 const themeBtn = document.getElementById('btn-theme');
 function setTheme(mono) {
   ascii.mat.uniforms.uMono.value = mono ? 1 : 0;
@@ -286,6 +336,14 @@ async function boot() {
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
   const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
+  knight.canStand = canStand;
+  dayNight = new DayNight({ scene, renderer, env: world.env, ascii, hero });
+  timeBtn.hidden = false;
+  // ?time=day|dusk|night|dawn starts at that time, held
+  const tq = (params.get('time') || '').toLowerCase();
+  const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.74 }[tq];
+  if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
+  setTimeLabel();
 
   // stone with the sword in it
   const stoneGltf = await loader.loadAsync('assets/medieval/rock_single_E.gltf');
@@ -326,7 +384,9 @@ function frame(now) {
   state.t += dt;
   if (state.mode === 'intro') updateIntro(dt);
   else updateTrail(false);
+  if (state.mode === 'explore') readKeys();
   knight.update(dt);
+  dayNight.update(dt, knight.group.position);
   SHARED.uKnight.value.copy(knight.group.position);
   world.update(dt, state.t);
 

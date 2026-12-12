@@ -18,6 +18,10 @@ downstream. Each building is a project: walk up to it to open its card.
 
 ## Controls
 - Click / tap the ground to walk; click a building to go to it
+- `WASD` or arrow keys walk (camera-relative), hold `Shift` to run; stop next to a
+  building to open its card
+- The time-of-day button cycles Auto (a full day every 5 minutes), Day, Dusk,
+  Night and Dawn
 - `Projects` menu or keys `1`–`6` jump to a project, `Esc` closes a card
 - `Colour` / `Amber` switches the glyph palette
 - Any click or key skips the intro
@@ -30,9 +34,10 @@ downstream. Each building is a project: walk up to it to open its card.
 | Map layout, river, roads, buildings, trees | `js/world.js` |
 | Knight loading, animation, movement | `js/knight.js` |
 | Intro timeline, input, HUD | `js/main.js` |
+| Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=wide` (high camera).
+stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time).
 
 ## Credits
 - Knight body and animations: "Scitizia: people" by kayquer, CC0

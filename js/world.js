@@ -110,21 +110,30 @@ export const SHARED = {
   uFogColor: { value: new THREE.Color(0x070a16) },
   uFogDensity: { value: 0.016 },
   uKnight: { value: new THREE.Vector3() },
+  // day/night (driven by js/daynight.js)
+  uLight: { value: 1 },                                   // brightness of raw things (grass, blossom, water)
+  uNight: { value: 1 },                                   // 1 = full night: stars, fireflies
+  uSkyTop: { value: new THREE.Color(0.01, 0.015, 0.04) },
+  uSkyHorizon: { value: new THREE.Color(0.045, 0.035, 0.075) },
+  uSunDir: { value: new THREE.Vector3(0, -1, 0) },
+  uSunCol: { value: new THREE.Color(0, 0, 0) },
 };
 function rawMaterial(vertex, fragment, extra = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uMask: rawUniforms.uMask, uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity, uKnight: SHARED.uKnight },
+    uniforms: { uMask: rawUniforms.uMask, uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity, uKnight: SHARED.uKnight,
+      uLight: SHARED.uLight, uNight: SHARED.uNight, uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol },
     vertexShader: vertex, fragmentShader: fragment, side: extra.side ?? THREE.FrontSide,
     transparent: !!extra.transparent, depthWrite: extra.depthWrite ?? true, blending: extra.blending ?? THREE.NormalBlending,
   });
 }
 const FOG_GLSL = /* glsl */`
-  uniform vec3 uFogColor; uniform float uFogDensity; uniform float uMask;
+  uniform vec3 uFogColor; uniform float uFogDensity; uniform float uMask; uniform float uLight; uniform float uNight;
   vec3 applyFog(vec3 c, float depth) { float f = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth); return mix(c, uFogColor, clamp(f, 0.0, 1.0)); }`;
 
 // ----------------------------------------------------------------- world
 export async function buildWorld(scene, loader, quality, onProgress) {
   const graph = buildGraph();
+  const env = {};
   const obstacles = [];   // {x, z, r}
   const stops = [];
   const updaters = [];
@@ -135,7 +144,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   scene.fog = new THREE.FogExp2(0x070a16, 0.016);
 
   // lights: cool moonlight + dim sky fill; warm lanterns are added per stop
-  scene.add(new THREE.HemisphereLight(0x4a5c9a, 0x10140c, 0.75));
+  const hemi = new THREE.HemisphereLight(0x4a5c9a, 0x10140c, 0.75);
+  scene.add(hemi);
   const moon = new THREE.DirectionalLight(0xb4c4ff, 2.2);
   moon.position.set(22, 40, 34);
   moon.castShadow = true;
@@ -184,10 +194,10 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.ShaderMaterial({
-      uniforms: { uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity },
+      uniforms: { uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity, uLight: SHARED.uLight, uSkyHorizon: SHARED.uSkyHorizon },
       vertexShader: /* glsl */`varying vec2 vUv; varying float vDepth; varying vec3 vW;
         void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: /* glsl */`uniform float uTime; uniform vec3 uFogColor; uniform float uFogDensity; varying vec2 vUv; varying float vDepth; varying vec3 vW;
+      fragmentShader: /* glsl */`uniform float uTime; uniform vec3 uFogColor; uniform float uFogDensity; uniform float uLight; uniform vec3 uSkyHorizon; varying vec2 vUv; varying float vDepth; varying vec3 vW;
         void main(){
           float flow = vUv.y - uTime * 0.35;
           float s = sin(flow * 9.0 + sin(vUv.x * 7.0 + uTime) * 1.5) * 0.5 + 0.5;
@@ -195,6 +205,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           float edge = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);
           vec3 c = vec3(0.02, 0.05, 0.12) + vec3(0.05, 0.10, 0.22) * pow(s * s2, 3.0) * edge;
           c += vec3(0.07, 0.09, 0.16) * pow(max(0.0, sin(vW.z * 0.9 + uTime * 0.8 + vW.x * 2.0) * sin(vW.z * 0.37 - uTime * 0.5)), 12.0) * edge;
+          c = c * (0.6 + 0.4 * uLight) + uSkyHorizon * 0.22;
           float f = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
           gl_FragColor = vec4(mix(c, uFogColor, clamp(f, 0.0, 1.0)), 1.0);
         }`,
@@ -208,11 +219,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), rawMaterial(
       /* glsl */`varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      /* glsl */`uniform float uMask; varying vec3 vP;
+      /* glsl */`uniform float uMask; uniform vec3 uSkyTop, uSkyHorizon, uSunDir, uSunCol; varying vec3 vP;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          float h = normalize(vP).y;
-          vec3 c = mix(vec3(0.045,0.035,0.075), vec3(0.01,0.015,0.04), smoothstep(0.0, 0.5, h));
-          c += vec3(0.05,0.025,0.06) * pow(1.0 - abs(h), 10.0);
+          vec3 d = normalize(vP); float h = d.y;
+          vec3 c = mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.5, h));
+          c += uSkyHorizon * 0.5 * pow(1.0 - abs(h), 10.0);
+          float s = max(dot(d, normalize(uSunDir)), 0.0);
+          c += uSunCol * (pow(s, 6.0) * 0.35 + pow(s, 400.0) * 6.0);   // glow + disc
           gl_FragColor = vec4(c, 1.0); }`,
       { side: THREE.BackSide }));
     sky.userData.raw = true; sky.frustumCulled = false;
@@ -230,14 +243,15 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       /* glsl */`attribute float aPh; uniform float uTime; varying float vA;
         void main(){ vA = 0.4 + 0.6 * (0.5 + 0.5 * sin(uTime * (0.6 + fract(aPh) * 2.0) + aPh * 7.0));
           gl_PointSize = 1.5 + fract(aPh * 3.1) * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      /* glsl */`uniform float uMask; varying float vA;
-        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; } gl_FragColor = vec4(vec3(0.75,0.8,1.0) * vA, 1.0); }`));
+      /* glsl */`uniform float uMask; uniform float uNight; varying float vA;
+        void main(){ if (uMask > 0.5 || uNight < 0.02) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; } gl_FragColor = vec4(vec3(0.75,0.8,1.0) * vA * uNight, 1.0); }`));
     stars.userData.raw = true; stars.frustumCulled = false;
     scene.add(stars);
 
     const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(9, 32, 16), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
     moonMesh.position.set(120, 110, -260);
     scene.add(moonMesh);
+    env.moonMesh = moonMesh;
   }
   onProgress?.(0.2);
 
@@ -365,7 +379,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     obstacles.push({ x: lx, z: lz, r: 0.5 });
     lanterns.push(light);
   }
-  updaters.push((dt, t) => lanterns.forEach((l, i) => { l.intensity = 13 + Math.sin(t * 7 + i * 2) * 1.2 + Math.sin(t * 13 + i) * 0.8; }));
+  const lamp = { value: 1 };
+  updaters.push((dt, t) => lanterns.forEach((l, i) => { l.intensity = lamp.value * (13 + Math.sin(t * 7 + i * 2) * 1.2 + Math.sin(t * 13 + i) * 0.8); }));
+  flameMat.userData.lamp = lamp;
 
   for (const n of [2, 5, 6, 7, 8, 9]) stops.push({ node: n, x: NODES[n].x, z: NODES[n].z });
 
@@ -425,7 +441,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vC = iCol; vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + /* glsl */` varying vec3 vC; varying float vDepth;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          gl_FragColor = vec4(applyFog(vC * 0.75, vDepth), 1.0); }`,
+          gl_FragColor = vec4(applyFog(vC * 0.75 * mix(1.0, uLight, 0.75), vDepth), 1.0); }`,
       { side: THREE.DoubleSide }));
     mesh.userData.raw = true; mesh.frustumCulled = false;
     scene.add(mesh);
@@ -476,7 +492,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec3 tip = mix(vec3(0.05, 0.17, 0.12), vec3(0.17, 0.25, 0.08), smoothstep(0.86, 0.98, vR));
           vec3 c = mix(base, tip, vH);
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
-          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy);
+          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight;
           gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`,
       { side: THREE.DoubleSide }));
     mesh.userData.raw = true; mesh.frustumCulled = false;
@@ -508,7 +524,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec4 mv = modelViewMatrix * vec4(v + iP.xyz, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + /* glsl */` varying float vDepth;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          gl_FragColor = vec4(applyFog(vec3(1.25, 0.72, 0.9), vDepth), 1.0); }`,
+          gl_FragColor = vec4(applyFog(vec3(1.25, 0.72, 0.9) * mix(1.0, uLight, 0.5), vDepth), 1.0); }`,
       { side: THREE.DoubleSide }));
     mesh.userData.raw = true; mesh.frustumCulled = false;
     scene.add(mesh);
@@ -554,7 +570,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       FOG_GLSL + /* glsl */` varying float vA; varying float vDepth;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
           float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
-          gl_FragColor = vec4(vec3(0.6, 0.8, 1.6) * vA * (1.0 - d * 2.0), 1.0); }`,
+          gl_FragColor = vec4(vec3(0.6, 0.8, 1.6) * vA * uNight * (1.0 - d * 2.0), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     pts.userData.raw = true; pts.frustumCulled = false;
     scene.add(pts);
@@ -563,6 +579,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   return {
     graph, obstacles, stops, clickables, ground, buildingAt,
+    env: Object.assign(env, { hemi, key: moon, lamp: flameMat.userData.lamp, flameMat, ground }),
     update(dt, t) { SHARED.uTime.value = t; updaters.forEach((u) => u(dt, t)); },
   };
 }
