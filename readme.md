@@ -37,7 +37,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time).
+stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather).
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0

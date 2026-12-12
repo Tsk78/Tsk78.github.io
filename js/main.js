@@ -5,8 +5,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
-import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED } from './world.js';
+import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple } from './world.js';
 import { Knight3D, walkHeight, makeSword } from './knight.js';
+import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
 
@@ -225,8 +226,8 @@ addEventListener('blur', () => held.clear());
 // where the knight may stand when steered by keys: not in buildings, not in
 // the river except on the bridge, not off the edge of the valley
 function canStand(x, z) {
-  if (Math.abs(x) > 46 || z < -40 || z > 42) return false;
-  if (Math.abs(x - riverX(z)) < RIVER_HW + 0.15 && Math.abs(z - NODES[8].z) > 1.3) return false;
+  if (Math.abs(x) > 34 || z < -28 || z > 30) return false;
+  if (Math.abs(x - riverX(z)) < RIVER_HW + 0.15 && !onBridge(x, z)) return false;
   for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.3) ** 2) return false;
   return true;
 }
@@ -261,6 +262,7 @@ function openPanel(p, { focus = true, returnTo = null } = {}) {
   pEls['p-tags'].replaceChildren(...p.tags.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
   pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
   panel.inert = false; panel.classList.add('open');
+  sound.chime();
   // move focus into the card when it was opened from a control (menu, keys),
   // not when the knight simply walked up to a building
   if (focus) {
@@ -310,6 +312,16 @@ timeBtn.addEventListener('click', () => {
   setTimeLabel();
 });
 setInterval(setTimeLabel, 1000);
+const sound = new Ambience();
+const soundBtn = document.getElementById('btn-sound');
+function showSound() { soundBtn.setAttribute('aria-pressed', String(sound.wanted)); soundBtn.innerHTML = sound.wanted ? '&#9834; On' : '&#9834; Off'; }
+soundBtn.addEventListener('click', () => { sound.setOn(!sound.wanted); showSound(); });
+// a saved "on" can only start after the visitor's first click or key
+if (sound.wanted) {
+  const resume = () => { sound.setOn(true); removeEventListener('pointerdown', resume); removeEventListener('keydown', resume); };
+  addEventListener('pointerdown', resume); addEventListener('keydown', resume);
+}
+showSound();
 const themeBtn = document.getElementById('btn-theme');
 function setTheme(mono) {
   ascii.mat.uniforms.uMono.value = mono ? 1 : 0;
@@ -389,6 +401,11 @@ async function boot() {
   knight.canStand = canStand;
   dayNight = new DayNight({ scene, renderer, env: world.env, ascii, hero });
   dayNight.bloom = bloom; dayNight.bloomBase = CONFIG.bloom.strength;
+  ascii.mat.uniforms.uFog = SHARED.uFogColor;
+  dayNight.weather = world.weather;
+  world.weather.onBolt = (d) => sound.thunder(d);
+  const wq = { clear: 0.02, drizzle: 0.1, rain: 0.35, storm: 0.85 }[params.get('weather')];
+  if (wq !== undefined) { world.weather.fixed = wq; world.weather.rain = wq; }
   timeBtn.hidden = false;
   // ?time=day|dusk|night|dawn starts at that time, held
   const tq = (params.get('time') || '').toLowerCase();
@@ -447,6 +464,11 @@ function frame(now) {
   dayNight.update(dt, knight.group.position);
   SHARED.uKnight.value.copy(knight.group.position);
   if (reduceMotion) world.update(0, 0); else world.update(dt, state.t);
+  sound.update(dt, {
+    riverDist: Math.max(0, Math.abs(knight.pos.x - riverX(knight.pos.y)) - RIVER_HW),
+    night: SHARED.uNight.value, rain: Math.min(1, SHARED.uRain.value * 2.2),
+    moving: knight.moving || !!(knight.input.x || knight.input.z), running: knight.speed > 3, onBridge: onBridge(knight.pos.x, knight.pos.y),
+  });
 
   // arrival at a project stop opens its card
   if (state.mode === 'explore' && !knight.moving && state.pendingStop !== null) {

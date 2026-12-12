@@ -8,6 +8,6 @@ export const CONFIG = {
   quality: mobile
     ? { grass: 45000, blossom: 240, petals: 260, shadow: 1024, terrainSeg: 140 }
     : { grass: 120000, blossom: 800, petals: 560, shadow: 2048, terrainSeg: 220 },
-  camera: { fov: 35, offset: [0, 13, 15.5] },
+  camera: { fov: 35, offset: [0, 10.4, 12.4] },
   bloom: { strength: 0.55, radius: 0.5, threshold: 0.78 },
 };

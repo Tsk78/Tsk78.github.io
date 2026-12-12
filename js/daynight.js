@@ -78,6 +78,13 @@ export class DayNight {
     const top = lerpC(PAL.skyTopNight, PAL.skyTopDay, day, SHARED.uSkyTop.value).lerp(rising ? PAL.topDawn : PAL.topDusk, dusk * 0.5);
     const hor = lerpC(PAL.horNight, PAL.horDay, day, SHARED.uSkyHorizon.value).lerp(rising ? PAL.horDawn : PAL.horDusk, dusk * 0.75);
     SHARED.uSunDir.value.copy(sunDir);
+    // the moon the river reflects: kept high in the north so it shows in the
+    // water under a camera that looks down; it drifts east to west at night
+    SHARED.uMoonDir.value.set(-moonDir.x * 0.55, 0.62, -0.78).normalize();
+    SHARED.uPathGlow.value = 0.15 + 0.85 * night;
+    const wu = this.ascii.mat.uniforms;
+    wu.uWaterCol.value.setRGB(0.62 + 0.1 * day, 0.76 + 0.14 * day, 1.0);
+    wu.uWaterDeep.value.setRGB(0.006 + 0.03 * day, 0.014 + 0.06 * day, 0.04 + 0.1 * day);
     SHARED.uSunCol.value.copy(rising ? PAL.sunDawn : PAL.sunLow).lerp(PAL.sunHigh, smooth(sunEl, 0, 0.5)).multiplyScalar(smooth(sunEl, -0.08, 0.05));
     const fog = lerpC(PAL.horNight, hor, 0.85, this.tmp.a).multiplyScalar(0.55 + 0.25 * day);
     SHARED.uFogColor.value.copy(fog);
@@ -88,11 +95,13 @@ export class DayNight {
     // ambient fill
     lerpC(PAL.hemiSkyNight, PAL.hemiSkyDay, day, this.env.hemi.color);
     lerpC(PAL.hemiGroundNight, PAL.hemiGroundDay, day, this.env.hemi.groundColor);
-    this.env.hemi.intensity = 0.75 + 1.1 * day;
+    const wx = this.weather || { flash: 0, rain: 0 };
+    const gloom = 1 - 0.3 * smooth(wx.rain, 0.3, 0.8);              // storms darken the valley
+    this.env.hemi.intensity = (0.75 + 1.1 * day) * gloom + wx.flash * 7;
     if (this.env.ground) this.env.ground.material.color.setScalar(1 + 1.0 * day);
 
     // raw things, lamps, stars, the ASCII filter and exposure
-    SHARED.uLight.value = 1 + 2.6 * day;
+    SHARED.uLight.value = (1 + 2.6 * day) * gloom + wx.flash * 3;
     SHARED.uNight.value = smooth(night, 0.35, 0.95);
     const lampOn = smooth(night, 0.25, 0.7);
     this.env.lamp.value = lampOn;

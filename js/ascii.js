@@ -1,27 +1,32 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-// Selective ASCII: solid objects become coloured glyphs; "raw" objects
-// (grass, blossom strokes, petals, effects, sky) keep their real pixels.
+// Selective ASCII: only chosen surfaces become glyphs (the river, the project
+// buildings and the knight); everything else keeps its real pixels.
+//
+// Mask values: 0 raw, 0.5 knight (finer grid), 0.7 water (glyphs from ripple
+// and flow data), 0.85 landmark (never fades to blank), 1 plain ASCII.
 //
 // Two renders per frame:
 //   colour pass - the scene as normally lit
 //   mask pass   - ASCII objects white, raw objects black (same depth)
 // The composite picks, per pixel, glyph or raw colour.
 
-const GLYPHS = ' .,:;-=+*xX%#@';
+const GLYPHS = ' .,:;-=+*xX%#@';      // brightness ramp
+const EXTRA = 'oO0~';                 // water: drops and ripples
+const ATLAS = GLYPHS + EXTRA;
 
 export const rawUniforms = { uMask: { value: 0 } }; // shared by all raw materials
 
 function glyphAtlas() {
-  const n = GLYPHS.length, s = 48;
+  const n = ATLAS.length, s = 48;
   const c = document.createElement('canvas');
   c.width = n * s; c.height = s;
   const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `700 ${s * 0.92}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
-  for (let i = 0; i < n; i++) g.fillText(GLYPHS[i], i * s + s / 2, s / 2 + s * 0.04);
+  for (let i = 0; i < n; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
   const t = new THREE.CanvasTexture(c);
   t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
   t.colorSpace = THREE.NoColorSpace;
@@ -33,46 +38,74 @@ const COMPOSITE = {
     tColor: { value: null }, tMask: { value: null }, tGlyph: { value: null },
     uRes: { value: new THREE.Vector2(1, 1) }, uCell: { value: new THREE.Vector2(8, 12) },
     uCount: { value: GLYPHS.length }, uMono: { value: 0 }, uMonoCol: { value: new THREE.Color(1.0, 0.62, 0.12) },
-    uGain: { value: 3.4 },
+    uGain: { value: 3.4 }, uAtlasN: { value: ATLAS.length },
+    uWaterCol: { value: new THREE.Color(0.62, 0.76, 1.0) }, uWaterDeep: { value: new THREE.Color(0.006, 0.014, 0.04) },
+    uFog: { value: new THREE.Color(0.03, 0.04, 0.08) },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tColor, tMask, tGlyph;
-    uniform vec2 uRes, uCell; uniform float uCount, uMono, uGain; uniform vec3 uMonoCol;
+    uniform vec2 uRes, uCell; uniform float uCount, uAtlasN, uMono, uGain; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
     varying vec2 vUv;
+    float glyph(float gi, vec2 f) { return texture2D(tGlyph, vec2((gi + f.x) / uAtlasN, 1.0 - f.y)).r; }
     void main() {
       vec2 px = vUv * uRes;
       float mpx = texture2D(tMask, vUv).r;
-      // the knight is masked at 0.5 and gets a grid twice as fine
-      vec2 cs = (mpx > 0.25 && mpx < 0.75) ? uCell * 0.5 : uCell;
+      bool knight = mpx > 0.4 && mpx < 0.6;
+      bool water = mpx >= 0.6 && mpx < 0.78;
+      vec2 cs = knight ? uCell * 0.5 : uCell;
       vec2 cell = floor(px / cs);
       vec2 c0 = (cell + 0.5) * cs / uRes;
       vec2 o = cs * 0.25 / uRes;
-      // average the cell's lit colour (only where it is an ASCII surface)
-      vec3 acc = vec3(0.0); float w = 0.0;
+      vec2 f = fract(px / cs);
+      // average the cell's data over the samples that share this pixel's surface
+      vec4 acc = vec4(0.0); float w = 0.0;
       for (int i = 0; i < 4; i++) {
         vec2 q = c0 + o * vec2(i == 0 || i == 2 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0);
-        float m = step(0.25, texture2D(tMask, q).r);
-        acc += texture2D(tColor, q).rgb * m; w += m;
+        float mq = texture2D(tMask, q).r;
+        float m = step(0.25, mq) * (1.0 - step(0.09, abs(mq - mpx)));
+        acc += texture2D(tColor, q) * m; w += m;
       }
-      vec3 cc = w > 0.0 ? acc / w : vec3(0.0);
-      float lum = dot(cc, vec3(0.299, 0.587, 0.114));
-      float lv = pow(clamp((lum * uGain - 0.06) / 0.94, 0.0, 1.0), 0.75);
-      // the knight (0.5) and project buildings (0.85) never sink into blank
-      // glyphs, so they keep a silhouette in the dark
-      float floorLv = (mpx > 0.25 && mpx < 0.75) ? 0.34 : ((mpx > 0.75 && mpx < 0.95) ? 0.24 : 0.0);
-      lv = max(lv, floorLv * step(0.5, w));
-      float gi = floor(lv * (uCount - 1.0) + 0.5);
-      vec2 f = fract(px / cs);
-      float g = texture2D(tGlyph, vec2((gi + f.x) / uCount, 1.0 - f.y)).r;
-      vec3 hue = cc / max(max(cc.r, max(cc.g, cc.b)), 1e-4);
-      vec3 colGlyph = mix(hue * (0.35 + 1.9 * lv) + cc * 0.6, uMonoCol * (0.25 + 1.7 * lv), uMono);
-      vec3 ascii = colGlyph * g + cc * 0.035;
+      vec4 cd = w > 0.0 ? acc / w : texture2D(tColor, vUv);
       vec3 raw = texture2D(tColor, vUv).rgb;
       if (uMono > 0.5) raw = uMonoCol * dot(raw, vec3(0.3, 0.55, 0.15)) * 1.6;
-      gl_FragColor = vec4(mix(raw, ascii, step(0.25, mpx)), 1.0);
+      if (mpx < 0.25) { gl_FragColor = vec4(raw, 1.0); return; }
+
+      vec3 ascii;
+      if (water) {
+        // r drop/ripple size, g flow streak, b reflected brightness, a fog
+        float rip = cd.r, flo = cd.g, br = cd.b, fogf = cd.a;
+        float gi; float lit;
+        if (rip > 0.8) { gi = uCount + 2.0; lit = 1.15; }          // 0
+        else if (rip > 0.58) { gi = uCount + 1.0; lit = 1.0; }     // O
+        else if (rip > 0.36) { gi = uCount; lit = 0.9; }           // o
+        else if (rip > 0.2) { gi = 1.0; lit = 0.75; }              // .
+        else if (flo > 0.5) { gi = 6.0; lit = 0.7; }               // =
+        else if (flo > 0.3) { gi = uCount + 3.0; lit = 0.6; }      // ~
+        else if (flo > 0.16) { gi = 5.0; lit = 0.5; }              // -
+        else {
+          float lv = pow(clamp((br - 0.22) * 1.3, 0.0, 1.0), 0.85);
+          gi = floor(lv * (uCount - 1.0) + 0.5); lit = 0.25 + 0.9 * lv;
+        }
+        vec3 col = uWaterCol * (lit * (0.55 + 0.7 * clamp(br, 0.0, 1.4)));
+        col = mix(col, uMonoCol * lit * 1.2, uMono);
+        ascii = col * glyph(gi, f) + uWaterDeep * (0.6 + br);
+        ascii = mix(ascii, uFog, fogf);
+      } else {
+        vec3 cc = cd.rgb;
+        float lum = dot(cc, vec3(0.299, 0.587, 0.114));
+        float lv = pow(clamp((lum * uGain - 0.06) / 0.94, 0.0, 1.0), 0.75);
+        // the knight and landmarks never sink into blank glyphs
+        float floorLv = knight ? 0.34 : ((mpx > 0.78 && mpx < 0.95) ? 0.24 : 0.0);
+        lv = max(lv, floorLv * step(0.5, w));
+        float gi = floor(lv * (uCount - 1.0) + 0.5);
+        vec3 hue = cc / max(max(cc.r, max(cc.g, cc.b)), 1e-4);
+        vec3 colGlyph = mix(hue * (0.35 + 1.9 * lv) + cc * 0.6, uMonoCol * (0.25 + 1.7 * lv), uMono);
+        ascii = colGlyph * glyph(gi, f) + cc * 0.035;
+      }
+      gl_FragColor = vec4(ascii, 1.0);
     }`,
 };
 
@@ -98,21 +131,23 @@ export class AsciiPass extends Pass {
     this.needsSwap = true;
   }
 
-  // ASCII objects are every mesh not flagged userData.raw
+  // ASCII surfaces are opt-in: userData.water, .fine (knight), .landmark or
+  // .ascii. Everything else is raw: raw shader materials blank themselves via
+  // uMask, other materials are swapped to black for the mask pass.
   collect() {
     this.swaps = [];
-    this.black = this.black || new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
-    this.landmarkMat = this.landmarkMat || new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.85, 0.85, 0.85, THREE.LinearSRGBColorSpace), fog: false });
-    this.grey = this.grey || new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.LinearSRGBColorSpace), fog: false });
+    const grey = (v) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(v, v, v, THREE.LinearSRGBColorSpace), fog: false });
+    this.black = this.black || grey(0);
+    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1) };
     this.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      if (o.userData.raw) {
-        // raw shader materials blank themselves via uMask; plain ones are swapped to black
-        if (!o.material.isShaderMaterial) { o.userData.maskMat = this.black; this.swaps.push(o); }
+      if (!o.isMesh && !o.isPoints) return;
+      const u = o.userData;
+      const kind = u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
+      if (!kind) {
+        if (!(o.material.uniforms && o.material.uniforms.uMask)) { u.maskMat = this.black; this.swaps.push(o); }
         return;
       }
-      if (o.userData.fine) o.userData.maskMat = this.grey;
-      else if (o.userData.landmark) o.userData.maskMat = this.landmarkMat;
+      u.maskMat = this.maskMats[kind];
       this.swaps.push(o);
     });
   }

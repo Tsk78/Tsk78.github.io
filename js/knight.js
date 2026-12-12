@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, riverX, RIVER_HW, NODES } from './world.js';
+import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -27,10 +27,9 @@ function angleLerp(a, b, t) {
 
 // ground height under the knight, with the bridge deck over the river
 export function walkHeight(x, z) {
-  const B = NODES[8];
-  if (Math.abs(z - B.z) < 1.6 && Math.abs(x - riverX(z)) < RIVER_HW + 1.6) {
-    const k = 1 - Math.min(1, Math.abs(x - riverX(z)) / (RIVER_HW + 1.6));
-    return Math.max(heightAt(x, z), 0.1 + 0.72 * Math.sin(k * Math.PI / 2));
+  if (onBridge(x, z, 0.3)) {
+    const { s } = BRIDGE.local(x, z);
+    return Math.max(heightAt(x, z), BRIDGE.deck(Math.max(-BRIDGE.L / 2, Math.min(BRIDGE.L / 2, s))));
   }
   return heightAt(x, z);
 }
