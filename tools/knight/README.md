@@ -1,18 +1,30 @@
 # Knight model
 
-`assets/knight/knight.glb` is a crowned rune knight in blackened plate. It is built by script in Blender around the CC0 rig in `assets/knight/body.glb` and uses the same skeleton, rest pose and clips. Every armour piece is generated from code, so the model can be regenerated and tweaked by editing numbers.
+`assets/knight/knight.glb` is a knight in weathered silver plate with a long pale horsehair mane. It is built by script in Blender around the CC0 rig in `assets/knight/body.glb` and uses the same skeleton, rest pose and clips. Every armour piece is generated from code, so the model can be regenerated and tweaked by editing numbers.
 
-![front](renders/front.jpg)
+![hero](renders/hero_portrait.jpg)
+
+The same build script makes two outputs:
+
+- **Real-time** (`knight.glb`, for the site): low segment counts, the mane as hair ribbons, plain PBR materials.
+- **Hero** (`KNIGHT_HERO=1`, for offline renders): three times the ring resolution with smooth Catmull-Rom profiles, plate thickness, a mane of about 5,000 rendered hair strands, and procedural worn-metal, mail, wool and leather shaders, lit by an overcast-sky HDRI in Cycles. `hero.py` renders `renders/hero_*.jpg`.
+
+An earlier crowned, rune-lit black version is in git history (commit 44d2746).
 
 ## Rebuild
 
 Needs Blender 4.0+ with numpy, plus Xvfb for the Eevee renders. On Ubuntu: `apt-get install blender python3-numpy xvfb libegl1`.
 
 ```sh
-tools/knight/build.sh              # model + renders
+tools/knight/build.sh              # real-time model + Eevee previews
 tools/knight/build.sh --no-render  # model only
 node tools/knight/check/check.cjs  # headless three.js r160 check (Playwright + SwiftShader)
+
+KNIGHT_HERO=1 blender -b -P tools/knight/build_knight.py    # dense hero scene
+blender -b -P tools/knight/hero.py -- portrait full --samples 256
 ```
+
+The hero render downloads the CC0 Poly Haven HDRI "Kloppenheim 06 (pure sky)" into `tools/knight/out/` on first run. Each shot takes about 10 minutes on 4 CPU cores. This Blender build has no denoiser, so noise is controlled with samples.
 
 | Step | Script | Output |
 | --- | --- | --- |
@@ -29,28 +41,28 @@ Blender re-samples animation on export, which drifts fast clips by up to 16 degr
 | Node | Kind | Tris | Notes |
 | --- | --- | --- | --- |
 | `Body` | skinned | 778 | the rig's mesh as a dark undersuit, head removed (the helm replaces it) |
-| `Armour` | skinned, 10 materials | 4,348 | plate, helm, crown, plume, scarf, tabard, belts, scabbard, veins |
+| `Armour` | skinned, 12 materials | 5,600 | plate, fluted helm, mane ribbons, mail coif, tabard, belts, scabbard, raised ornament |
 | `Cape` | skinned | 330 | its own mesh. Top follows the chest, hem blends to hips and thighs |
 | `Sword_Back` | child of bone `Peito` | 356 | hilt over the right shoulder |
-| `Sword_Hand` | child of bone `Mao_D` | 356 | `extras.hidden = true`. Hide it on load |
+| `Sword_Hand` | child of bone `Mao_D` | 372 | `extras.hidden = true`. Hide it on load |
 | `Sword_Tip` | empty under `Sword_Hand` | | blade tip, for trails |
 
-Total: **6,168 triangles, 683 KB**. Clips: parado, andar, correr, empurrar, torcer, comemorar, apontar, acenar, pular, sentar.
+Real-time total: about **7.5k triangles, 0.8 MB**. Hero: about 23k triangles plus about 5,000 hair strands. Clips: parado, andar, correr, empurrar, torcer, comemorar, apontar, acenar, pular, sentar.
 
 Plate is weighted rigidly, one bone per piece, as real plate moves. Pauldrons are split 65/35 between `Braco` and `Ombro` so they don't flip when the arm drops from the A-pose. The tabard and cape blend toward the thighs further down, so they follow the stride.
 
-Materials: `glow_visor`, `glow_cyan`, `glow_blue` and `glow_violet` are emissive with `KHR_materials_emissive_strength` (4 to 6). The gold has a weak emissive too. Faces are flat shaded on purpose. The site's ASCII pass reads value and silhouette, not texture, so there are no textures at all.
+Materials in the GLB: `steel`, `edge` (trims), `engrave` (raised ornament), `chain` (mail coif), `hair`, `cloth`, `leather`, `brass`, `iron`, `blade`, `blood` (on the drawn sword only), `void` (visor slits). There are no textures. The site's ASCII pass reads value and silhouette, and the hero renders use procedural shaders that don't export.
 
 ## On the site
 
 `index.html?model=glb` loads this model instead of the code-built armour. The default is unchanged. In that mode `js/knight.js`:
 
 - uses `Sword_Back`, `Sword_Hand` and `Sword_Tip` for the existing draw and sheath logic,
-- flags `glow_*` meshes `raw`, so the veins and visor keep their real colour through the ASCII pass,
-- lifts `steel` and `edge` to slate with bright trims, because the scene has no environment map and pure black plate leaves no glyphs,
+- gives the plate a diffuse silver base with brighter trims, because the scene has no environment map and fully metallic surfaces render near black,
 - skips the cloth-sim cape. The GLB cape is skinned, so it follows the body but doesn't blow in the wind.
 
 ## Licence
 
 - Rig, body mesh and animation clips: "Scitizia: people" by kayquer, CC0 1.0 (see `assets/knight/LICENSE.txt`).
-- Everything else (armour, helm, crown, plume, cape, tabard, sword, materials and these scripts) was written for this repo and is original. It is not a copy of any existing game character.
+- Sky HDRI for hero renders (not committed): "Kloppenheim 06 (pure sky)", Poly Haven, CC0.
+- Everything else (armour, helm, mane, cape, tabard, sword, materials and these scripts) was written for this repo and is original. It takes its mood from dark-fantasy key art but is not a copy of any existing game character.
