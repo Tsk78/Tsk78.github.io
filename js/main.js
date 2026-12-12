@@ -1,304 +1,360 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CONFIG } from './config.js';
-import { hsv, clamp, lerp } from './color.js';
-import { AsciiRenderer } from './renderer.js';
-import { buildGraph, drawStatic, drawDynamic, nearest, nodeLoc, pointAt, NODES } from './world.js';
-import { Knight } from './knight.js';
-import { STONE, swordStone } from './world.js';
-import { introPose, introShake, introZoom, IntroFx, T } from './intro.js';
+import { AsciiPass } from './ascii.js';
+import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED } from './world.js';
+import { Knight3D, walkHeight } from './knight.js';
 import { PROJECTS } from './projects.js';
 
-const art = document.getElementById('art');
-const glow = document.getElementById('glow');
-const stage = document.getElementById('stage');
-const panel = document.getElementById('panel');
-const R = new AsciiRenderer(art, glow);
-const graph = buildGraph();
-const knight = new Knight(graph);
-const fx = new IntroFx();
-knight.face = STONE.face;
-
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('gl');
+const loaderEl = document.getElementById('loader');
+const barEl = document.getElementById('loader-bar');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const touchFirst = matchMedia('(pointer: coarse)').matches;
 
-let vw, vh, dpr, baseS;
-let introT = reduceMotion ? T.end : 0;
-let mode = reduceMotion ? 'explore' : 'intro';
-let exploreT = 0;
-let cam = { x: 800, y: 450, s: 1 };
-let camX = null;
-let pointer = null;        // last pointer in screen px
-let hover = null;          // project under the cursor
-let openP = null, dismissed = null;
-const labelT = new Map();  // project id -> time label has been visible
+// ------------------------------------------------------------ renderer
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(CONFIG.pixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.45;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, innerWidth / innerHeight, 0.1, 900);
+
+const composer = new EffectComposer(renderer);
+const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell });
+ascii.ascii = !params.has('raw');
+composer.addPass(ascii);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
 
 function resize() {
-  vw = innerWidth; vh = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
-  R.resize(vw, vh, dpr);
-  // Landscape: fit the whole map (static camera = cheap redraws).
-  // Portrait / narrow: fit height and follow the knight sideways.
-  baseS = vw / vh >= 1.3 ? Math.min(vh / CONFIG.world.h, vw / CONFIG.world.w) : vh / CONFIG.world.h;
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  // keep the world framed on portrait phones
+  camera.fov = innerWidth < innerHeight ? 50 : CONFIG.camera.fov;
+  camera.updateProjectionMatrix();
 }
+addEventListener('resize', resize);
 
-function exploreCam() {
-  const s = baseS, half = vw / 2 / s;
-  let tx = 800;
-  if (CONFIG.world.w > half * 2) tx = clamp(knight.x, half, CONFIG.world.w - half);
-  if (camX === null) camX = tx;
-  return { x: camX, y: CONFIG.world.h / 2, s, tx };
-}
+// ------------------------------------------------------------ loading
+const manager = new THREE.LoadingManager();
+let progress = 0;
+manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; };
+const loader = new GLTFLoader(manager);
 
-function toWorld(sx, sy) { return { x: cam.x + (sx - vw / 2) / cam.s, y: cam.y + (sy - vh / 2) / cam.s }; }
+let world, knight;
+const state = { mode: 'loading', t: 0, introT: 0, pendingStop: null, openStop: null };
 
-function projectNear(wx, wy) {
-  let best = null, bd = 95;
-  for (const p of PROJECTS) {
-    const n = NODES[p.node];
-    const d = Math.min(Math.hypot(wx - n.x, wy - n.y), Math.hypot(wx - p.label.x, wy - (p.label.y + n.y) / 2) * 0.9);
-    if (d < bd) { bd = d; best = p; }
+// ------------------------------------------------------------ effects (raw)
+const fx = new THREE.Group(); scene.add(fx);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd38a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const marker = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.48, 32), ringMat);
+marker.rotation.x = -Math.PI / 2; marker.userData.raw = true; marker.visible = false; fx.add(marker);
+let markerT = 0;
+
+const burstMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const burst = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 64), burstMat);
+burst.rotation.x = -Math.PI / 2; burst.userData.raw = true; burst.visible = false; fx.add(burst);
+const burstLight = new THREE.PointLight(0xffe2a0, 0, 14, 1.5); fx.add(burstLight);
+
+// slash trail: a ribbon between hand and sword tip, recent frames fading
+const TRAIL = 26;
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+const ti = []; for (let i = 0; i < TRAIL - 1; i++) { const a = i * 2; ti.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+trailGeo.setIndex(ti);
+const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+trail.userData.raw = true; trail.frustumCulled = false; trail.visible = false; fx.add(trail);
+const trailPts = [];
+function updateTrail(active) {
+  if (active) {
+    const tip = knight.swordTip(new THREE.Vector3());
+    const hilt = knight.handSword.getWorldPosition(new THREE.Vector3());
+    trailPts.unshift([hilt.lerp(tip, 0.35), tip]);
+  } else if (trailPts.length) trailPts.pop();
+  if (trailPts.length > TRAIL) trailPts.length = TRAIL;
+  trail.visible = trailPts.length > 1;
+  const p = trailGeo.attributes.position.array, c = trailGeo.attributes.color.array;
+  for (let i = 0; i < TRAIL; i++) {
+    const s = trailPts[Math.min(i, trailPts.length - 1)] || [new THREE.Vector3(), new THREE.Vector3()];
+    const f = Math.max(0, 1 - i / TRAIL);
+    p.set([s[0].x, s[0].y, s[0].z, s[1].x, s[1].y, s[1].z], i * 6);
+    c.set([1.0 * f * 0.6, 0.55 * f * 0.6, 0.4 * f * 0.6, 1.2 * f, 0.95 * f, 0.7 * f], i * 6);
   }
-  return best;
+  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
 }
 
-function aim() {
-  if (mode !== 'explore' || !pointer || !vw) return;
-  const w = toWorld(pointer.x, pointer.y);
-  if (!Number.isFinite(w.x) || !Number.isFinite(w.y)) return;
-  const p = projectNear(w.x, w.y);
-  if (p) { const l = nodeLoc(graph, p.node); knight.setTarget(l.e, l.d); return; }
-  const n = nearest(graph, w.x, w.y);
-  if (n) knight.setTarget(n.e, n.d);
+// sword in the stone
+let stoneSword = null;
+const STONE_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 1.15);
+
+// ------------------------------------------------------------ camera
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+const OFF = new THREE.Vector3(...CONFIG.camera.offset);
+function followTargets(outPos, outLook) {
+  const k = knight.group.position;
+  outLook.set(k.x, k.y + 1.0, k.z);
+  const off = OFF.clone().multiplyScalar(innerWidth < innerHeight ? 1.25 : 1);
+  outPos.copy(outLook).add(off);
+}
+let shake = 0;
+
+// ------------------------------------------------------------ navigation
+function sideOfRiver(x, z) { return Math.sign(x - riverX(z)); }
+function segmentBlocked(ax, az, bx, bz) {
+  for (const o of world.obstacles) {
+    const inA = Math.hypot(ax - o.x, az - o.z) < o.r, inB = Math.hypot(bx - o.x, bz - o.z) < o.r;
+    if (inA || inB) continue;
+    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((o.x - ax) * dx + (o.z - az) * dz) / L2));
+    if (Math.hypot(ax + dx * t - o.x, az + dz * t - o.z) < o.r) return true;
+  }
+  return sideOfRiver(ax, az) !== sideOfRiver(bx, bz);
+}
+function pushOut(x, z) {
+  for (const o of world.obstacles) {
+    const d = Math.hypot(x - o.x, z - o.z);
+    if (d < o.r + 0.3) { const k = (o.r + 0.35) / (d || 1); x = o.x + (x - o.x) * k; z = o.z + (z - o.z) * k; }
+  }
+  return [x, z];
 }
 
-function travelTo(p) {
-  if (mode !== 'explore') return;
-  const l = nodeLoc(graph, p.node); knight.setTarget(l.e, l.d);
+function goTo(x, z, stopNode = null) {
+  const k = knight.pos;
+  state.pendingStop = stopNode;
+  if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
+  else {
+    // clicked into the river: walk to the nearest road point instead
+    if (Math.abs(x - riverX(z)) < RIVER_HW + 0.3) { const n = nearestOnGraph(world.graph, x, z); x = n.x; z = n.z; }
+    [x, z] = pushOut(x, z);
+    // close to a stop counts as visiting it
+    for (const s of world.stops) if (Math.hypot(x - s.x, z - s.z) < 2.4) { state.pendingStop = s.node; x = s.x; z = s.z; }
+  }
+  let pts;
+  if (!segmentBlocked(k.x, k.y, x, z) && Math.hypot(x - k.x, z - k.y) < 22) pts = [new THREE.Vector2(x, z)];
+  else {
+    const s = nearestOnGraph(world.graph, k.x, k.y), t = nearestOnGraph(world.graph, x, z);
+    pts = routeOnGraph(world.graph, s, t);
+    if (t.dist > 0.6 && !segmentBlocked(t.x, t.z, x, z)) pts.push(new THREE.Vector2(x, z));
+  }
+  knight.setPath(pts);
+  marker.position.set(x, walkHeight(x, z) + 0.05, z); marker.visible = true; markerT = 0;
+  closePanel();
 }
 
-function skipIntro() {
-  if (mode === 'intro' && introT < T.zoomStart) introT = T.zoomStart;
-}
-
-// ------------------------------------------------------------------ panel
-const pTitle = document.getElementById('p-title');
-const pLand = document.getElementById('p-landmark');
-const pDesc = document.getElementById('p-desc');
-const pTags = document.getElementById('p-tags');
-const pLink = document.getElementById('p-link');
-let typeTimer = null;
-
-function openPanel(p) {
-  openP = p;
-  pLand.textContent = p.landmark;
-  pDesc.textContent = p.desc;
-  pTags.innerHTML = '';
-  for (const t of p.tags) { const s = document.createElement('span'); s.textContent = t; pTags.appendChild(s); }
-  pLink.href = p.link.url; pLink.textContent = '› ' + p.link.label;
-  clearInterval(typeTimer);
-  let i = 0; pTitle.textContent = '';
-  typeTimer = setInterval(() => { pTitle.textContent = p.title.slice(0, ++i) + (i < p.title.length ? '_' : ''); if (i >= p.title.length) clearInterval(typeTimer); }, 40);
-  const n = NODES[p.node];
-  const sx = (n.x - cam.x) * cam.s + vw / 2;
-  panel.classList.toggle('left', sx > vw / 2);
-  panel.classList.toggle('right', sx <= vw / 2);
-  panel.classList.add('open');
-  panel.setAttribute('aria-hidden', 'false');
-}
-function closePanel() {
-  openP = null;
-  panel.classList.remove('open');
-  panel.setAttribute('aria-hidden', 'true');
-}
-document.getElementById('p-close').addEventListener('click', () => { dismissed = openP; closePanel(); });
-
-// ------------------------------------------------------------------ input
-stage.addEventListener('pointermove', (e) => {
-  pointer = { x: e.clientX, y: e.clientY };
-  if (e.pointerType === 'mouse') aim();
-});
-stage.addEventListener('pointerdown', (e) => {
-  pointer = { x: e.clientX, y: e.clientY };
-  if (mode === 'intro') { skipIntro(); return; }
-  aim();
+// ------------------------------------------------------------ input
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let down = null;
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+  if (state.mode === 'intro') { skipIntro(); return; }
+  if (state.mode !== 'explore') return;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hitB = ray.intersectObjects(world.clickables, true)[0];
+  if (hitB) { let o = hitB.object; while (o && o.userData.stop === undefined) o = o.parent; if (o) return goTo(0, 0, o.userData.stop); }
+  const hit = ray.intersectObject(world.ground, false)[0];
+  if (hit) goTo(hit.point.x, hit.point.z);
 });
 addEventListener('keydown', (e) => {
-  if (mode === 'intro') { skipIntro(); return; }
-  if (e.key === 'Escape' && openP) { dismissed = openP; closePanel(); }
+  if (state.mode === 'intro') { skipIntro(); return; }
+  if (e.key === 'Escape') closePanel();
   const p = PROJECTS.find((q) => q.key === e.key);
-  if (p) travelTo(p);
-  if (e.key === 'c' || e.key === 'C') setMode(CONFIG.theme.mode === 'mono' ? 'color' : 'mono');
+  if (p && state.mode === 'explore') { goTo(0, 0, p.node); openPanel(p); }
 });
-addEventListener('resize', () => { resize(); camX = null; });
 
-// amber / colour switch (remembered per browser)
-const modeBtn = document.getElementById('mode-toggle');
-function setMode(m) {
-  CONFIG.theme.mode = m;
-  if (vw) R.invalidate();
-  modeBtn.textContent = m === 'mono' ? '[ amber ]' : '[ colour ]';
-  modeBtn.setAttribute('aria-pressed', String(m === 'color'));
-  try { localStorage.setItem('tsk78-mode', m); } catch (e) { /* storage blocked */ }
+// ------------------------------------------------------------ panel + HUD
+const panel = document.getElementById('panel');
+const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
+let typeTimer = null;
+function openPanel(p) {
+  state.openStop = p.node;
+  pEls['p-landmark'].textContent = p.landmark;
+  pEls['p-desc'].textContent = p.desc;
+  pEls['p-tags'].replaceChildren(...p.tags.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+  pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
+  clearInterval(typeTimer);
+  let i = 0; pEls['p-title'].textContent = '';
+  typeTimer = setInterval(() => { pEls['p-title'].textContent = p.title.slice(0, ++i); if (i >= p.title.length) clearInterval(typeTimer); }, 35);
+  panel.classList.add('open'); panel.setAttribute('aria-hidden', 'false');
 }
-modeBtn.addEventListener('click', () => setMode(CONFIG.theme.mode === 'mono' ? 'color' : 'mono'));
-try { const m = localStorage.getItem('tsk78-mode'); if (m === 'mono' || m === 'color') CONFIG.theme.mode = m; } catch (e) { /* ignore */ }
-setMode(CONFIG.theme.mode);
+function closePanel() { state.openStop = null; panel.classList.remove('open'); panel.setAttribute('aria-hidden', 'true'); }
+document.getElementById('p-close').addEventListener('click', closePanel);
 
-// ------------------------------------------------------------------ HUD
-function hud(t) {
-  const r = R.rctx, L = CONFIG.levels;
-  const small = vw < 700;
-  // big title, drawn as a shape so it fills with the phrase
-  if (mode === 'explore' || introT > T.zoomStart) {
-    const a = mode === 'explore' ? Math.min(1, exploreT / 0.8) : introZoom(introT);
-    R.screenTf(r);
-    const size = small ? 56 : Math.min(120, vw * 0.08);
-    r.font = `700 ${size}px ${CONFIG.fontFamily}`;
-    r.textBaseline = 'top';
-    r.fillStyle = hsv(40, 0.9, 0.8 * a);
-    r.strokeStyle = r.fillStyle; r.lineWidth = size * 0.06; r.lineJoin = 'round';
-    let tx = R.cw * 2;
-    for (const ch of 'TSK78') {
-      r.fillText(ch, tx, R.ch * 1.5); r.strokeText(ch, tx, R.ch * 1.5);
-      tx += r.measureText(ch).width + size * 0.16;
-    }
-    const row = Math.ceil((R.ch * 1.5 + size * 0.95) / R.ch) + 1;
-    if (a > 0.5) R.text(2, row, small ? ' SURAJ // PROJECTS MAP ' : ' SURAJ // FOLLOW THE ROADS TO MY PROJECTS ', a > 0.9 ? L - 4 : 5);
-    const hint = touchFirst || small ? ' tap the map to walk ' : ' move the cursor to walk  |  keys 1-6 travel ';
-    const k = Math.floor(Math.min(1, exploreT / 1.2) * hint.length);
-    if (mode === 'explore') R.text(Math.floor((R.cols - hint.length) / 2), R.rows - 3, hint.slice(0, k), 6 + Math.round(2 * Math.sin(t * 2)));
-  }
-  if (mode === 'intro') {
-    const lines = ['> tsk78.github.io', '> loading realm .......... ok', '> drawing map ............ ok', '> summoning knight ........'];
-    if (introT < T.revealEnd + 0.4) {
-      let budget = Math.floor(introT * 70);
-      lines.forEach((ln, i) => { const s = ln.slice(0, Math.max(0, budget)); budget -= ln.length; if (s) R.text(2, 2 + i, s, L - 2); });
-    }
-    const sk = touchFirst ? '[ tap to skip ]' : '[ click or press any key to skip ]';
-    if (introT > 0.8 && introT < T.zoomStart) R.text(Math.floor((R.cols - sk.length) / 2), R.rows - 3, sk, 4);
-  }
+const menu = document.getElementById('menu');
+const menuBtn = document.getElementById('btn-projects');
+menu.replaceChildren(...PROJECTS.map((p) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.innerHTML = `<span class="k">${p.key}</span>${p.title}<small>${p.landmark}</small>`;
+  b.addEventListener('click', () => { toggleMenu(false); if (state.mode !== 'explore') skipIntro(); goTo(0, 0, p.node); openPanel(p); });
+  return b;
+}));
+function toggleMenu(on = menu.hidden) { menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on)); }
+menuBtn.addEventListener('click', () => toggleMenu());
+document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); goTo(0, 0, 2); openPanel(PROJECTS[0]); });
+const themeBtn = document.getElementById('btn-theme');
+function setTheme(mono) {
+  ascii.mat.uniforms.uMono.value = mono ? 1 : 0;
+  themeBtn.textContent = mono ? 'Amber' : 'Colour';
+  themeBtn.setAttribute('aria-pressed', String(mono));
+  try { localStorage.setItem('tsk78-theme', mono ? 'amber' : 'colour'); } catch (e) { /* storage blocked */ }
+}
+themeBtn.addEventListener('click', () => setTheme(!ascii.mat.uniforms.uMono.value));
+try { setTheme(localStorage.getItem('tsk78-theme') === 'amber'); } catch (e) { setTheme(false); }
+
+document.getElementById('fallback-list').replaceChildren(...PROJECTS.map((p) => {
+  const li = document.createElement('li');
+  li.appendChild(Object.assign(document.createElement('a'), { href: p.link.url, textContent: `${p.title}: ${p.desc}` }));
+  return li;
+}));
+
+// ------------------------------------------------------------ intro
+// kneel at the stone -> pull the sword (PickUp) -> raise it (Cheer)
+// -> twirl (2H spin) -> sheathe on the back (Interact) -> camera pulls out
+const INTRO = { pull: 1.0, cheer: 2.5, spin: 4.25, sheath: 6.7, out: 8.0, end: 9.6 };
+let introStep = 0;
+function startIntro() {
+  state.mode = 'intro'; state.introT = 0; introStep = 0;
+  knight.locked = true;
+  knight.yaw = Math.PI;               // face the stone (north)
+  knight.backSword.visible = false; knight.handSword.visible = false;
+  knight.fadeTo('Idle', 0);
+  document.body.classList.add('intro');
+}
+function swordToHand() {
+  stoneSword.visible = false; knight.handSword.visible = true;
+  burst.visible = true; burst.position.set(STONE_POS.x, STONE_POS.y + 0.6, STONE_POS.z); burst.scale.setScalar(0.2);
+  burstLight.position.copy(burst.position).y += 0.8; burstLight.intensity = 30; shake = 0.25;
+}
+function swordToBack() { knight.handSword.visible = false; knight.backSword.visible = true; }
+function finishIntro() {
+  state.mode = 'explore'; knight.locked = false;
+  stoneSword.visible = false; knight.handSword.visible = false; knight.backSword.visible = true;
+  knight.fadeTo('Idle', 0.4);
+  document.body.classList.remove('intro'); document.body.classList.add('ready');
+}
+function skipIntro() {
+  if (state.mode !== 'intro') return;
+  if (state.introT < INTRO.out) { state.introT = INTRO.out; introStep = 99; swordToBack(); stoneSword.visible = false; knight.fadeTo('Idle', 0.2); }
+}
+function updateIntro(dt) {
+  const t = (state.introT += dt);
+  if (introStep === 0 && t >= INTRO.pull) { introStep = 1; knight.fadeTo('PickUp', 0.2, { once: true, timeScale: 0.85 }); }
+  if (introStep === 1 && t >= INTRO.pull + 0.75) { introStep = 2; swordToHand(); }
+  if (introStep === 2 && t >= INTRO.cheer) { introStep = 3; knight.fadeTo('Cheer', 0.25, { once: true }); }
+  if (introStep === 3 && t >= INTRO.spin) { introStep = 4; knight.fadeTo('2H_Melee_Attack_Spin', 0.2, { once: true }); }
+  if (introStep === 4 && t >= INTRO.sheath) { introStep = 5; knight.fadeTo('Interact', 0.2, { once: true }); }
+  if (introStep === 5 && t >= INTRO.sheath + 0.55) { introStep = 6; swordToBack(); }
+  if (introStep >= 6 && introStep < 99 && t >= INTRO.out - 0.4) { introStep = 99; knight.fadeTo('Idle', 0.4); }
+  updateTrail(t > INTRO.spin + 0.2 && t < INTRO.sheath - 0.1);
+  if (t >= INTRO.end) finishIntro();
 }
 
-function labels(t, dt) {
-  const L = CONFIG.levels;
-  const knightNode = knight.atNode();
-  for (const p of PROJECTS) {
-    const n = NODES[p.node];
-    const near = Math.hypot(knight.x - n.x, knight.y - n.y) < 130;
-    const show = mode === 'explore' && (hover === p || near || openP === p);
-    const v = show ? (labelT.get(p.id) || 0) + dt : 0;
-    labelT.set(p.id, v);
-    if (!show) continue;
-    const text = ` [${p.key}] ${p.title.toUpperCase().replace(/[^\x20-\x7e]/g, '-')} `;
-    const chars = Math.min(text.length, Math.floor(v * 40));
-    const [cx, cy] = R.worldToCell(cam, p.label.x, p.label.y);
-    R.text(cx - Math.floor(text.length / 2), cy, text.slice(0, chars), L - 1);
-    if (chars === text.length) {
-      const sub = knightNode === p.node ? ' you have arrived ' : ` ${p.landmark.toLowerCase()} `;
-      R.text(cx - Math.floor(sub.length / 2), cy + 1, sub, 5);
-    }
-  }
+function introCamera(outPos, outLook) {
+  const t = state.introT, k = knight.group.position;
+  const a = 0.9 + t * 0.06;                                   // slow orbit
+  const close = new THREE.Vector3(k.x + Math.sin(a) * 6.2, k.y + 2.6, k.z + Math.cos(a) * 6.2 - 0.6);
+  const lookClose = new THREE.Vector3(k.x, k.y + 0.9, k.z - 0.6);
+  const f = new THREE.Vector3(), fl = new THREE.Vector3();
+  followTargets(f, fl);
+  const u = THREE.MathUtils.smoothstep(t, INTRO.out, INTRO.end);
+  outPos.copy(close).lerp(f, u); outLook.copy(lookClose).lerp(fl, u);
 }
 
-// ------------------------------------------------------------------ loop
-let last = performance.now();
-const stats = (window.__stats = { frames: 0, ms: 0, presentMs: 0 });
-function frame(now) {
-  const f0 = performance.now();
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  const t = now / 1000;
+// ------------------------------------------------------------ boot
+async function boot() {
+  resize();
+  world = await buildWorld(scene, loader, CONFIG.quality, (p) => { progress = Math.max(progress, p * 0.8); barEl.style.width = `${Math.round(progress * 100)}%`; });
+  knight = await new Knight3D().load(loader);
+  scene.add(knight.group);
+  const hero = new THREE.PointLight(0xc8d6ff, 9, 7, 1.4); hero.position.set(0.6, 2.6, 1.4); knight.group.add(hero);
 
-  if (mode === 'intro') {
-    introT += dt;
-    const ip = introPose(introT);
-    knight.pose = ip.pose; knight.swordMode = ip.mode; knight.stoneJitter = ip.jitter;
-    knight.glint = introT > T.yank && introT < T.twirlStart ? 1 : 0;
-    fx.update(dt, introT, knight);
-    if (introT >= T.pull && introT - dt < T.pull) knight.windGust(1);
-    if (introT >= T.yank && introT - dt < T.yank) knight.windGust(0.8);
-    if (introT >= T.end) { mode = 'explore'; knight.swordMode = 'back'; knight.glint = 0; aim(); }
-  } else {
-    exploreT += dt;
-    knight.update(dt, t);
-  }
-  knight.animate(dt, t);
+  // stone with the sword in it
+  const stoneGltf = await loader.loadAsync('assets/medieval/rock_single_E.gltf');
+  const stone = stoneGltf.scene; stone.scale.set(3.4, 4.2, 3.4);
+  stone.position.set(STONE_POS.x, heightAt(STONE_POS.x, STONE_POS.z) - 0.05, STONE_POS.z);
+  stone.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
+  scene.add(stone);
+  STONE_POS.y = stone.position.y + 0.65;
+  stoneSword = knight.handSword.clone(); stoneSword.visible = true;
+  const ss = new THREE.Group(); ss.add(stoneSword);
+  stoneSword.scale.setScalar(knight.scale * 1.0);
+  // point the blade straight down into the rock
+  const tipDir = knight.tipLocal.clone().normalize();
+  stoneSword.quaternion.setFromUnitVectors(tipDir, new THREE.Vector3(0, -1, 0));
+  ss.position.set(STONE_POS.x, STONE_POS.y + knight.tipLocal.length() * knight.scale * 0.55, STONE_POS.z);
+  scene.add(ss);
+  world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
 
-  // camera
-  const ec = exploreCam();
-  camX += (ec.tx - camX) * Math.min(1, dt * 3.5);
-  const e2 = exploreCam();
-  if (mode === 'intro') {
-    const z = introZoom(introT);
-    const zoomIn = Math.min(2.6, (vw * 0.85) / (190 * KSV() * baseS));
-    const zs = baseS * zoomIn;
-    const fx0 = knight.x + 18 * STONE.face, fy0 = knight.y - 88;
-    const sh = introShake(introT);
-    cam = {
-      x: lerp(fx0, e2.x, z) + (Math.random() - 0.5) * sh,
-      y: lerp(fy0, e2.y, z) + (Math.random() - 0.5) * sh,
-      s: lerp(zs, e2.s, z),
-    };
-  } else cam = { x: e2.x, y: e2.y, s: e2.s };
-
-  // hover + panel
-  hover = null;
-  if (mode === 'explore' && pointer) { const w = toWorld(pointer.x, pointer.y); hover = projectNear(w.x, w.y); }
-  if (mode === 'explore') {
-    const at = knight.atNode();
-    const p = PROJECTS.find((q) => q.node === at) || null;
-    if (p && p !== openP && p !== dismissed) openPanel(p);
-    if (!p) { if (openP) closePanel(); dismissed = null; }
-  }
-
-  // render
-  const ctx = R.begin(cam, drawStatic);
-  const info = R.cellInfo(cam);
-  const rings = [];
-  for (const p of PROJECTS) {
-    if (openP === p) rings.push({ node: p.node, strong: true });
-    else if (hover === p && mode === 'explore') rings.push({ node: p.node, strong: false });
-  }
-  drawDynamic(ctx, info, t, { rings });
-  if (mode === 'intro') {
-    // spotlight: dim the world while the camera is on the knight
-    const dim = 0.72 * (1 - introZoom(introT));
-    if (dim > 0.01) {
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const g = ctx.createRadialGradient(R.cols / 2, R.rows * 0.55, 0, R.cols / 2, R.rows * 0.55, R.cols * 0.6);
-      g.addColorStop(0, `rgba(0,0,0,${dim * 0.75})`); g.addColorStop(1, `rgba(0,0,0,${Math.min(0.92, dim * 1.25)})`);
-      ctx.fillStyle = g; ctx.fillRect(0, 0, R.cols, R.rows);
-      ctx.restore();
-      swordStone(ctx);
-    }
-  }
-  if (knight.swordMode === 'stone') knight.drawStoneSword(R.lctx);
-  knight.draw(R.lctx);
-  if (mode === 'intro') fx.draw(ctx, info, introT, knight);
-
-  // target marker while walking
-  if (mode === 'explore' && knight.v > 0) {
-    const tp = pointAt(graph.edges[knight.target.e], knight.target.d);
-    const [cx, cy] = R.worldToCell(cam, tp.x, tp.y);
-    if (Math.sin(t * 10) > -0.3) R.text(cx, cy, 'x', CONFIG.levels - 1);
-  }
-
-  hud(t);
-  labels(t, dt);
-  const p0 = performance.now();
-  R.present(mode === 'intro' && introT < T.revealEnd + 0.2 ? introT : null);
-  stats.frames++; stats.changed = (stats.changed || 0) + R.changed; stats.ms += performance.now() - f0; stats.presentMs += performance.now() - p0;
+  ascii.collect();
+  if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); }
+  if (params.get('view') === 'wide') OFF.set(0, 34, 36);
+  knight.update(0);
+  if (reduceMotion || params.has('skip')) { startIntro(); finishIntro(); }
+  else startIntro();
+  followTargets(camPos, camLook);
+  if (state.mode === 'intro') introCamera(camPos, camLook);
+  loaderEl.classList.add('done');
+  setTimeout(() => loaderEl.remove(), 900);
+  renderer.compile(scene, camera);
+  last = performance.now();
   requestAnimationFrame(frame);
 }
 
-function KSV() { return CONFIG.knightScale; }
+// ------------------------------------------------------------ loop
+let last = 0;
+const stats = (window.__stats = { frames: 0, ms: 0 });
+const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
+function frame(now) {
+  const f0 = performance.now();
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  state.t += dt;
+  if (state.mode === 'intro') updateIntro(dt);
+  else updateTrail(false);
+  knight.update(dt);
+  SHARED.uKnight.value.copy(knight.group.position);
+  world.update(dt, state.t);
 
-// fallback list for screen readers / keyboard users
-const list = document.getElementById('fallback-list');
-for (const p of PROJECTS) {
-  const li = document.createElement('li');
-  const a = document.createElement('a'); a.href = p.link.url; a.textContent = `${p.title}: ${p.desc}`;
-  li.appendChild(a); list.appendChild(li);
+  // arrival at a project stop opens its card
+  if (state.mode === 'explore' && !knight.moving && state.pendingStop !== null) {
+    const s = NODES[state.pendingStop];
+    if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 1.0) {
+      const p = PROJECTS.find((q) => q.node === state.pendingStop);
+      if (p && state.openStop !== p.node) openPanel(p);
+      state.pendingStop = null;
+    }
+  }
+
+  // effects
+  if (marker.visible) { markerT += dt; marker.scale.setScalar(1 + markerT * 1.5); ringMat.opacity = Math.max(0, 1 - markerT * 1.4); if (markerT > 0.8) marker.visible = false; }
+  if (burst.visible) { burst.scale.multiplyScalar(1 + dt * 4); burstMat.opacity = 0.55 * Math.max(0, 1 - burst.scale.x / 4.5); if (burst.scale.x > 4.5) burst.visible = false; }
+  burstLight.intensity *= Math.pow(0.04, dt);
+
+  // camera
+  if (state.mode === 'intro') introCamera(tmpP, tmpL); else followTargets(tmpP, tmpL);
+  const k = state.mode === 'intro' ? 1 : Math.min(1, dt * 3.2);
+  camPos.lerp(tmpP, k); camLook.lerp(tmpL, k);
+  camera.position.copy(camPos);
+  if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
+  camera.lookAt(camLook);
+
+  composer.render(dt);
+  stats.frames++; stats.ms += performance.now() - f0;
+  requestAnimationFrame(frame);
 }
 
-(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
-  resize();
-  requestAnimationFrame((n) => { last = n; frame(n); });
+boot().catch((err) => {
+  console.error(err);
+  loaderEl.querySelector('.msg').textContent = 'Could not load the world. ' + err.message;
 });

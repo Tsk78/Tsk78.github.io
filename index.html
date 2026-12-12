@@ -4,44 +4,62 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Suraj · Tsk78</title>
-  <meta name="description" content="Suraj (Tsk78): an ASCII-art map of my projects. Follow the knight down the roads.">
-  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Suraj (Tsk78): a 3D ASCII world of my projects. Click to walk the knight to each one.">
+  <meta name="theme-color" content="#05070e">
   <meta property="og:title" content="Suraj · Tsk78">
-  <meta property="og:description" content="An animated ASCII-art map of my projects. Follow the knight.">
+  <meta property="og:description" content="A 3D ASCII world of my projects. Click to walk.">
   <meta property="og:type" content="website">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Cpath d='M16 3v20M10 21h12M16 23v6' stroke='%23ffb000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070e'/%3E%3Cpath d='M16 3v20M10 21h12M16 23v6' stroke='%23ffb000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
 </head>
-<body>
-  <main id="stage" aria-label="Interactive ASCII map. A knight walks the roads to each project.">
-    <canvas id="glow" aria-hidden="true"></canvas>
-    <canvas id="art" aria-hidden="true"></canvas>
-    <div class="crt" aria-hidden="true"></div>
-  </main>
+<body class="intro">
+  <canvas id="gl" aria-label="3D ASCII world. Click the ground to walk the knight; walk to a building to open its project."></canvas>
 
-  <button id="mode-toggle" type="button" aria-pressed="false" title="Switch between amber and colour (C)">[ amber ]</button>
+  <header class="brand">
+    <h1>TSK78</h1>
+    <p>Suraj &middot; projects realm</p>
+  </header>
+
+  <nav class="hud" aria-label="Site">
+    <button id="btn-projects" type="button" aria-expanded="false" aria-controls="menu">Projects</button>
+    <button id="btn-about" type="button">About</button>
+    <button id="btn-theme" type="button" aria-pressed="false">Colour</button>
+    <div id="menu" class="menu" hidden></div>
+  </nav>
+
+  <p class="hint">Click anywhere to walk &middot; walk to a building to open it &middot; keys 1&ndash;6</p>
+  <p class="skip">Click or press any key to skip</p>
 
   <aside id="panel" aria-live="polite" aria-hidden="true">
-    <div class="p-head"><span class="p-corner">┌─</span> <span id="p-landmark"></span> <span class="p-line"></span></div>
+    <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+    <div class="p-head"><span id="p-landmark"></span><span class="p-line"></span></div>
     <h2 id="p-title"></h2>
     <p id="p-desc"></p>
     <div id="p-tags"></div>
     <a id="p-link" target="_blank" rel="noopener"></a>
-    <button id="p-close" type="button" aria-label="Close">[x]</button>
+    <button id="p-close" type="button" aria-label="Close">&times;</button>
   </aside>
 
-  <nav class="sr-only" aria-label="Projects">
-    <h1>Suraj (Tsk78): projects</h1>
+  <div id="loader" role="status">
+    <div class="msg">Summoning the realm</div>
+    <div class="track"><div id="loader-bar"></div></div>
+  </div>
+
+  <nav class="sr-only" aria-label="Projects list">
+    <h2>Suraj (Tsk78): projects</h2>
     <ul id="fallback-list"></ul>
   </nav>
 
   <noscript>
     <div class="noscript">
-      <h1>Suraj · Tsk78</h1>
-      <p>This site is an animated ASCII map and needs JavaScript. Projects:</p>
+      <h1>Suraj &middot; Tsk78</h1>
+      <p>This site is a 3D world and needs JavaScript. Projects:</p>
       <ul>
         <li><a href="https://github.com/Tsk78/keyglance">keyglance</a></li>
         <li><a href="https://github.com/Tsk78/MVP">MVP</a></li>
