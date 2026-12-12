@@ -4,6 +4,12 @@ Runtime **13.0 s**, six shots. The current intro runs 8.9 s (`INTRO.end` in `js/
 
 The knight lies in the grass a few metres south of the sword in the stone, hands behind his helm, and looks up. We see what he sees first. The sky is the one thing the ASCII pass never touches (it is a `raw` mesh), so the opening shot is the only full-colour, glyph-free frame on the site. The intro then pulls out of his eyes into the glyph world. That shift from raw sky to ASCII knight is the point of the piece: he looks up at the real sky, then gets up and goes back to work.
 
+> **Built.** This plan now runs on the site (`js/main.js` intro section, `js/poses.js`, `js/introfx.js`). The build differs from the frames below in four small ways:
+> - the POV sits 0.6 m above the helm, not 0.35 m, so grass blades don't cross the lens;
+> - his bent knee is lower, so it stays out of the night POV;
+> - the cape is hidden while he lies flat and re-simulated from his shoulders when he sits up (the cloth misbehaved under a tilted body);
+> - he lies at (0.7, 27.0), so the walk to the stone runs at the normal walk speed.
+
 Every frame below was rendered from the real scene by `storyboard/tools/` (see the end). The poses are rough. The lighting, sky, fog, lanterns, ASCII pass and bloom are the site's own.
 
 ## Timing diagram
@@ -149,15 +155,15 @@ Rough size: 350-450 lines added, about 60 replaced in `main.js`. That's a guess 
 
 The rig has no lie, sit-up or get-up clip. `sentar` doesn't help either: I rendered it at 0, 0.5, 1, 2 and 3 s and the body stays upright the whole time. A CC0 get-up clip would have to come from another rig. Retargeting means a bone-name map (`Quadril`, `Coluna`, ...) plus a rest-pose correction per bone, which is more code than four keyframes. I didn't find a CC0 clip with these Portuguese bone names, and I'm fairly sure none exists outside the Scitizia pack. The keyframes in `storyboard/tools/poses.js` are written as rotations in the knight's body frame (+X left, +Y up, +Z forward), keyed by bone name, so they don't depend on each bone's local axes. They port to any rig with the same bone names.
 
-## Open decisions
+## Decisions (all taken as recommended)
 
-1. **Visitor's clock.** Should the intro, and the auto cycle after it, start from local time? The 5-minute day (`period = 300`) then moves the sky on quickly. My recommendation is the clock for the intro, then the existing 5-minute cycle.
-2. **Day dressing.** The frames show clouds and petals together. My recommendation is both. The petals carry the cherry theme, the clouds give the sky depth.
-3. **Dropping the flourish.** To fit 13 s I cut the current raise, spin, point and slash trail. My recommendation is to keep them cut, because the lie-down is the new character beat. Putting the spin back costs about 1.5 s.
-4. **Skip.** Hard cut to the end state (recommended) or keep the 1.7 s pull-out?
-5. **Reduced motion.** A 1.5 s still sky, then cut (recommended), or straight to play as today?
-6. **The new knight model** (`claude/knight-model`). If it keeps this rig's bone names, the poses carry over. If not, the four keyframes need re-authoring against the new rig. Should I wait for that branch before building?
-7. **Return visitors.** 13 s is long the second time. One option is to remember a finished intro (`localStorage`) and start returning visitors at shot 4 (about 6.4 s).
+1. **Visitor's clock:** the intro starts from local time and holds it. After the intro the existing 5-minute cycle carries on from there. `?time=` still fixes a time.
+2. **Day dressing:** clouds and petals together.
+3. **Flourish:** the raise, spin, point and slash trail are gone.
+4. **Skip:** any click or key cuts straight to the end state.
+5. **Reduced motion:** a 1.5 s still of the sky, then a cut to play.
+6. **New knight model:** `claude/knight-model` keeps this rig's bone names and clips, so the poses carry over with no change.
+7. **Return visitors:** a finished or skipped intro is remembered (`localStorage` key `tsk78-intro-seen`). The next visit starts at the walk.
 
 ## Reproducing the frames
 

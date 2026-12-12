@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt, riverX, RIVER_HW, NODES } from './world.js';
+import { PoseLayer } from './poses.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -171,6 +172,7 @@ export class Knight3D {
     this.input = { x: 0, z: 0, run: false };   // keyboard steering (camera-relative)
     this.canStand = () => true;
     this.spin = 0;                 // extra yaw used by the intro twirl
+    this.pose = new PoseLayer(root); // procedural poses (lying, getting up) over the clips
     this.gust = 0;
     this.lastPos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
@@ -315,7 +317,9 @@ export class Knight3D {
   windGust(a = 1) { this.gust = Math.max(this.gust, a); }
 
   update(dt) {
+    this.pose.before();
     this.mixer.update(dt);
+    this.pose.after(dt);
     const il = Math.hypot(this.input.x, this.input.z);
     if (!this.locked && il > 0) {
       // keyboard: walk (Shift runs) toward the held direction, sliding along obstacles
@@ -372,6 +376,11 @@ export class Knight3D {
     this.gust = Math.max(0, this.gust - dt * 1.2);
     const t = performance.now() / 1000;
     const wind = new THREE.Vector3(Math.sin(t * 1.3) * 1.2 - fw.x * (1 + this.gust * 14), this.gust * 10, Math.cos(t * 0.9) * 0.8 - fw.z * (1 + this.gust * 14));
+    // lying flat (intro) he is on top of the cape: hide it, and let the cloth
+    // start again from his shoulders once he sits up
+    const lying = this.root.rotation.x < -0.6;
+    this.cape.mesh.visible = !lying;
+    if (lying) this.cape.ready = false;
     this.cape.step(dt, pins, { c: c0, f: fw, ground: this.group.position.y }, wind);
   }
 }

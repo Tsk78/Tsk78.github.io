@@ -1,9 +1,11 @@
 # tsk78.github.io
 
-A 3D ASCII world of my projects. A knight pulls a sword from a stone, raises it,
-spins and sheathes it on his back; then you click anywhere to walk him around a
-night valley with a castle, roads, a river and cherry trees whose petals drift
-downstream. Each building is a project: walk up to it to open its card.
+A 3D ASCII world of my projects. A knight lies in the grass watching your sky
+(stars and fireflies, a low sun at dawn and dusk, clouds and cherry petals by
+day, from your own clock), gets up, pulls a sword from a stone and sheathes it
+on his back; then you click anywhere to walk him around a valley with a castle,
+roads, a river and cherry trees whose petals drift downstream. Each building is
+a project: walk up to it to open its card.
 
 ## How it looks the way it does
 - **Three.js scene, selective ASCII.** Every frame is rendered twice: once lit
@@ -24,7 +26,8 @@ downstream. Each building is a project: walk up to it to open its card.
   Night and Dawn
 - `Projects` menu or keys `1`–`6` jump to a project, `Esc` closes a card
 - `Colour` / `Amber` switches the glyph palette
-- Any click or key skips the intro
+- Any click or key skips the intro; return visitors start partway in, and
+  reduced-motion visitors get a still of the sky before the world
 
 ## Editing
 | What | Where |
@@ -33,10 +36,13 @@ downstream. Each building is a project: walk up to it to open its card.
 | Cell size, quality, camera, glow | `js/config.js` |
 | Map layout, river, roads, buildings, trees | `js/world.js` |
 | Knight loading, animation, movement | `js/knight.js` |
-| Intro timeline, input, HUD | `js/main.js` |
+| Intro timeline, shot list, input, HUD | `js/main.js` (plan: `storyboard/intro.md`) |
+| Lying / getting-up poses | `js/poses.js` |
+| Intro sky dressing: clouds, petals, fireflies, glint | `js/introfx.js` |
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 
-Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
+Debug URL flags: `?skip` (skip intro; clear `tsk78-intro-seen` in localStorage to
+see the full intro again), `?raw` (no ASCII), `?at=5` (start at a
 stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time).
 
 ## Credits

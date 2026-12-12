@@ -110,6 +110,7 @@ export const SHARED = {
   uFogColor: { value: new THREE.Color(0x070a16) },
   uFogDensity: { value: 0.016 },
   uKnight: { value: new THREE.Vector3() },
+  uKnightHead: { value: new THREE.Vector3() },             // grass parts round the feet-to-head capsule
   // day/night (driven by js/daynight.js)
   uLight: { value: 1 },                                   // brightness of raw things (grass, blossom, water)
   uNight: { value: 1 },                                   // 1 = full night: stars, fireflies
@@ -120,7 +121,7 @@ export const SHARED = {
 };
 function rawMaterial(vertex, fragment, extra = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { uMask: rawUniforms.uMask, uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity, uKnight: SHARED.uKnight,
+    uniforms: { uMask: rawUniforms.uMask, uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity, uKnight: SHARED.uKnight, uKnightHead: SHARED.uKnightHead,
       uLight: SHARED.uLight, uNight: SHARED.uNight, uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol },
     vertexShader: vertex, fragmentShader: fragment, side: extra.side ?? THREE.FrontSide,
     transparent: !!extra.transparent, depthWrite: extra.depthWrite ?? true, blending: extra.blending ?? THREE.NormalBlending,
@@ -475,14 +476,16 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     ig.setAttribute('iOff', new THREE.InstancedBufferAttribute(off, 4));
     ig.setAttribute('iRnd', new THREE.InstancedBufferAttribute(rr, 2));
     const mesh = new THREE.Mesh(ig, rawMaterial(
-      /* glsl */`attribute vec4 iOff; attribute vec2 iRnd; uniform float uTime; uniform vec3 uKnight; varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
+      /* glsl */`attribute vec4 iOff; attribute vec2 iRnd; uniform float uTime; uniform vec3 uKnight, uKnightHead; varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
         void main(){
           float h = position.y; vH = h; vR = iRnd.y;
           float c = cos(iRnd.x), s = sin(iRnd.x);
           vec3 p = vec3(position.x * c, position.y * iOff.w, position.x * s);
           vec3 w = p + iOff.xyz;
           float wind = sin(uTime * 1.6 + iOff.x * 0.35 + iOff.z * 0.25) * 0.5 + sin(uTime * 3.7 + iOff.x * 1.3) * 0.15;
-          vec2 away = iOff.xz - uKnight.xz; float kd = length(away);
+          vec2 ab = uKnightHead.xz - uKnight.xz; float ab2 = dot(ab, ab);
+          float ct = ab2 > 1e-4 ? clamp(dot(iOff.xz - uKnight.xz, ab) / ab2, 0.0, 1.0) : 0.0;
+          vec2 away = iOff.xz - (uKnight.xz + ab * ct); float kd = length(away);
           vec2 push = kd < 1.2 ? normalize(away + 1e-4) * (1.2 - kd) * 0.9 : vec2(0.0);
           w.x += (wind * 0.22 + push.x) * h * h; w.z += (wind * 0.12 + push.y) * h * h;
           vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
