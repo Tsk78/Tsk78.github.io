@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
 import { plantForest } from './trees.js';
+import { loadPieces, plantPieces, wallSegment, pieceMesh } from './props.js';
 import { rawUniforms } from './ascii.js';
 
 // ----------------------------------------------------------------- layout
@@ -496,7 +497,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
     return o;
   };
+  const rockSpots = [];   // textured world: KayKit rocks become scanned ones, planted at the end
   const place = async (name, x, z, { s = SB, rot = 0, y = null, obstacle = 0, stop = null } = {}) => {
+    if (TEX_ON && /^rock_single_[CDE]$/.test(name)) {
+      rockSpots.push({ x, z, y: (y ?? heightAt(x, z)) - 0.15, w: 0.33 * s * (0.9 + rand() * 0.3), rot });
+      if (obstacle) obstacles.push({ x, z, r: obstacle });
+      return null;
+    }
     const o = await load(name);
     o.scale.setScalar(s);
     o.position.set(x, y ?? heightAt(x, z), z);
@@ -509,7 +516,43 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const face = (x, z, n) => Math.atan2(NODES[n].x - x, NODES[n].z - z);
 
   // castle + walls
-  await place('building_castle_red', 0, -13.2, { s: 3.4, obstacle: 6.2, stop: 2 });
+  if (TEX_ON) {
+    // a stone fort from the scanned kit: curtain walls with a gate in the
+    // south face, round towers at the corners and a keep in the courtyard
+    const kit = await loadPieces(loader, 'modular_fort_01', { raw: true });
+    const P = (n) => kit.find((k) => k.name.endsWith(n));
+    const fort = new THREE.Group(), S = 0.6, y = heightAt(0, -13.2) - 0.15;
+    const zf = -9.9, zb = -17.4, xw = 6.6, gw = 7.41 * S / 2;
+    fort.add(wallSegment(P('wall_thin_straight_04'), -xw, zf, -gw, zf, y, S));
+    fort.add(wallSegment(P('wall_thin_gate_01'), -gw, zf, gw, zf, y, S));
+    fort.add(wallSegment(P('wall_thin_straight_04'), gw, zf, xw, zf, y, S));
+    fort.add(wallSegment(P('wall_thin_straight_01'), xw, zb, -xw, zb, y, S));
+    fort.add(wallSegment(P('wall_thin_straight_01'), -xw, zb, -xw, zf, y, S));
+    fort.add(wallSegment(P('wall_thin_straight_01'), xw, zf, xw, zb, y, S));
+    const tower = P('tower_round');
+    for (const [tx, tz, ts] of [[-xw, zf, 0.4], [xw, zf, 0.4], [-xw, zb, 0.4], [xw, zb, 0.4], [0, -14.4, 0.62]]) {
+      const t = pieceMesh(tower);
+      t.scale.setScalar(ts); t.position.set(tx, y, tz); t.rotation.y = tx * 0.3;
+      fort.add(t);
+      obstacles.push({ x: tx, z: tz, r: 7.92 * ts + 0.2 });
+    }
+    // walls as rows of small obstacles, leaving the gate open
+    for (let x = -xw; x <= xw; x += 1.2) { if (Math.abs(x) > gw * 0.6) obstacles.push({ x, z: zf, r: 0.9 }); obstacles.push({ x, z: zb, r: 0.9 }); }
+    for (let z = zb; z <= zf; z += 1.2) { obstacles.push({ x: -xw, z, r: 0.9 }); obstacles.push({ x: xw, z, r: 0.9 }); }
+    fort.userData.stop = 2; clickables.push(fort); buildingAt[2] = { x: 0, z: -13.2 };
+    scene.add(fort);
+  } else await place('building_castle_red', 0, -13.2, { s: 3.4, obstacle: 6.2, stop: 2 });
+
+  // watermill on the east bank just upstream of the bridge. The model's wheel
+  // sits on its local -z side, so turning it +90 degrees puts the wheel in the
+  // river (plane parallel to the flow) and the house on the bank.
+  {
+    const mz = -1, mx = riverX(mz) + RIVER_HW - 0.35;
+    const mill = await place('building_watermill_red', mx, mz, { s: 2.6, rot: Math.PI / 2, y: Math.max(heightAt(mx + 1.2, mz), 0) - 0.05 });
+    obstacles.push({ x: mx + 1.3, z: mz, r: 1.6 });
+    const wheel = mill.getObjectByName('building_watermill_wheel_red');
+    if (wheel) updaters.push((dt) => { wheel.rotation.z -= dt * 0.9; });
+  }
   onProgress?.(0.35);
   // landmarks
   await place('building_tower_A_red', -12.6, -5, { s: 3.0, rot: face(-12.6, -5, 5), obstacle: 2.6, stop: 5 });
@@ -605,6 +648,40 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     await place(rand() < 0.5 ? 'waterlily_A' : 'waterlily_B', x, z, { s: 3.5, rot: rand() * 6.28, y: -0.27 });
   }
   onProgress?.(0.75);
+
+  // scanned rocks, ground cover and a few real props (textured world only)
+  if (TEX_ON) {
+    const rocks = [...await loadPieces(loader, 'rock_moss_set_01'), ...await loadPieces(loader, 'rock_moss_set_02')];
+    plantPieces(scene, rocks, rockSpots.map((r) => {
+      const piece = Math.floor(rand() * rocks.length), sz = rocks[piece].size;
+      return { ...r, piece, s: r.w / Math.max(sz.x, sz.z) };
+    }), rand);
+    const free = (x, z, road = 1.3) => !inWater(x, z, 0.6) && !onBridge(x, z, 0.6) && distToRoad(graph, x, z) > road
+      && !obstacles.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + 0.2) ** 2) && heightAt(x, z - 0.4) - heightAt(x, z + 0.4) < 0.8;
+    const scatter = (n, area, road, size, fn = () => true) => {
+      const out = [];
+      for (let i = 0, t = 0; out.length < n && t < n * 8; t++) {
+        const [x, z] = area();
+        if (!free(x, z, road) || !fn(x, z)) continue;
+        out.push({ x, y: heightAt(x, z) - 0.03, z, s: size() });
+      }
+      return out;
+    };
+    const meadow = () => [-22 + rand() * 44, -20 + rand() * 40];
+    const nearTrees = () => { const o = obstacles[Math.floor(rand() * obstacles.length)]; const a = rand() * 6.28, r = o.r + 0.3 + rand() * 2.5; return [o.x + Math.cos(a) * r, o.z + Math.sin(a) * r]; };
+    const lite = quality.grass < 80000 ? 0.5 : 1;
+    plantPieces(scene, await loadPieces(loader, 'fern_02'), scatter(260 * lite, nearTrees, 1.4, () => 0.6 + rand() * 0.6), rand, { shadow: false });
+    plantPieces(scene, await loadPieces(loader, 'nettle_plant'), scatter(220 * lite, () => (rand() < 0.5 ? nearTrees() : meadow()), 1.2, () => 0.8 + rand() * 0.6), rand, { shadow: false });
+    plantPieces(scene, await loadPieces(loader, 'shrub_04'), scatter(120 * lite, nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
+    plantPieces(scene, await loadPieces(loader, 'dandelion_01'), scatter(420 * lite, meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
+    // props: barrels and a chest by the market, a fire pit by the signal tower, stumps
+    const barrels = (await loadPieces(loader, 'wooden_barrels_01')).filter((p) => /barrel0/.test(p.name));
+    plantPieces(scene, barrels, [[7.6, -4.4], [8.3, -3.8], [2.4, -6.9]].map(([x, z]) => ({ x, z, y: heightAt(x, z) - 0.02, s: 0.9 })), rand);
+    plantPieces(scene, await loadPieces(loader, 'wooden_crate_01'), [{ x: 7.3, z: -3.3, y: heightAt(7.3, -3.3), s: 0.9, rot: 0.4 }], rand);
+    plantPieces(scene, await loadPieces(loader, 'stone_fire_pit'), [{ x: -6.8, z: 9.2, y: heightAt(-6.8, 9.2) - 0.04, s: 0.75 }], rand);
+    plantPieces(scene, await loadPieces(loader, 'tree_stump_01'), scatter(5, meadow, 2.5, () => 0.6 + rand() * 0.3), rand);
+    for (const [x, z, r] of [[7.6, -4.4, 0.45], [8.3, -3.8, 0.45], [2.4, -6.9, 0.45], [7.3, -3.3, 0.5], [-6.8, 9.2, 0.6]]) obstacles.push({ x, z, r });
+  }
 
   // lanterns at every stop: stone body (ASCII), warm light
   const lanternMat = triMaterial('blocks', { scale: 1.6, color: 0x9a968e, rough: 0.9, bump: 0.6 });
@@ -977,7 +1054,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   }
 
   return {
-    graph, obstacles, stops, clickables, ground, buildingAt, weather,
+    graph, obstacles, stops, clickables, ground, buildingAt, weather, textured: TEX_ON,
     env: Object.assign(env, { hemi, key: moon, lamp: flameMat.userData.lamp, flameMat, ground }),
     update(dt, t) { SHARED.uTime.value = t; updaters.forEach((u) => u(dt, t)); },
   };

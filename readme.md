@@ -38,6 +38,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Intro timeline, input, HUD | `js/main.js` |
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 | Real textures, HDR sky light, terrain splat, colour grade | `js/premium.js` |
+| Scanned models: loading, instancing, fort walls | `js/props.js` |
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
@@ -52,6 +53,7 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
   (`assets/medieval/LICENSE.txt`).
 - Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0.
 - HDR skies (`assets/hdri/`): Poly Haven, CC0, via pmndrs/assets; stored as PNG.
+- Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, crate, stone fire pit and tree stump; recompressed with gltf-transform.
 - Trees: [ez-tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck, MIT
   (`vendor/ez-tree/LICENSE`), with its bark and leaf textures.
 - [three.js](https://threejs.org) r160, MIT (`vendor/three/LICENSE`).

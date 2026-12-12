@@ -484,13 +484,19 @@ async function boot() {
   setTimeLabel();
 
   // stone with the sword in it
-  const stoneGltf = await loader.loadAsync('assets/medieval/rock_single_E.gltf');
-  const stone = stoneGltf.scene; stone.scale.set(3.4, 4.2, 3.4);
+  // the stone: a scanned boulder in the textured world, KayKit otherwise
+  const real = world.textured;
+  const stoneGltf = await loader.loadAsync(real ? 'assets/real/boulder_01.glb' : 'assets/medieval/rock_single_E.gltf');
+  const stone = stoneGltf.scene;
+  if (real) { stone.scale.set(1.15, 1.25, 1.15); stone.rotation.y = 0.8; } else stone.scale.set(3.4, 4.2, 3.4);
   stone.position.set(STONE_POS.x, heightAt(STONE_POS.x, STONE_POS.z) - 0.05, STONE_POS.z);
-  realify(stone, true);
+  if (real) {   // sit the boulder's base on the ground
+    const bb = new THREE.Box3().setFromObject(stone);
+    stone.position.y += stone.position.y - 0.12 - bb.min.y;
+  } else realify(stone, true);
   stone.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
   scene.add(stone);
-  STONE_POS.y = stone.position.y + 0.65;
+  STONE_POS.y = real ? new THREE.Box3().setFromObject(stone).max.y - 0.12 : stone.position.y + 0.65;
   stoneSword = makeSword();
   stoneSword.rotation.z = Math.PI;                         // blade straight down into the rock
   stoneSword.position.set(STONE_POS.x, STONE_POS.y + 0.42, STONE_POS.z);
