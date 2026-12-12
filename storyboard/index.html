@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intro storyboard</title>
+<meta name="description" content="Shot-by-shot storyboard for the new cinematic intro: the knight watching the sky.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #07090f; --panel: #0d1019; --line: #1c2130; --ink: #e6e1d6; --muted: #8f97a8; --dim: #5d6576;
+    --amber: #ffb54a; --amber-dim: #7a5a2a; --night: #6f86c9; --day: #9cc4e8;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; --sans: "IBM Plex Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  main { max-width: 1180px; margin: 0 auto; padding: 72px 32px 120px; }
+  a { color: var(--amber); }
+  code { font: 500 0.88em var(--mono); color: #d8cfbd; background: #141826; padding: 1px 5px; border-radius: 4px; }
+
+  header { display: grid; grid-template-columns: 1fr auto; gap: 24px 48px; align-items: end; margin-bottom: 56px; }
+  .eyebrow { font: 500 13px var(--mono); color: var(--amber); margin: 0 0 14px; }
+  h1 { font: 600 44px/1.08 var(--sans); letter-spacing: -0.02em; margin: 0; max-width: 16ch; }
+  .lede { grid-column: 1 / -1; max-width: 68ch; color: #c9c4b9; font-size: 18px; margin: 8px 0 0; }
+  .facts { display: flex; gap: 32px; font-family: var(--mono); }
+  .facts div { display: grid; gap: 2px; }
+  .facts b { font: 600 26px var(--mono); color: var(--ink); }
+  .facts span { font-size: 12px; color: var(--muted); }
+
+  /* timing strip */
+  .timing { margin: 0 0 24px; }
+  .bar { display: grid; grid-template-columns: 2.6fr 2fr 2fr 1.8fr 2fr 2.6fr; gap: 3px; }
+  .bar a { display: block; text-decoration: none; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-top: 2px solid var(--amber-dim); padding: 10px 12px 12px; border-radius: 3px; transition: border-color 0.2s, background 0.2s; min-width: 0; }
+  .bar a:hover, .bar a:focus-visible { border-top-color: var(--amber); background: #121624; outline: none; }
+  .bar .n { font: 600 12px var(--mono); color: var(--amber); }
+  .bar .t { display: block; font: 500 14px/1.3 var(--sans); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .s { display: block; font: 400 11px var(--mono); color: var(--dim); margin-top: 4px; }
+  .ticks { display: grid; grid-template-columns: repeat(13, 1fr); font: 400 11px var(--mono); color: var(--dim); margin-top: 8px; }
+  .ticks span { border-left: 1px solid var(--line); padding-left: 4px; }
+  .lanes { margin-top: 18px; display: grid; gap: 6px; font: 400 12px var(--mono); }
+  .lane { display: grid; grid-template-columns: 76px 1fr; gap: 12px; align-items: center; }
+  .lane > span { color: var(--muted); }
+  .track { position: relative; height: 22px; background: var(--panel); border-radius: 3px; border: 1px solid var(--line); }
+  .ev { position: absolute; top: 3px; height: 14px; border-radius: 2px; background: #273047; color: #c9cfdd; font-size: 10.5px; line-height: 14px; padding: 0 6px; white-space: nowrap; overflow: hidden; }
+  .ev.hot { background: var(--amber); color: #1a1206; }
+  .ev.pin { width: 2px !important; padding: 0; background: var(--amber); overflow: visible; }
+  .ev.pin i { position: absolute; left: 6px; top: 0; font-style: normal; color: var(--amber); }
+
+  /* variant toggle */
+  .toolbar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; margin: 48px 0 8px; background: linear-gradient(var(--bg) 70%, transparent); }
+  .toolbar p { margin: 0; font: 400 13px var(--mono); color: var(--muted); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--panel); }
+  .seg button { font: 500 13px var(--mono); color: var(--muted); background: none; border: 0; padding: 6px 16px; border-radius: 999px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #1d2335; color: var(--ink); }
+  .seg button:focus-visible { outline: 1px solid var(--amber); }
+
+  /* shots */
+  .shot { padding: 56px 0 8px; border-top: 1px solid var(--line); margin-top: 40px; scroll-margin-top: 64px; }
+  .shot-head { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; }
+  .shot-head .num { font: 600 15px var(--mono); color: var(--amber); }
+  .shot-head h2 { font: 600 28px/1.15 var(--sans); letter-spacing: -0.01em; margin: 0; }
+  .shot-head .when { font: 400 14px var(--mono); color: var(--muted); margin-left: auto; }
+  figure { margin: 0; }
+  .frame { position: relative; border-radius: 4px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; border: 1px solid var(--line); }
+  .frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .frame .tag { position: absolute; top: 12px; left: 12px; font: 500 11px var(--mono); padding: 3px 8px; border-radius: 3px; background: rgba(5, 7, 14, 0.72); color: var(--ink); }
+  figcaption { font: 400 13px var(--mono); color: var(--muted); margin-top: 10px; }
+  .extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 18px; }
+  .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 28px 40px; margin-top: 28px; }
+  .notes h3 { font: 500 12px var(--mono); color: var(--amber); margin: 0 0 6px; }
+  .notes p, .notes ul { margin: 0; color: #cfcabf; font-size: 15px; }
+  .notes ul { padding-left: 18px; }
+  .notes li + li { margin-top: 4px; }
+  .variants { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+  .variants figcaption { margin-top: 6px; }
+
+  /* sections after shots */
+  .block { padding-top: 56px; border-top: 1px solid var(--line); margin-top: 56px; }
+  .block h2 { font: 600 24px var(--sans); margin: 0 0 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 12px 14px 12px 0; border-bottom: 1px solid var(--line); }
+  th { font: 500 12px var(--mono); color: var(--muted); }
+  td:first-child { font-weight: 500; white-space: nowrap; }
+  ol.decide { padding-left: 22px; margin: 0; display: grid; gap: 14px; max-width: 78ch; }
+  ol.decide li::marker { font: 600 14px var(--mono); color: var(--amber); }
+  ol.decide b { font-weight: 600; }
+  ol.decide .rec { display: block; color: var(--muted); font-size: 14.5px; margin-top: 2px; }
+  pre { font: 400 13px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 16px 18px; overflow-x: auto; color: #cfcabf; }
+  footer { margin-top: 72px; font: 400 12px var(--mono); color: var(--dim); }
+
+  @media (max-width: 760px) {
+    main { padding: 40px 16px 80px; }
+    header { grid-template-columns: 1fr; }
+    h1 { font-size: 32px; }
+    .bar { grid-template-columns: repeat(3, 1fr); }
+    .ticks, .lanes { display: none; }
+    .variants { grid-template-columns: 1fr; }
+    .shot-head .when { margin-left: 0; width: 100%; }
+    td:first-child { white-space: normal; }
+    table { font-size: 13.5px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="eyebrow">Storyboard / new intro</p>
+      <h1>He was watching the sky</h1>
+    </div>
+    <div class="facts">
+      <div><b>13.0 s</b><span>runtime (today 8.9 s)</span></div>
+      <div><b>6</b><span>shots</span></div>
+      <div><b>4</b><span>sky variants</span></div>
+    </div>
+    <p class="lede">The knight lies in the grass near the sword in the stone and looks up. We see his sky first, the visitor's own time of day. The sky is the one thing the ASCII pass never touches, so the opening is the site's only glyph-free frame. Then the camera lifts out of his eyes into the glyph world. He gets up, walks to the stone, pulls the sword free and sheathes it. Every frame here was rendered from the real scene; the poses are rough approximations.</p>
+  </header>
+
+  <section class="timing" aria-label="Timing">
+    <nav class="bar">
+      <a href="#s1"><span class="n">01</span><span class="t">What he sees</span><span class="s">0.0-2.6</span></a>
+      <a href="#s2"><span class="n">02</span><span class="t">Reveal</span><span class="s">2.6-4.6</span></a>
+      <a href="#s3"><span class="n">03</span><span class="t">Rising</span><span class="s">4.6-6.6</span></a>
+      <a href="#s4"><span class="n">04</span><span class="t">The walk</span><span class="s">6.6-8.4</span></a>
+      <a href="#s5"><span class="n">05</span><span class="t">The pull</span><span class="s">8.4-10.4</span></a>
+      <a href="#s6"><span class="n">06</span><span class="t">Sheathe, hand-off</span><span class="s">10.4-13.0</span></a>
+    </nav>
+    <div class="ticks" aria-hidden="true"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span></div>
+    <div class="lanes" aria-label="Lanes">
+      <!-- left/width in % of 13 s -->
+      <div class="lane"><span>camera</span><div class="track">
+        <div class="ev" style="left:0;width:16.9%">POV, roll</div>
+        <div class="ev hot" style="left:16.9%;width:6.2%">lift</div>
+        <div class="ev" style="left:23.1%;width:12.3%">high angle</div>
+        <div class="ev" style="left:35.4%;width:15.4%">low side</div>
+        <div class="ev" style="left:50.8%;width:13.8%">over shoulder</div>
+        <div class="ev" style="left:64.6%;width:15.4%">low hero</div>
+        <div class="ev" style="left:80%;width:3.1%">3/4</div>
+        <div class="ev hot" style="left:83.1%;width:16.9%">crane to follow</div>
+      </div></div>
+      <div class="lane"><span>knight</span><div class="track">
+        <div class="ev" style="left:0;width:30%">lie</div>
+        <div class="ev" style="left:30%;width:5.4%">look</div>
+        <div class="ev" style="left:35.4%;width:6.2%">sit</div>
+        <div class="ev" style="left:41.5%;width:4.6%">kneel</div>
+        <div class="ev" style="left:46.2%;width:4.6%">stand</div>
+        <div class="ev" style="left:50.8%;width:13.8%">andar</div>
+        <div class="ev" style="left:64.6%;width:8.5%">grip, strain</div>
+        <div class="ev" style="left:73.1%;width:6.9%">raise</div>
+        <div class="ev" style="left:80%;width:3.8%" title="sheathe">reach</div>
+        <div class="ev" style="left:83.8%;width:16.2%">idle</div>
+      </div></div>
+      <div class="lane"><span>effects</span><div class="track">
+        <div class="ev" style="left:0;width:27.7%">time-of-day sky</div>
+        <div class="ev pin" style="left:27.7%"><i>glint</i></div>
+        <div class="ev pin" style="left:56.9%"><i>glint</i></div>
+        <div class="ev pin" style="left:73.1%"><i>flash, shake, gust</i></div>
+      </div></div>
+      <div class="lane"><span>UI</span><div class="track">
+        <div class="ev" style="left:6.2%;width:86.1%">skip pill</div>
+        <div class="ev hot" style="left:92.3%;width:7.7%">HUD in</div>
+      </div></div>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <p>Main frames show the night sequence. Switch to compare the day version of every shot.</p>
+    <div class="seg" role="group" aria-label="Time of day">
+      <button type="button" data-v="night" aria-pressed="true">Night</button>
+      <button type="button" data-v="day" aria-pressed="false">Day</button>
+    </div>
+  </div>
+
+  <!-- 1 -->
+  <section class="shot" id="s1">
+    <div class="shot-head"><span class="num">01</span><h2>What he sees</h2><span class="when">0.0-2.6 s / 2.6 s</span></div>
+    <figure>
+      <div class="frame"><img data-night="frames/s1-sky-night.png" data-day="frames/s1-sky-day.png" src="frames/s1-sky-night.png" alt="Point of view from the knight's helm looking up at the sky" loading="lazy"><span class="tag">night</span></div>
+    </figure>
+    <div class="variants">
+      <figure><div class="frame"><img src="frames/s1-sky-night.png" alt="Night sky with moon and stars" loading="lazy"></div><figcaption>Night. Moon (rendered in glyphs), stars, fireflies, grass tips at the edge. Fov 60.</figcaption></figure>
+      <figure><div class="frame"><img src="frames/s1-sky-day.png" alt="Day sky with clouds and drifting petals" loading="lazy"></div><figcaption>Day. Blue sky, soft clouds, cherry petals. The camera turns away from the high sun.</figcaption></figure>
+      <figure><div class="frame"><img src="frames/s1-sky-dawn.png" alt="Dawn sky with low sun in the east" loading="lazy"></div><figcaption>Dawn. Warm gradient, sun on the eastern horizon, peach clouds, lantern and blossom.</figcaption></figure>
+      <figure><div class="frame"><img src="frames/s1-sky-dusk.png" alt="Dusk sky with the valley silhouetted" loading="lazy"></div><figcaption>Dusk. Sun in the west, rooftops as glyph silhouettes against the gradient.</figcaption></figure>
+    </div>
+    <div class="notes">
+      <div><h3>Camera</h3><p>POV 0.35 m above the helm. Fov 50, or 60 at night. A slow roll of about 4°. From 2.2 s it lifts up and back out of his eyes and pitches down into shot 2 with no cut. Aim comes from <code>sunDir</code> or the moon direction at runtime.</p></div>
+      <div><h3>Knight</h3><p>Procedural <code>lie</code>: on his back, hands behind the helm, left knee up. Off-screen until the lift brings the helm and crown into frame.</p></div>
+      <div><h3>Effects</h3><p>Sky, sun, moon and stars are the existing <code>DayNight</code> and sky dome. New: a local firefly swarm (night), clouds and a petal emitter (day; clouds tinted at dawn and dusk).</p></div>
+      <div><h3>UI</h3><p>Title and HUD hidden. The skip pill fades in at 0.8 s so the first frame is clean.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="shot" id="s2">
+    <div class="shot-head"><span class="num">02</span><h2>Reveal</h2><span class="when">2.6-4.6 s / 2.0 s</span></div>
+    <figure><div class="frame"><img data-night="frames/s2-reveal-night.png" data-day="frames/s2-reveal-day.png" src="frames/s2-reveal-night.png" alt="High angle over the lying knight, sword glinting in the stone beyond" loading="lazy"><span class="tag">night</span></div>
+      <figcaption>The glint at the top is the hilt in the stone. The lantern is the existing stop lantern at node 0.</figcaption></figure>
+    <div class="notes">
+      <div><h3>Camera</h3><p>High angle from behind his head, looking down his body to the stone. Fov 56. Cranes up from about 1.8 m to 3 m and drifts 10° round.</p></div>
+      <div><h3>Knight</h3><p><code>lie</code>, then at 3.9 s <code>lieLook</code>: the helm turns toward the stone and the right arm drops (0.4 s blend).</p></div>
+      <div><h3>Effects</h3><p>The hilt glints at 3.6 s: a new four-point flare sprite, 0.5 s pulse. Blue-white at night, warm by day.</p></div>
+      <div><h3>UI</h3><p>Skip pill.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="shot" id="s3">
+    <div class="shot-head"><span class="num">03</span><h2>Rising</h2><span class="when">4.6-6.6 s / 2.0 s</span></div>
+    <figure><div class="frame"><img data-night="frames/s3-rise-night.png" data-day="frames/s3-rise-day.png" src="frames/s3-rise-night.png" alt="Knight sitting up in the grass, seen from the side at knee height" loading="lazy"><span class="tag">night</span></div>
+      <figcaption>Beat 1: sitting up, leaning on his hands, right knee drawn up.</figcaption></figure>
+    <div class="extra">
+      <figure><div class="frame"><img src="frames/s3b-kneel-night.png" alt="Knight on one knee about to stand" loading="lazy"></div><figcaption>Beat 2 (5.4-6.0 s): one knee down, pushing up off it.</figcaption></figure>
+    </div>
+    <div class="notes">
+      <div><h3>Camera</h3><p>Hard cut on the head turn. Low side angle from his right, knee height (0.8 m), 3.3 m out, fov 35. A 0.3 m dolly in.</p></div>
+      <div><h3>Knight</h3><ul><li><code>lie</code> to <code>sit</code>, 4.6-5.4 s</li><li><code>sit</code> to <code>kneel</code>, 5.4-6.0 s</li><li><code>kneel</code> to <code>parado</code>, 6.0-6.6 s</li></ul><p>All procedural, blended over the idle clip.</p></div>
+      <div><h3>Effects</h3><p><code>windGust(0.5)</code> as he stands, so the cape falls off his back and swings.</p></div>
+      <div><h3>UI</h3><p>Skip pill.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="shot" id="s4">
+    <div class="shot-head"><span class="num">04</span><h2>The walk</h2><span class="when">6.6-8.4 s / 1.8 s</span></div>
+    <figure><div class="frame"><img data-night="frames/s4-walk-night.png" data-day="frames/s4-walk-day.png" src="frames/s4-walk-night.png" alt="Over the shoulder as the knight walks toward the glinting stone" loading="lazy"><span class="tag">night</span></div></figure>
+    <div class="notes">
+      <div><h3>Camera</h3><p>Hard cut. Over his right shoulder, 2.3 m behind, 1.6 m up, fov 38, tracking. Stone left of centre, knight on the right third.</p></div>
+      <div><h3>Knight</h3><p><code>andar</code> at timeScale 1.05, about 2.6 m to <code>NODES[0]</code>. He faces the stone already, so no turn is needed.</p></div>
+      <div><h3>Effects</h3><p>A second, smaller glint at 7.4 s.</p></div>
+      <div><h3>UI</h3><p>Skip pill.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="shot" id="s5">
+    <div class="shot-head"><span class="num">05</span><h2>The pull</h2><span class="when">8.4-10.4 s / 2.0 s</span></div>
+    <figure><div class="frame"><img src="frames/s5a-grip-night.png" alt="Low angle across the stone, knight gripping the hilt" loading="lazy"><span class="tag">night</span></div>
+      <figcaption>Beat 1 (8.4-9.5 s): two hands on the hilt, leaning back.</figcaption></figure>
+    <div class="extra">
+      <figure><div class="frame"><img data-night="frames/s5-pull-night.png" data-day="frames/s5-pull-day.png" src="frames/s5-pull-night.png" alt="Sword free, burst ring round the stone" loading="lazy"></div><figcaption>Beat 2 (9.5 s): free. Burst ring, light, shake, cape gust.</figcaption></figure>
+    </div>
+    <div class="notes">
+      <div><h3>Camera</h3><p>Hard cut on the grip. Low hero angle in front of the stone, 0.7 m up, 3.6 m out, fov 32, looking up past the hilt.</p></div>
+      <div><h3>Knight</h3><p><code>empurrar</code> (0.8x) plus the <code>grip</code> pose on the arms. Free at 9.5 s via <code>swordToHand()</code>, then <code>torcer</code> raises it.</p></div>
+      <div><h3>Effects</h3><p>Existing burst, <code>burstLight</code>, <code>shake = 0.25</code>, plus <code>windGust(1)</code>. Bloom blows the knight out for a few frames at night, as it does today.</p></div>
+      <div><h3>UI</h3><p>Skip pill.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="shot" id="s6">
+    <div class="shot-head"><span class="num">06</span><h2>Sheathe and hand-off</h2><span class="when">10.4-13.0 s / 2.6 s</span></div>
+    <figure><div class="frame"><img data-night="frames/s6-sheathe-night.png" data-day="frames/s6-sheathe-day.png" src="frames/s6-sheathe-night.png" alt="Knight from behind, sword now diagonal across his back" loading="lazy"><span class="tag">night</span></div>
+      <figcaption>The sword has just clicked onto his back; his hand is still at the grip.</figcaption></figure>
+    <div class="extra">
+      <figure><div class="frame"><img src="frames/s6b-end-night.png" alt="Follow camera with title and HUD visible" loading="lazy"></div><figcaption>End state, 13.0 s: the follow view, HUD and title in, control handed over.</figcaption></figure>
+    </div>
+    <div class="notes">
+      <div><h3>Camera</h3><p>Hard cut to a high three-quarter back view. From 10.8 s a smoothstep crane into <code>followTargets()</code> (offset 0, 13, 15.5, fov 35).</p></div>
+      <div><h3>Knight</h3><p>Procedural <code>sheathe</code>: the right arm goes up and over the shoulder (0.5 s). <code>swordToBack()</code> at 10.9 s, then <code>parado</code>.</p></div>
+      <div><h3>Effects</h3><p>The cape settles. The burst light has decayed.</p></div>
+      <div><h3>UI</h3><p><code>body.intro</code> is removed at 12.0 s: title and HUD fade in (existing 0.8 s transition), the skip pill fades out. <code>finishIntro()</code> at 13.0 s.</p></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Skip and reduced motion</h2>
+    <div class="notes" style="margin-top:0">
+      <div><h3>Skip, any click or key</h3><p>Cut straight to the end state: standing at the stone, sword on his back, stone empty, follow camera, HUD fading in. Today's skip still plays a 1.7 s pull-out.</p></div>
+      <div><h3>Reduced motion</h3><p>Shot 1 as a still for 1.5 s (no roll), then cut to the end state. No crane, shake or flash. Today the intro is skipped outright.</p></div>
+      <div><h3>Time of day</h3><p><code>p = (h + m/60) / 24</code> from the visitor's clock lines up with <code>DayNight</code> as is. The cycle holds during the intro. <code>?time=</code> still overrides.</p></div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Mapping onto the code</h2>
+    <table>
+      <thead><tr><th>Piece</th><th>Today</th><th>Change</th></tr></thead>
+      <tbody>
+        <tr><td>Timeline</td><td><code>INTRO</code> + <code>introStep</code> in <code>updateIntro</code></td><td>A new times table and more steps in the same state machine.</td></tr>
+        <tr><td>Camera</td><td><code>introCamera()</code>: an orbit, then a lerp to follow</td><td>A shot list with per-shot pos, look, fov and roll. Cuts are free because intro mode already snaps the camera.</td></tr>
+        <tr><td>Lie and get up</td><td>none</td><td>A pose layer in <code>Knight3D.update()</code> right after <code>mixer.update</code>: body-frame bone rotations and a root tilt, slerped between keys. Prototype: <code>tools/poses.js</code>.</td></tr>
+        <tr><td>Cape lying down</td><td>pushed "behind" along the yaw forward vector</td><td>Use the chest bone's forward while posed, so the cloth lies under him.</td></tr>
+        <tr><td>Grass under him</td><td>parts round one point (feet)</td><td>Part round a feet-to-head capsule: <code>uKnightHead</code> in the grass shader.</td></tr>
+        <tr><td>Day/night</td><td>starts at <code>p = 0.06</code>, auto</td><td><code>fromClock()</code>, plus a <code>'hold'</code> mode during the intro.</td></tr>
+        <tr><td>Sky dressing</td><td>no clouds; petals only near the cherry trees, 15 m away</td><td>New <code>js/introfx.js</code>: clouds, local petals, a firefly swarm, the glint. Prototype: <code>tools/skyextras.js</code>.</td></tr>
+        <tr><td>Sword</td><td><code>swordToHand</code>, <code>swordToBack</code>, burst</td><td>Reused. Spin, point and slash trail dropped.</td></tr>
+      </tbody>
+    </table>
+    <p style="color:var(--muted);font-size:14.5px;margin-top:16px">Estimate: 350-450 lines added, about 60 replaced in <code>main.js</code>. That's a guess from the prototype. The full notes are in <code>storyboard/intro.md</code>.</p>
+  </section>
+
+  <section class="block">
+    <h2>Decisions <span style="font-weight:400;color:var(--muted);font-size:16px">all taken as recommended, now built</span></h2>
+    <ol class="decide">
+      <li><b>Start from the visitor's clock?</b><span class="rec">Recommended for the intro, then the existing 5-minute cycle.</span></li>
+      <li><b>Day: clouds, petals, or both?</b><span class="rec">Both. The petals carry the cherry theme, the clouds give the sky depth.</span></li>
+      <li><b>Drop the raise, spin, point flourish?</b><span class="rec">Yes. The lie-down is the new character beat. Keeping the spin costs about 1.5 s.</span></li>
+      <li><b>Skip: hard cut or keep the 1.7 s pull-out?</b><span class="rec">Hard cut.</span></li>
+      <li><b>Reduced motion: still sky for 1.5 s, or straight to play?</b><span class="rec">Still sky, so the time of day still greets them.</span></li>
+      <li><b>Wait for the new knight model?</b><span class="rec">The poses are keyed by bone name. If <code>claude/knight-model</code> changes the rig, four keyframes need re-authoring.</span></li>
+      <li><b>Shorter intro for return visitors?</b><span class="rec">Remember a finished intro and start at shot 4 (about 6.4 s).</span></li>
+    </ol>
+  </section>
+
+  <section class="block">
+    <h2>Reproduce the frames</h2>
+<pre>python3 -m http.server 8765        # repo root
+node storyboard/tools/render.cjs   # all frames, or e.g. render.cjs s1 s5</pre>
+  </section>
+
+  <footer>Rendered with storyboard/tools/harness.html. It uses the site's own modules and changes none of them.</footer>
+</main>
+<script>
+  const KEY = 'storyboard-variant';
+  const buttons = document.querySelectorAll('.seg button');
+  function setVariant(v) {
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+    document.querySelectorAll('img[data-night]').forEach((img) => {
+      img.src = img.dataset[v] || img.dataset.night;
+      const tag = img.parentElement.querySelector('.tag');
+      if (tag) tag.textContent = img.dataset[v] ? v : 'night';
+    });
+    try { localStorage.setItem(KEY, v); } catch (e) { /* storage blocked */ }
+  }
+  buttons.forEach((b) => b.addEventListener('click', () => setVariant(b.dataset.v)));
+  try { const v = localStorage.getItem(KEY); if (v === 'day') setVariant('day'); } catch (e) { /* storage blocked */ }
+</script>
+</body>
+</html>

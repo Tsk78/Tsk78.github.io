@@ -124,7 +124,9 @@ html, body { margin: 0; height: 100%; background: var(--night); color: var(--ink
   transition: opacity 0.8s ease;
 }
 body.intro .hint { opacity: 0; pointer-events: none; }
-body:not(.intro) .skip { opacity: 0; }
+/* the skip pill waits 0.8 s so the intro's first frame (the sky) is clean */
+.skip { opacity: 0; }
+body.intro.playing .skip { opacity: 1; transition-delay: 0.8s; }
 body.ready .hint { animation: hint-out 1s ease 9s forwards; }
 @keyframes hint-out { to { opacity: 0; } }
 

@@ -12,6 +12,7 @@ import { Knight3D, walkHeight, makeSword } from './knight.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
+import { createIntroFx } from './introfx.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -99,34 +100,6 @@ const burstMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: tru
 const burst = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 64), burstMat);
 burst.rotation.x = -Math.PI / 2; burst.userData.raw = true; burst.visible = false; fx.add(burst);
 const burstLight = new THREE.PointLight(0xffe2a0, 0, 14, 1.5); fx.add(burstLight);
-
-// slash trail: a ribbon between hand and sword tip, recent frames fading
-const TRAIL = 16;
-const trailGeo = new THREE.BufferGeometry();
-trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
-trailGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
-const ti = []; for (let i = 0; i < TRAIL - 1; i++) { const a = i * 2; ti.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-trailGeo.setIndex(ti);
-const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-trail.userData.raw = true; trail.frustumCulled = false; trail.visible = false; fx.add(trail);
-const trailPts = [];
-function updateTrail(active) {
-  if (active) {
-    const tip = knight.swordTip(new THREE.Vector3());
-    const hilt = knight.handSword.getWorldPosition(new THREE.Vector3());
-    trailPts.unshift([hilt.lerp(tip, 0.84), tip]);
-  } else if (trailPts.length) trailPts.pop();
-  if (trailPts.length > TRAIL) trailPts.length = TRAIL;
-  trail.visible = trailPts.length > 1;
-  const p = trailGeo.attributes.position.array, c = trailGeo.attributes.color.array;
-  for (let i = 0; i < TRAIL; i++) {
-    const s = trailPts[Math.min(i, trailPts.length - 1)] || [new THREE.Vector3(), new THREE.Vector3()];
-    const f = Math.max(0, 1 - i / TRAIL);
-    p.set([s[0].x, s[0].y, s[0].z, s[1].x, s[1].y, s[1].z], i * 6);
-    c.set([0.05 * f, 0.03 * f, 0.02 * f, 0.7 * f * f, 0.55 * f * f, 0.45 * f * f], i * 6);
-  }
-  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
-}
 
 // sword in the stone
 let stoneSword = null;
@@ -420,9 +393,10 @@ const timeBtn = document.getElementById('btn-time');
 const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
 function setTimeLabel() {
   if (!dayNight) return;
-  timeBtn.textContent = dayNight.mode === 'auto' ? `${dayNight.label}` : dayNight.mode;
-  timeBtn.title = dayNight.mode === 'auto' ? 'Time: following the day/night cycle (click to choose)' : 'Time: fixed (click to change)';
-  timeBtn.setAttribute('aria-label', `Time of day: ${timeBtn.textContent}${dayNight.mode === 'auto' ? ', cycling' : ''}`);
+  const cycling = dayNight.mode === 'auto' || dayNight.mode === 'hold';
+  timeBtn.textContent = cycling ? `${dayNight.label}` : dayNight.mode;
+  timeBtn.title = cycling ? 'Time: following the day/night cycle (click to choose)' : 'Time: fixed (click to change)';
+  timeBtn.setAttribute('aria-label', `Time of day: ${timeBtn.textContent}${cycling ? ', cycling' : ''}`);
 }
 timeBtn.addEventListener('click', () => {
   const i = TIME_MODES.indexOf(dayNight.mode);
@@ -453,17 +427,64 @@ try { setTheme(localStorage.getItem('tsk78-theme') === 'amber'); } catch (e) { s
 
 
 // ------------------------------------------------------------ intro
-// the sword in the stone: grip -> wrench free -> raise -> spin -> point -> sheathe,
-// then the camera pulls out to the follow view
-const INTRO = { pull: 1.0, draw: 2.15, raise: 2.4, spin: 3.9, point: 5.0, sheath: 6.7, out: 7.2, end: 8.9 };
-let introStep = 0;
-function startIntro() {
-  state.mode = 'intro'; state.introT = 0; introStep = 0;
+// He lies in the grass looking up at the visitor's own sky. We see what he
+// sees, lift out of his eyes, watch him get up, walk to the stone, pull the
+// sword free and sheathe it, then crane into the chase camera. Shot by shot:
+// storyboard/intro.md.
+const T = { lift: 2.2, reveal: 3.0, glint: 3.6, look: 3.9, rise: 4.6, kneel: 5.4, stand: 6.0, walk: 6.6, glint2: 7.4,
+  grip: 8.4, free: 9.5, raise: 9.6, sheathe: 10.4, crane: 10.8, back: 10.9, hud: 12.0, end: 13.0 };
+const LIE = new THREE.Vector3(NODES[0].x + 0.7, 0, NODES[0].z + 3.0);   // his feet; he lies head away from the stone
+const PULL = new THREE.Vector3(NODES[0].x, 0, NODES[0].z);
+const WALK_TS = Math.hypot(PULL.x - LIE.x, PULL.z - LIE.z) / (T.grip - T.walk) / 1.37;   // andar covers 1.37 m/s at 1x
+const SEEN_KEY = 'tsk78-intro-seen';
+const intro = { fov: CONFIG.camera.fov, roll: 0, aim: new THREE.Vector3(0, 1, 0), aimFov: 50, aimRoll: 0, still: false, stillT: 0, next: 0 };
+let introFx, headBone;
+
+const EVENTS = [
+  [T.glint, () => introFx.glint(0.75, 0.5)],
+  [T.look, () => knight.pose.set('lieLook', 0.4)],
+  [T.rise, () => knight.pose.set('sit', 0.8)],
+  [T.kneel, () => knight.pose.set('kneel', 0.6)],
+  [T.stand, () => { knight.pose.set(null, 0.6); knight.windGust(0.5); }],
+  [T.walk, () => knight.fadeTo('walk', 0.25, { timeScale: WALK_TS })],
+  [T.glint2, () => introFx.glint(0.5, 0.4)],
+  [T.grip, () => { knight.pos.set(PULL.x, PULL.z); knight.yaw = Math.PI; knight.fadeTo('strain', 0.3, { timeScale: 0.8 }); knight.pose.set('grip', 0.3); }],
+  [T.free, () => { swordToHand(); knight.windGust(1); }],
+  [T.raise, () => { knight.pose.set(null, 0.25); knight.fadeTo('raise', 0.25, { timeScale: 0.7 }); }],
+  [T.sheathe, () => { knight.fadeTo('idle', 0.4); knight.pose.set('sheathe', 0.5); }],
+  [T.back, () => { swordToBack(); knight.pose.set(null, 0.5); }],
+  [T.hud, () => showHud()],
+  [T.end, () => finishIntro(true)],
+];
+
+// where the POV looks: at the moon by night, away from the high sun by day,
+// at the low sun at dawn and dusk; the elevation keeps grass tips in frame
+function aimSky() {
+  const v = dayNight.label, flat = (d) => new THREE.Vector2(d.x, d.z).normalize();
+  let az, el;
+  if (v === 'Night') {
+    const m = dayNight.moonDir;
+    az = m.y > 0.05 ? flat(m) : new THREE.Vector2(0, -1);
+    el = THREE.MathUtils.clamp(Math.asin(Math.max(m.y, 0)) - 0.4, 0.44, 0.7); intro.aimFov = 60;
+  } else if (v === 'Day') { az = flat(dayNight.sunDir).negate(); el = 0.6; intro.aimFov = 58; }
+  else { az = flat(dayNight.sunDir); el = 0.44; intro.aimFov = 50; }
+  intro.aim.set(az.x * Math.cos(el), Math.sin(el), az.y * Math.cos(el));
+  intro.aimRoll = 0.12 * (az.x >= 0 ? 1 : -1);
+}
+
+function startIntro(t0 = 0) {
+  state.mode = 'intro';
+  state.introT = t0 > 0 ? t0 - 0.5 : -0.6;         // a beat while the loader fades
+  intro.next = EVENTS.findIndex(([et]) => et >= t0);
   knight.locked = true;
-  knight.yaw = Math.PI;               // face the stone (north)
-  knight.backSword.visible = false; knight.handSword.visible = false;
+  knight.pos.set(LIE.x, LIE.z); knight.yaw = Math.PI;   // facing the stone
+  knight.backSword.visible = false; knight.handSword.visible = false; stoneSword.visible = true;
   knight.fadeTo('idle', 0);
-  document.body.classList.add('intro');
+  knight.pose.set(t0 < T.stand ? 'lie' : null, 0);
+  LIE.y = heightAt(LIE.x, LIE.z); PULL.y = heightAt(PULL.x, PULL.z);
+  aimSky();
+  introFx.start({ variant: dayNight.label, at: LIE, hilt: new THREE.Vector3(STONE_POS.x, STONE_POS.y + 0.33, STONE_POS.z) });
+  document.body.classList.add('intro', 'playing');
 }
 function swordToHand() {
   stoneSword.visible = false; knight.handSword.visible = true;
@@ -471,43 +492,89 @@ function swordToHand() {
   burstLight.position.copy(burst.position).y += 0.8; burstLight.intensity = 30; shake = 0.25;
 }
 function swordToBack() { knight.handSword.visible = false; knight.backSword.visible = true; }
-function finishIntro() {
-  try { localStorage.setItem('tsk78-intro-seen', '1'); } catch (e) { /* storage blocked */ }
+function showHud() {
+  if (!document.body.classList.contains('intro')) return;
+  document.body.classList.remove('intro', 'playing'); document.body.classList.add('ready');
+  introFx.fadeOut(2);
+}
+function finishIntro(seen) {
   state.mode = 'explore'; knight.locked = false;
   stoneSword.visible = false; knight.handSword.visible = false; knight.backSword.visible = true;
   knight.spin = 0;
   knight.fadeTo('idle', 0.4);
-  document.body.classList.remove('intro'); document.body.classList.add('ready');
+  showHud();
+  // the cycle carries on from the visitor's time (reduced motion: held there)
+  if (dayNight.mode === 'hold') dayNight.setMode(reduceMotion ? dayNight.label : 'auto');
+  camera.fov = fovFor(); camera.updateProjectionMatrix();   // back to the normal lens
+  if (seen) try { localStorage.setItem(SEEN_KEY, '1'); } catch (e) { /* storage blocked */ }
 }
-function skipIntro() {
+// any click or key: cut straight to the end state
+function skipIntro(seen = true) {
   if (state.mode !== 'intro') return;
-  if (state.introT < INTRO.out) { state.introT = INTRO.out; introStep = 99; swordToBack(); stoneSword.visible = false; knight.spin = 0; knight.fadeTo('idle', 0.2); }
+  knight.pos.set(PULL.x, PULL.z); knight.yaw = Math.PI;
+  knight.pose.set(null, 0);
+  burst.visible = false; burstLight.intensity = 0; shake = 0;
+  finishIntro(seen);
+  knight.update(0);
+  followTargets(camPos, camLook);
 }
 function updateIntro(dt) {
+  if (intro.still) { intro.stillT += dt; if (intro.stillT > 1.5) skipIntro(); return; }
   const t = (state.introT += dt);
-  // grip and strain at the hilt -> wrench it free -> raise it -> spin ->
-  // point it forward -> sheathe on the back
-  if (introStep === 0 && t >= INTRO.pull) { introStep = 1; knight.fadeTo('strain', 0.3, { timeScale: 0.8 }); }
-  if (introStep === 1 && t >= INTRO.draw) { introStep = 2; swordToHand(); knight.windGust(1); }
-  if (introStep === 2 && t >= INTRO.raise) { introStep = 3; knight.fadeTo('raise', 0.25, { timeScale: 0.7 }); }
-  if (introStep === 3 && t >= INTRO.spin) { introStep = 4; knight.fadeTo('jump', 0.2, { once: true, timeScale: 0.9 }); knight.windGust(0.7); }
-  if (introStep === 4 && t >= INTRO.point) { introStep = 5; knight.fadeTo('point', 0.3, { once: true, timeScale: 1.2 }); }
-  if (introStep === 5 && t >= INTRO.sheath) { introStep = 6; swordToBack(); knight.fadeTo('idle', 0.4); }
-  if (t >= INTRO.spin && t < INTRO.spin + 0.9) knight.spin = Math.PI * 2 * THREE.MathUtils.smootherstep(t, INTRO.spin, INTRO.spin + 0.9);
-  else if (t >= INTRO.spin + 0.9) knight.spin = 0;
-  updateTrail(t > INTRO.spin && t < INTRO.spin + 0.95);
-  if (t >= INTRO.end) finishIntro();
+  while (state.mode === 'intro' && intro.next >= 0 && intro.next < EVENTS.length && t >= EVENTS[intro.next][0]) EVENTS[intro.next++][1]();
+  if (state.mode === 'intro' && t >= T.walk && t < T.grip) {
+    // walk from where he lay to the stone, turning onto the line and back
+    const u = (t - T.walk) / (T.grip - T.walk);
+    knight.pos.set(LIE.x + (PULL.x - LIE.x) * u, LIE.z + (PULL.z - LIE.z) * u);
+    let d = Math.atan2(PULL.x - LIE.x, PULL.z - LIE.z) - Math.PI; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+    knight.yaw = Math.PI + d * Math.min(1, (t - T.walk) / 0.25) * Math.min(1, (T.grip - t) / 0.3);
+  }
 }
 
+// ---- camera: a shot list; hard cuts are just discontinuities (intro mode snaps)
+const V = (b, x, y, z) => new THREE.Vector3(b.x + x, b.y + y, b.z + z);
+const ss = THREE.MathUtils.smoothstep, sss = THREE.MathUtils.smootherstep;
+function blendShot(a, b, u) {
+  const da = a.l.clone().sub(a.p).normalize(), db = b.l.clone().sub(b.p).normalize();
+  const p = a.p.clone().lerp(b.p, u);
+  return { p, l: p.clone().addScaledVector(da.lerp(db, u).normalize(), 10), fov: a.fov + (b.fov - a.fov) * u, roll: a.roll + (b.roll - a.roll) * u };
+}
+function revealShot(t) {
+  const u = ss(t, T.reveal, T.rise);
+  return { p: V(LIE, 0.25 + 0.2 * u, 2.3 + 1.0 * u, 2.7 + 0.3 * u), l: V(LIE, -0.1, 0, 0.3 + 0.15 * u), fov: 56, roll: 0 };
+}
+function shotAt(t) {
+  if (t < T.reveal) {
+    const head = V(LIE, 0, 0.6, 1.8);         // just above the helm, clear of the tallest blades
+    const breathe = intro.still ? 0 : Math.sin(t * 1.1) * 0.035;
+    const pov = { p: head, l: head.clone().add(intro.aim), fov: intro.aimFov, roll: intro.aimRoll + breathe };
+    return t < T.lift ? pov : blendShot(pov, revealShot(T.reveal), ss(t, T.lift, T.reveal));
+  }
+  if (t < T.rise) return revealShot(t);
+  if (t < T.walk) {
+    const u = ss(t, T.rise, T.walk);
+    return { p: V(LIE, 3.3 - 0.3 * u, 0.8, -0.1 * u), l: V(LIE, 0, 0.55 + 0.5 * ss(t, T.kneel, T.walk), -0.1), fov: 35, roll: 0 };
+  }
+  const K = knight.group.position;
+  if (t < T.grip) return { p: V(K, 1.9, 1.6, 2.3), l: V(K, -0.7, 0.85, -2.6), fov: 38, roll: 0 };
+  if (t < T.sheathe) {
+    const u = ss(t, T.grip, T.sheathe);
+    // low hero angle from beside the boulder (the scanned one would hide him from straight ahead)
+    return { p: V(PULL, -2.3 + 0.1 * u, 1.05 - 0.05 * u, -3.1 + 0.3 * u), l: V(PULL, 0, 1.25, 0), fov: 34, roll: 0 };
+  }
+  // three-quarter back view, then crane into the chase camera
+  const s6 = { p: V(PULL, 1.6, 2.3, 3.8), l: V(PULL, 0, 1.25, 0), fov: 30, roll: 0 };
+  const f = { p: new THREE.Vector3(), l: new THREE.Vector3(), fov: fovFor(), roll: 0 };
+  followTargets(f.p, f.l);
+  return blendShot(s6, f, sss(t, T.crane, T.end));
+}
 function introCamera(outPos, outLook) {
-  const t = state.introT, k = knight.group.position;
-  const a = 0.9 + t * 0.06;                                   // slow orbit
-  const close = new THREE.Vector3(k.x + Math.sin(a) * 7.0, k.y + 5.0, k.z + Math.cos(a) * 7.0 - 0.6);
-  const lookClose = new THREE.Vector3(k.x, k.y + 0.9, k.z - 0.6);
-  const f = new THREE.Vector3(), fl = new THREE.Vector3();
-  followTargets(f, fl);
-  const u = THREE.MathUtils.smoothstep(t, INTRO.out, INTRO.end);
-  outPos.copy(close).lerp(f, u); outLook.copy(lookClose).lerp(fl, u);
+  const t = Math.max(0, state.introT);
+  const s = shotAt(t);
+  outPos.copy(s.p); outLook.copy(s.l);
+  // portrait phones see wider (not on the hand-off, which lands on the chase lens)
+  intro.fov = innerWidth < innerHeight && t < T.crane ? s.fov * 44 / CONFIG.camera.fov : s.fov;
+  intro.roll = s.roll;
 }
 
 // ------------------------------------------------------------ boot
@@ -532,6 +599,7 @@ async function boot() {
   const tq = (params.get('time') || '').toLowerCase();
   const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.74 }[tq];
   if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
+  else { dayNight.fromClock(); dayNight.setMode('hold'); }   // the visitor's own time; held still during the intro
   setTimeLabel();
 
   // stone with the sword in it
@@ -554,19 +622,28 @@ async function boot() {
   scene.add(stoneSword);
   world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
 
+  introFx = createIntroFx(scene, SHARED);
+  headBone = knight.bone('Cabeca');
   ascii.collect();
   collectColliders();
   collectLit(scene);
-  if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); }
   if (params.get('view') === 'wide') { OFF.set(0, 34, 36); setView(true); }
   else if (params.get('view') === 'map') setView(true);
   knight.update(0);
-  // the intro plays once per visitor (?intro replays it); never with reduced motion
+  dayNight.update(0, knight.group.position);
+  // return visitors start at the walk (?intro replays it all); reduced motion
+  // gets the sky as a still, then a cut; ?skip and ?at go straight to play;
+  // ?introt=<s> jumps to that time in the intro (for screenshots)
   let seen = false;
-  try { seen = localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage blocked */ }
-  if (reduceMotion || params.has('skip') || (seen && !params.has('intro'))) { startIntro(); finishIntro(); }
-  else startIntro();
-  if (reduceMotion && ph === undefined) dayNight.setMode(dayNight.label);   // hold the current time of day
+  try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch (e) { /* storage blocked */ }
+  if (params.has('skip') || params.has('at')) { startIntro(); skipIntro(false); }
+  else if (reduceMotion) { intro.still = true; startIntro(); state.introT = 0; }
+  else if (params.has('introt')) {
+    startIntro(); state.introT = 0;
+    const t0 = Math.min(+params.get('introt') || 0, T.end);
+    while (state.mode === 'intro' && state.introT < t0) { const h = Math.min(0.05, t0 - state.introT) || 0.05; updateIntro(h); knight.update(h); }
+  } else startIntro(seen && !params.has('intro') ? T.walk : 0);
+  if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); knight.update(0); }
   followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
   loaderEl.classList.add('done');
@@ -580,7 +657,7 @@ async function boot() {
 // ------------------------------------------------------------ loop
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
-window.__dbg = () => ({ x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
+window.__dbg = () => ({ mode: state.mode, introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
 function frame(now) {
   const f0 = performance.now();
@@ -589,12 +666,13 @@ function frame(now) {
   state.t += dt;
   // the intro runs on the wall clock, so slow devices don't get a longer one
   if (state.mode === 'intro') updateIntro(Math.min(0.25, raw));
-  else updateTrail(false);
   if (state.mode === 'explore') readKeys();
   knight.update(dt);
   dayNight.update(dt, knight.group.position);
   SHARED.uKnight.value.copy(knight.group.position);
+  headBone.getWorldPosition(SHARED.uKnightHead.value);
   if (reduceMotion) world.update(0, 0); else world.update(dt, state.t);
+  introFx.update(dt, state.t, camera);
   sound.update(dt, {
     riverDist: Math.max(0, Math.abs(knight.pos.x - riverX(knight.pos.y)) - RIVER_HW),
     night: SHARED.uNight.value, rain: Math.min(1, SHARED.uRain.value * 2.2),
@@ -625,6 +703,10 @@ function frame(now) {
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   camera.lookAt(camLook);
+  if (state.mode === 'intro') {   // intro shots set their own lens and roll
+    if (Math.abs(camera.fov - intro.fov) > 1e-3) { camera.fov = intro.fov; camera.updateProjectionMatrix(); }
+    if (intro.roll) camera.rotateZ(intro.roll);
+  }
   if (DEBUG_CAM) { camera.position.set(DEBUG_CAM[0], DEBUG_CAM[1], DEBUG_CAM[2]); camera.lookAt(DEBUG_CAM[3], DEBUG_CAM[4], DEBUG_CAM[5]); }
 
   grade.uniforms.uTime.value = now * 0.001;
