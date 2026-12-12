@@ -147,6 +147,8 @@ body.ready .hint { animation: hint-out 1s ease 9s forwards; }
   pointer-events: none;
   transition: opacity 0.3s ease, transform 0.3s ease;
   z-index: 5;
+  max-height: calc(100dvh - 150px);
+  overflow-y: auto;
 }
 #panel:not(.open) { visibility: hidden; transition: opacity 0.3s ease, transform 0.3s ease, visibility 0s 0.3s; }
 #panel.open { opacity: 1; transform: translate(0, -50%); pointer-events: auto; visibility: visible; }

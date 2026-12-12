@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Suraj (Tsk78) · Developer portfolio</title>
-  <meta name="description" content="Suraj (Tsk78), developer. Projects: keyglance (Raycast keyboard-layout extension), MVP (Wi-Fi CSI sensing with phones and ESP32), 4Fingers, UniBridge and TJC WayFinder, presented as an explorable 3D ASCII world with a plain list view.">
+  <title>Suraj Kumar (Tsk78) · Portfolio</title>
+  <meta name="description" content="Suraj Kumar (Tsk78), Computer Science and Design student at SUTD. Projects: Keyglance (Raycast keyboard-layout overlay), Wi-Fi fall detection with ESP32 CSI, Mandai WildDex (hackathon PWA), TELEBOT (Telegram event bot) and MyLifeOS (Mac life dashboard), as an explorable 3D ASCII world with a plain list view.">
   <meta name="theme-color" content="#05070e">
   <link rel="canonical" href="https://tsk78.github.io/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Suraj · Tsk78">
   <meta property="og:url" content="https://tsk78.github.io/">
-  <meta property="og:title" content="Suraj (Tsk78) · Developer portfolio">
-  <meta property="og:description" content="Projects by Suraj, explorable as a 3D ASCII world: walk a knight to each one, or read the plain list.">
+  <meta property="og:title" content="Suraj Kumar (Tsk78) · Portfolio">
+  <meta property="og:description" content="Projects by Suraj Kumar, CS and Design student at SUTD, explorable as a 3D ASCII world: walk a knight to each one, or read the plain list.">
   <meta property="og:image" content="https://tsk78.github.io/assets/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A knight in a moonlit ASCII valley with a castle, a river and cherry trees, with the title Suraj · Tsk78.">
+  <meta property="og:image:alt" content="A knight in a moonlit ASCII valley with a castle, a river and cherry trees, with the title Suraj Kumar · Tsk78.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Suraj (Tsk78) · Developer portfolio">
-  <meta name="twitter:description" content="Projects by Suraj, explorable as a 3D ASCII world.">
+  <meta name="twitter:title" content="Suraj Kumar (Tsk78) · Portfolio">
+  <meta name="twitter:description" content="Projects by Suraj Kumar, explorable as a 3D ASCII world.">
   <meta name="twitter:image" content="https://tsk78.github.io/assets/og.jpg">
   <script type="application/ld+json">
-    { "@context": "https://schema.org", "@type": "Person", "name": "Suraj", "alternateName": "Tsk78",
-      "url": "https://tsk78.github.io/", "sameAs": ["https://github.com/Tsk78"] }
+    { "@context": "https://schema.org", "@type": "Person", "name": "Suraj Kumar", "alternateName": "Tsk78", "affiliation": { "@type": "CollegeOrUniversity", "name": "Singapore University of Technology and Design" },
+      "url": "https://tsk78.github.io/", "sameAs": ["https://github.com/Tsk78", "https://www.linkedin.com/in/surajthesun"] }
   </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070e'/%3E%3Cpath d='M16 3v20M10 21h12M16 23v6' stroke='%23ffb000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -42,7 +42,7 @@
 
   <header class="brand">
     <h1>Suraj <span class="handle">Tsk78</span></h1>
-    <p>Developer &middot; projects you can walk through</p>
+    <p>CS &amp; Design at SUTD &middot; projects you can walk through</p>
   </header>
 
   <nav class="hud" aria-label="Site">
@@ -80,36 +80,40 @@
     <div class="simple-inner">
       <p id="simple-msg" class="simple-msg" hidden></p>
       <header class="simple-head">
-        <h2 id="simple-title" tabindex="-1">Suraj <span class="handle">Tsk78</span></h2>
-        <p>Developer. Every project below also sits in the 3D world as a building you can walk to.</p>
-        <p class="simple-links"><a href="https://github.com/Tsk78">github.com/Tsk78</a></p>
+        <h2 id="simple-title" tabindex="-1">Suraj Kumar <span class="handle">Tsk78</span></h2>
+        <p>Senior prompt engineer. Junior everything else. I study Computer Science and Design at SUTD. Every project below also sits in the 3D world as a building you can walk to.</p>
+        <p class="simple-links"><a href="https://github.com/Tsk78">GitHub</a> · <a href="https://www.linkedin.com/in/surajthesun">LinkedIn</a></p>
         <button id="simple-close" type="button">Back to the world</button>
       </header>
       <ol class="simple-list">
         <li>
-          <h3><a href="https://github.com/Tsk78/keyglance">keyglance</a></h3>
-          <p>Raycast extension: a beautiful floating reference of your current keyboard layout, made for learning Colemak, Dvorak &amp; co.</p>
+          <h3><a href="https://github.com/Tsk78/keyglance">Keyglance</a></h3>
+          <p>A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away. It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co.</p>
           <p class="tags">Swift · Raycast · macOS</p>
         </li>
         <li>
-          <h3><a href="https://github.com/Tsk78/MVP">MVP</a></h3>
-          <p>Hackathon MVP that senses the world through Wi-Fi Channel State Information (CSI), using phones and ESP32 boards.</p>
-          <p class="tags">ESP32 · Wi-Fi CSI · Hackathon</p>
+          <h3><a href="https://github.com/Tsk78/MVP">Wi-Fi fall detection</a></h3>
+          <p>A hackathon prototype that senses movement through Wi-Fi. A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. Includes tools to log and label data.</p>
+          <p class="tags">ESP32 · Wi-Fi CSI · C · Python</p>
         </li>
         <li>
-          <h3><a href="https://github.com/Tsk78/4Fingers">4Fingers</a></h3>
-          <p>AWS × Kiro hackathon project.</p>
-          <p class="tags">TypeScript · AWS · Kiro</p>
+          <h3><a href="https://4-fingers.vercel.app">Mandai WildDex</a></h3>
+          <p>Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal. It runs fully on the device, honours reduced motion, and installs to the home screen.</p>
+          <p class="tags">TypeScript · PWA · Hackathon</p>
         </li>
         <li>
-          <h3><a href="https://github.com/Tsk78/UniBridge">UniBridge</a></h3>
-          <p>A Vue web app.</p>
-          <p class="tags">Vue</p>
+          <h3><a href="https://github.com/Tsk78/TELEBOT">TELEBOT</a></h3>
+          <p>Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline.</p>
+          <p class="tags">Python · Telegram · Claude</p>
         </li>
         <li>
-          <h3><a href="https://github.com/Tsk78/TJC-WayFinder-Frontend">TJC WayFinder</a></h3>
-          <p>Front end for TJC WayFinder.</p>
-          <p class="tags">TypeScript · Front end</p>
+          <h3><a href="https://github.com/Tsk78/MyLifeOS-releases/releases">MyLifeOS</a></h3>
+          <p>A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach. Everything you enter stays on your Mac.</p>
+          <p class="tags">macOS · App</p>
+        </li>
+        <li>
+          <h3>More on GitHub</h3>
+          <p>Older work includes <a href="https://tjc-wayfinder.vercel.app">TJC WayFinder</a> (a campus wayfinding front end) and <a href="https://github.com/Tsk78/UniBridge">UniBridge</a> (a Vue web app). Everything else is at <a href="https://github.com/Tsk78">github.com/Tsk78</a>.</p>
         </li>
       </ol>
     </div>

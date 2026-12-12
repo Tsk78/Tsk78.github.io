@@ -14,11 +14,11 @@ export const NODES = [
   { x: 0, z: -17 },     // 2 castle gate          (about)
   { x: -10, z: 5 },     // 3 west fork
   { x: 9, z: 3 },       // 4 east fork
-  { x: -21, z: -6 },    // 5 key tower            (keyglance)
-  { x: -19, z: 17 },    // 6 signal tower         (MVP)
-  { x: 6, z: -8 },      // 7 market               (4Fingers)
-  { x: riverX(6), z: 6 }, // 8 bridge             (UniBridge)
-  { x: 29, z: 14 },     // 9 church               (TJC WayFinder)
+  { x: -21, z: -6 },    // 5 key tower            (Keyglance)
+  { x: -19, z: 17 },    // 6 signal tower         (Wi-Fi fall detection)
+  { x: 6, z: -8 },      // 7 market               (Mandai WildDex)
+  { x: riverX(6), z: 6 }, // 8 bridge             (TELEBOT)
+  { x: 29, z: 14 },     // 9 church               (MyLifeOS)
 ];
 const EDGES = [[0, 1, 0], [1, 2, 0], [1, 3, 1.5], [1, 4, -1.5], [3, 5, 2], [3, 6, -2], [4, 7, 1], [4, 8, -1], [8, 9, 1.5]];
 
