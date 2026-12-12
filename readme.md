@@ -35,8 +35,10 @@ Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
 stop), `?view=wide` (high camera).
 
 ## Credits
-- Knight and medieval buildings: [KayKit](https://kaylousberg.com) by Kay
-  Lousberg, CC0 (`assets/*/LICENSE.txt`).
+- Knight body and animations: "Scitizia: people" by kayquer, CC0
+  (`assets/knight/LICENSE.txt`); armour, cape and sword are built in code.
+- Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
+  (`assets/medieval/LICENSE.txt`).
 - [three.js](https://threejs.org) r160, MIT (`vendor/three/LICENSE`).
 
 No build step. Serve the folder (e.g. `python3 -m http.server`) and open it;

@@ -44,29 +44,31 @@ const COMPOSITE = {
     varying vec2 vUv;
     void main() {
       vec2 px = vUv * uRes;
-      vec2 cell = floor(px / uCell);
-      vec2 c0 = (cell + 0.5) * uCell / uRes;
-      vec2 o = uCell * 0.25 / uRes;
+      float mpx = texture2D(tMask, vUv).r;
+      // the knight is masked at 0.5 and gets a grid twice as fine
+      vec2 cs = (mpx > 0.25 && mpx < 0.75) ? uCell * 0.5 : uCell;
+      vec2 cell = floor(px / cs);
+      vec2 c0 = (cell + 0.5) * cs / uRes;
+      vec2 o = cs * 0.25 / uRes;
       // average the cell's lit colour (only where it is an ASCII surface)
       vec3 acc = vec3(0.0); float w = 0.0;
       for (int i = 0; i < 4; i++) {
         vec2 q = c0 + o * vec2(i == 0 || i == 2 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0);
-        float m = texture2D(tMask, q).r;
+        float m = step(0.25, texture2D(tMask, q).r);
         acc += texture2D(tColor, q).rgb * m; w += m;
       }
       vec3 cc = w > 0.0 ? acc / w : vec3(0.0);
       float lum = dot(cc, vec3(0.299, 0.587, 0.114));
       float lv = pow(clamp((lum * uGain - 0.06) / 0.94, 0.0, 1.0), 0.75);
       float gi = floor(lv * (uCount - 1.0) + 0.5);
-      vec2 f = fract(px / uCell);
+      vec2 f = fract(px / cs);
       float g = texture2D(tGlyph, vec2((gi + f.x) / uCount, 1.0 - f.y)).r;
       vec3 hue = cc / max(max(cc.r, max(cc.g, cc.b)), 1e-4);
       vec3 colGlyph = mix(hue * (0.35 + 1.9 * lv) + cc * 0.6, uMonoCol * (0.25 + 1.7 * lv), uMono);
       vec3 ascii = colGlyph * g + cc * 0.035;
-      float mpx = texture2D(tMask, vUv).r;
       vec3 raw = texture2D(tColor, vUv).rgb;
       if (uMono > 0.5) raw = uMonoCol * dot(raw, vec3(0.3, 0.55, 0.15)) * 1.6;
-      gl_FragColor = vec4(mix(raw, ascii, step(0.5, mpx)), 1.0);
+      gl_FragColor = vec4(mix(raw, ascii, step(0.25, mpx)), 1.0);
     }`,
 };
 
@@ -96,6 +98,7 @@ export class AsciiPass extends Pass {
   collect() {
     this.swaps = [];
     this.black = this.black || new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
+    this.grey = this.grey || new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.5, 0.5, 0.5, THREE.LinearSRGBColorSpace), fog: false });
     this.scene.traverse((o) => {
       if (!o.isMesh) return;
       if (o.userData.raw) {
@@ -103,6 +106,7 @@ export class AsciiPass extends Pass {
         if (!o.material.isShaderMaterial) { o.userData.maskMat = this.black; this.swaps.push(o); }
         return;
       }
+      if (o.userData.fine) o.userData.maskMat = this.grey;
       this.swaps.push(o);
     });
   }

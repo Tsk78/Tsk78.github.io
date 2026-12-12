@@ -449,6 +449,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       if (Math.hypot(x, z + 26) < 8 || (Math.abs(z + 26) < 3.5 && Math.abs(x) < 21)) continue;
       const dr = distToRoad(graph, x, z);
       if (dr < 0.9 || (dr < 1.6 && rand() < 0.7)) continue;
+      const ds = Math.hypot(x - NODES[0].x, z - NODES[0].z + 0.95);   // clearing around the sword in the stone
+      if (ds < 4.2 || (ds < 6.5 && rand() < 0.75)) continue;
       off.set([x, heightAt(x, z), z, 0.28 + rand() * 0.42], k * 4);
       rr.set([rand() * 6.28, rand()], k * 2);
       k++;

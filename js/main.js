@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED } from './world.js';
-import { Knight3D, walkHeight } from './knight.js';
+import { Knight3D, walkHeight, makeSword } from './knight.js';
 import { PROJECTS } from './projects.js';
 
 const params = new URLSearchParams(location.search);
@@ -80,7 +80,7 @@ function updateTrail(active) {
   if (active) {
     const tip = knight.swordTip(new THREE.Vector3());
     const hilt = knight.handSword.getWorldPosition(new THREE.Vector3());
-    trailPts.unshift([hilt.lerp(tip, 0.72), tip]);
+    trailPts.unshift([hilt.lerp(tip, 0.84), tip]);
   } else if (trailPts.length) trailPts.pop();
   if (trailPts.length > TRAIL) trailPts.length = TRAIL;
   trail.visible = trailPts.length > 1;
@@ -89,14 +89,14 @@ function updateTrail(active) {
     const s = trailPts[Math.min(i, trailPts.length - 1)] || [new THREE.Vector3(), new THREE.Vector3()];
     const f = Math.max(0, 1 - i / TRAIL);
     p.set([s[0].x, s[0].y, s[0].z, s[1].x, s[1].y, s[1].z], i * 6);
-    c.set([0.25 * f, 0.12 * f, 0.08 * f, 0.9 * f * f, 0.6 * f * f, 0.4 * f * f], i * 6);
+    c.set([0.05 * f, 0.03 * f, 0.02 * f, 0.7 * f * f, 0.55 * f * f, 0.45 * f * f], i * 6);
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
 }
 
 // sword in the stone
 let stoneSword = null;
-const STONE_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 1.15);
+const STONE_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 0.95);
 
 // ------------------------------------------------------------ camera
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -223,16 +223,16 @@ document.getElementById('fallback-list').replaceChildren(...PROJECTS.map((p) => 
 }));
 
 // ------------------------------------------------------------ intro
-// kneel at the stone -> pull the sword (PickUp) -> raise it (Cheer)
-// -> twirl (2H spin) -> sheathe on the back (Interact) -> camera pulls out
-const INTRO = { pull: 1.0, cheer: 2.5, spin: 4.25, sheath: 6.7, out: 8.0, end: 9.6 };
+// the sword in the stone: grip -> wrench free -> raise -> spin -> point -> sheathe,
+// then the camera pulls out to the follow view
+const INTRO = { pull: 1.0, draw: 2.15, raise: 2.4, spin: 3.9, point: 5.0, sheath: 6.7, out: 7.2, end: 8.9 };
 let introStep = 0;
 function startIntro() {
   state.mode = 'intro'; state.introT = 0; introStep = 0;
   knight.locked = true;
   knight.yaw = Math.PI;               // face the stone (north)
   knight.backSword.visible = false; knight.handSword.visible = false;
-  knight.fadeTo('Idle', 0);
+  knight.fadeTo('idle', 0);
   document.body.classList.add('intro');
 }
 function swordToHand() {
@@ -244,30 +244,34 @@ function swordToBack() { knight.handSword.visible = false; knight.backSword.visi
 function finishIntro() {
   state.mode = 'explore'; knight.locked = false;
   stoneSword.visible = false; knight.handSword.visible = false; knight.backSword.visible = true;
-  knight.fadeTo('Idle', 0.4);
+  knight.spin = 0;
+  knight.fadeTo('idle', 0.4);
   document.body.classList.remove('intro'); document.body.classList.add('ready');
 }
 function skipIntro() {
   if (state.mode !== 'intro') return;
-  if (state.introT < INTRO.out) { state.introT = INTRO.out; introStep = 99; swordToBack(); stoneSword.visible = false; knight.fadeTo('Idle', 0.2); }
+  if (state.introT < INTRO.out) { state.introT = INTRO.out; introStep = 99; swordToBack(); stoneSword.visible = false; knight.spin = 0; knight.fadeTo('idle', 0.2); }
 }
 function updateIntro(dt) {
   const t = (state.introT += dt);
-  if (introStep === 0 && t >= INTRO.pull) { introStep = 1; knight.fadeTo('PickUp', 0.2, { once: true, timeScale: 0.85 }); }
-  if (introStep === 1 && t >= INTRO.pull + 0.75) { introStep = 2; swordToHand(); }
-  if (introStep === 2 && t >= INTRO.cheer) { introStep = 3; knight.fadeTo('Cheer', 0.25, { once: true }); }
-  if (introStep === 3 && t >= INTRO.spin) { introStep = 4; knight.fadeTo('2H_Melee_Attack_Spin', 0.2, { once: true }); }
-  if (introStep === 4 && t >= INTRO.sheath) { introStep = 5; knight.fadeTo('Interact', 0.2, { once: true }); }
-  if (introStep === 5 && t >= INTRO.sheath + 0.55) { introStep = 6; swordToBack(); }
-  if (introStep >= 6 && introStep < 99 && t >= INTRO.out - 0.4) { introStep = 99; knight.fadeTo('Idle', 0.4); }
-  updateTrail(t > INTRO.spin + 0.2 && t < INTRO.sheath - 0.1);
+  // grip and strain at the hilt -> wrench it free -> raise it -> spin ->
+  // point it forward -> sheathe on the back
+  if (introStep === 0 && t >= INTRO.pull) { introStep = 1; knight.fadeTo('strain', 0.3, { timeScale: 0.8 }); }
+  if (introStep === 1 && t >= INTRO.draw) { introStep = 2; swordToHand(); knight.windGust(1); }
+  if (introStep === 2 && t >= INTRO.raise) { introStep = 3; knight.fadeTo('raise', 0.25, { timeScale: 0.7 }); }
+  if (introStep === 3 && t >= INTRO.spin) { introStep = 4; knight.fadeTo('jump', 0.2, { once: true, timeScale: 0.9 }); knight.windGust(0.7); }
+  if (introStep === 4 && t >= INTRO.point) { introStep = 5; knight.fadeTo('point', 0.3, { once: true, timeScale: 1.2 }); }
+  if (introStep === 5 && t >= INTRO.sheath) { introStep = 6; swordToBack(); knight.fadeTo('idle', 0.4); }
+  if (t >= INTRO.spin && t < INTRO.spin + 0.9) knight.spin = Math.PI * 2 * THREE.MathUtils.smootherstep(t, INTRO.spin, INTRO.spin + 0.9);
+  else if (t >= INTRO.spin + 0.9) knight.spin = 0;
+  updateTrail(t > INTRO.spin && t < INTRO.spin + 0.95);
   if (t >= INTRO.end) finishIntro();
 }
 
 function introCamera(outPos, outLook) {
   const t = state.introT, k = knight.group.position;
   const a = 0.9 + t * 0.06;                                   // slow orbit
-  const close = new THREE.Vector3(k.x + Math.sin(a) * 6.4, k.y + 3.6, k.z + Math.cos(a) * 6.4 - 0.6);
+  const close = new THREE.Vector3(k.x + Math.sin(a) * 7.0, k.y + 5.0, k.z + Math.cos(a) * 7.0 - 0.6);
   const lookClose = new THREE.Vector3(k.x, k.y + 0.9, k.z - 0.6);
   const f = new THREE.Vector3(), fl = new THREE.Vector3();
   followTargets(f, fl);
@@ -280,8 +284,8 @@ async function boot() {
   resize();
   world = await buildWorld(scene, loader, CONFIG.quality, (p) => { progress = Math.max(progress, p * 0.8); barEl.style.width = `${Math.round(progress * 100)}%`; });
   knight = await new Knight3D().load(loader);
-  scene.add(knight.group);
-  const hero = new THREE.PointLight(0xc8d6ff, 5, 6, 1.6); hero.position.set(0.6, 2.6, 1.4); knight.group.add(hero);
+  scene.add(knight.group, knight.extras);
+  const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
 
   // stone with the sword in it
   const stoneGltf = await loader.loadAsync('assets/medieval/rock_single_E.gltf');
@@ -290,14 +294,10 @@ async function boot() {
   stone.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
   scene.add(stone);
   STONE_POS.y = stone.position.y + 0.65;
-  stoneSword = knight.handSword.clone(); stoneSword.visible = true;
-  const ss = new THREE.Group(); ss.add(stoneSword);
-  stoneSword.scale.setScalar(knight.scale * 1.0);
-  // point the blade straight down into the rock
-  const tipDir = knight.tipLocal.clone().normalize();
-  stoneSword.quaternion.setFromUnitVectors(tipDir, new THREE.Vector3(0, -1, 0));
-  ss.position.set(STONE_POS.x, STONE_POS.y + knight.tipLocal.length() * knight.scale * 0.55, STONE_POS.z);
-  scene.add(ss);
+  stoneSword = makeSword();
+  stoneSword.rotation.z = Math.PI;                         // blade straight down into the rock
+  stoneSword.position.set(STONE_POS.x, STONE_POS.y + 0.42, STONE_POS.z);
+  scene.add(stoneSword);
   world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
 
   ascii.collect();
@@ -342,7 +342,7 @@ function frame(now) {
 
   // effects
   if (marker.visible) { markerT += dt; marker.scale.setScalar(1 + markerT * 1.5); ringMat.opacity = Math.max(0, 1 - markerT * 1.4); if (markerT > 0.8) marker.visible = false; }
-  if (burst.visible) { burst.scale.multiplyScalar(1 + dt * 4); burstMat.opacity = 0.55 * Math.max(0, 1 - burst.scale.x / 4.5); if (burst.scale.x > 4.5) burst.visible = false; }
+  if (burst.visible) { burst.scale.multiplyScalar(1 + dt * 3.5); burstMat.opacity = 0.35 * Math.max(0, 1 - burst.scale.x / 2.6); if (burst.scale.x > 2.6) burst.visible = false; }
   burstLight.intensity *= Math.pow(0.04, dt);
 
   // camera
