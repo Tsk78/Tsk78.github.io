@@ -157,7 +157,7 @@ const KIND_GLSL = (rocky) => /* glsl */`
       vec3 p = vTpW * 0.3; tc = tpSample(tBlocksC, p, tpWt).rgb; mean = uMeans.x; strength = 0.28; hueMix = 0.0; pal *= 0.8;
       tpNw = tpNormal(tBlocksN, p, tpWt, tpN0, 0.25); tpRough = 0.92; tpAmt = 1.0;
     } else if (tpKind == 5) { // rock
-      vec3 p = vTpW * 0.3; tc = tpSample(tRockC, p, tpWt).rgb; mean = uMeans.w; strength = 1.0; hueMix = 0.75;
+      vec3 p = vTpW * 0.3; tc = tpSample(tRockC, p, tpWt).rgb; mean = uMeans.w; strength = 1.0; hueMix = 0.75; pl *= 0.6;
       tpNw = tpNormal(tRockN, p, tpWt, tpN0, 1.2); tpRough = 0.82; tpAmt = 1.0;
     } else if (tpKind == 6) { // leaves: break up the flat green
       vec3 p = vTpW * 0.9; tc = tpSample(tRockC, p, tpWt).rgb; mean = uMeans.w; strength = 0.7; hueMix = 0.0;
@@ -330,3 +330,19 @@ export const GradeShader = {
       gl_FragColor = vec4(mix(c, g, uAmount), 1.0);
     }`,
 };
+
+// -------------------------------------------------------------- ambient occlusion
+// GTAO with the things that should not cast it left out of its normal/depth
+// pass: raw shader effects (grass blades, sky, rain, petals), the water and
+// alpha-cut leaf cards (drawn as solid quads they would smudge the trees).
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+export class SceneAOPass extends GTAOPass {
+  overrideVisibility() {
+    const cache = this._visibilityCache;
+    this.scene.traverse((o) => {
+      cache.set(o, o.visible);
+      const m = o.material;
+      if (o.isPoints || o.isLine || o.userData.raw || o.userData.water || (m && (m.isShaderMaterial || m.alphaTest > 0))) o.visible = false;
+    });
+  }
+}

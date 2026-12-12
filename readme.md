@@ -22,6 +22,8 @@ downstream. Each building is a project: walk up to it to open its card.
   building to open its card
 - The time-of-day button cycles Auto (a full day every 5 minutes), Day, Dusk,
   Night and Dawn
+- Drag, or `Q` / `E`, turns the camera; `V` (or the `Near`/`Map` button) swaps the
+  low chase camera for the high map view
 - `Projects` menu or keys `1`–`6` jump to a project, `Esc` closes a card
 - `Colour` / `Amber` switches the glyph palette
 - Any click or key skips the intro
@@ -39,7 +41,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures).
+stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures).
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0

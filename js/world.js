@@ -7,11 +7,11 @@ import { rawUniforms } from './ascii.js';
 // x = east, z = south (toward the camera). Units are metres; the knight is 1.8.
 export const SB = 2.3;                         // KayKit building scale
 
-export function riverX(z) { return 15 + 2.4 * Math.sin(z * 0.11 + 0.6) + 0.02 * z; }
+export function riverX(z) { return 10.8 + 2.0 * Math.sin(z * 0.15 + 0.6) + 0.02 * z; }
 export const RIVER_HW = 2.0;                   // water half-width
 
 // The river rises in a pond at the foot of a cliff, fed by a waterfall.
-export const POND = { x: 13, z: -27.5, r: 5.2 };
+export const POND = { x: 9.5, z: -20, r: 4.4 };
 export const CLIFF = { z: POND.z - POND.r - 0.7, h: 5.6, x: POND.x };   // cliff edge line and height
 export function inWater(x, z, pad = 0) {
   if (Math.hypot(x - POND.x, z - POND.z) < POND.r + pad) return true;
@@ -20,7 +20,7 @@ export function inWater(x, z, pad = 0) {
 
 // The bridge spans the river square-on at z = 4: a deck from bank to bank,
 // arched over the water. Its ends are road nodes 10 and 11.
-const BZ = 4, BX = riverX(BZ);
+const BZ = 3, BX = riverX(BZ);
 const BSLOPE = riverX(BZ + 0.5) - riverX(BZ - 0.5);          // dx/dz of the river here
 const BL_ = Math.hypot(1, BSLOPE);
 export const BRIDGE = {
@@ -36,34 +36,35 @@ export function onBridge(x, z, pad = 0) {
 const bEnd = (k) => ({ x: BX + k * BRIDGE.dx * (BRIDGE.L / 2 + 0.7), z: BZ + k * BRIDGE.dz * (BRIDGE.L / 2 + 0.7) });
 
 export const NODES = [
-  { x: 0, z: 16 },      // 0 start: sword in the stone
-  { x: 0, z: 6 },       // 1 crossroads
-  { x: 0, z: -11 },     // 2 castle gate          (about)
-  { x: -7, z: 3 },      // 3 west fork
-  { x: 6, z: 2.5 },     // 4 east fork
-  { x: -14, z: -4 },    // 5 key tower            (Keyglance)
-  { x: -13, z: 11.5 },  // 6 signal tower         (Wi-Fi fall detection)
-  { x: 4, z: -5 },      // 7 market               (Mandai WildDex)
+  { x: 0, z: 11.5 },    // 0 start: sword in the stone
+  { x: 0, z: 4.3 },     // 1 crossroads
+  { x: 0, z: -8 },      // 2 castle gate          (about)
+  { x: -5, z: 2.2 },    // 3 west fork
+  { x: 4.3, z: 1.6 },   // 4 east fork
+  { x: -10, z: -3 },    // 5 key tower            (Keyglance)
+  { x: -9.4, z: 8.3 },  // 6 signal tower         (Wi-Fi fall detection)
+  { x: 2.9, z: -3.6 },  // 7 market               (Mandai WildDex)
   { x: BX, z: BZ },     // 8 bridge               (TELEBOT)
-  { x: 25, z: 11 },     // 9 church               (MyLifeOS)
+  { x: 18, z: 8 },      // 9 church               (MyLifeOS)
   bEnd(-1),             // 10 west end of the bridge
   bEnd(1),              // 11 east end of the bridge
-  { x: 8.2, z: -22.6 }, // 12 pond shore, under the waterfall
+  { x: 5.6, z: -16.4 }, // 12 pond shore, under the waterfall
 ];
 const EDGES = [[0, 1, 0], [1, 2, 0], [1, 3, 1.2], [1, 4, -1.2], [3, 5, 1.5], [3, 6, -1.5], [4, 7, 0.8], [4, 10, -0.6], [10, 8, 0], [8, 11, 0], [11, 9, 1.0], [2, 12, -2.8]];
 
 export function heightAt(x, z) {
   let h = 0.22 * Math.sin(x * 0.13 + 1) * Math.cos(z * 0.11) + 0.12 * Math.sin(x * 0.31 + z * 0.27);
-  const r = Math.hypot(x * 0.8, z + 6);
-  h += Math.max(0, r - 30) * 0.18;             // rising edge of the valley
+  const r = Math.hypot(x * 0.8, z + 4.3);
   const d = Math.abs(x - riverX(z));
+  // rising edge of the valley, cut by the river's gorge on its way south
+  h += Math.max(0, r - 22) * 0.2 * (z > 0 ? THREE.MathUtils.smoothstep(d, 2.5, 7) : 1);
   let dip = 0;
   if (d < 4) dip = (1 - THREE.MathUtils.smoothstep(d, 1.2, 4)) * THREE.MathUtils.smoothstep(z, POND.z - 1, POND.z + 2);
   const dp = Math.hypot(x - POND.x, z - POND.z);
   if (dp < POND.r + 2.6) dip = Math.max(dip, 1 - THREE.MathUtils.smoothstep(dp, POND.r - 0.9, POND.r + 2.6));
   h -= dip * 1.0;
   // the cliff behind the pond, with a rocky ridge either side
-  const side = 1 - THREE.MathUtils.smoothstep(Math.abs(x - CLIFF.x), 9, 16);
+  const side = 1 - THREE.MathUtils.smoothstep(Math.abs(x - CLIFF.x), 6.5, 11.5);
   h += (1 - THREE.MathUtils.smoothstep(z, CLIFF.z - 1.6, CLIFF.z + 1.4)) * side * CLIFF.h;
   return h;
 }
@@ -161,7 +162,7 @@ export const SHARED = {
 // ripple rings on the river: petals landing, splashes (x, z, start time, strength)
 const RIPS = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, -99, 0));
 let ripI = 0;
-const FOAM = new THREE.Vector3(13, -31.3, 2.8);          // where the waterfall churns the pond (x, z, radius)
+const FOAM = new THREE.Vector3(POND.x, CLIFF.z + 2.1, 2.6);          // where the waterfall churns the pond (x, z, radius)
 export function addRipple(x, z, strength = 1) { RIPS[ripI].set(x, z, SHARED.uTime.value, strength); ripI = (ripI + 1) % RIPS.length; }
 function rawMaterial(vertex, fragment, extra = {}) {
   return new THREE.ShaderMaterial({
@@ -466,7 +467,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
         void main(){ vA = 0.4 + 0.6 * (0.5 + 0.5 * sin(uTime * (0.6 + fract(aPh) * 2.0) + aPh * 7.0));
           gl_PointSize = 1.5 + fract(aPh * 3.1) * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       /* glsl */`uniform float uMask; uniform float uNight; varying float vA;
-        void main(){ if (uMask > 0.5 || uNight < 0.02) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; } gl_FragColor = vec4(vec3(0.75,0.8,1.0) * vA * uNight, 1.0); }`));
+        void main(){ if (uNight < 0.02) discard; if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; } gl_FragColor = vec4(vec3(0.75,0.8,1.0) * vA * uNight, 1.0); }`));
     stars.userData.raw = true; stars.frustumCulled = false;
     scene.add(stars);
 
@@ -508,25 +509,14 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const face = (x, z, n) => Math.atan2(NODES[n].x - x, NODES[n].z - z);
 
   // castle + walls
-  await place('building_castle_red', 0, -18, { s: 3.4, obstacle: 6.5, stop: 2 });
-  for (const [x, s] of [[-7.1, 3.0], [-13.1, 3.0]]) {
-    await place('wall_straight', x, -18, { s });
-    obstacles.push({ x, z: -18, r: 3.1 });
-  }
-  for (const side of [-1, 1]) await place('flag_red', side * 3.2, -14.6, { s: 6 });
+  await place('building_castle_red', 0, -13.2, { s: 3.4, obstacle: 6.2, stop: 2 });
   onProgress?.(0.35);
   // landmarks
-  await place('building_tower_A_red', -17, -6.5, { s: 3.0, rot: face(-17, -6.5, 5), obstacle: 2.6, stop: 5 });
-  await place('building_tower_B_red', -16.5, 14, { s: 2.8, rot: face(-16.5, 14, 6), obstacle: 2.8, stop: 6 });
-  await place('building_market_red', 6.5, -8.8, { s: 2.6, rot: face(6.5, -8.8, 7), obstacle: 3.2, stop: 7 });
+  await place('building_tower_A_red', -12.6, -5, { s: 3.0, rot: face(-12.6, -5, 5), obstacle: 2.6, stop: 5 });
+  await place('building_tower_B_red', -12.2, 10.4, { s: 2.8, rot: face(-12.2, 10.4, 6), obstacle: 2.8, stop: 6 });
+  await place('building_market_red', 5.3, -6.6, { s: 2.6, rot: face(5.3, -6.6, 7), obstacle: 3.2, stop: 7 });
   scene.add(buildBridge(stops, clickables, buildingAt));
-  await place('building_church_red', 28, 13.5, { s: 3.0, rot: face(28, 13.5, 9), obstacle: 2.8, stop: 9 });
-  await place('building_watermill_red', riverX(-9) + 3.4, -9, { s: 2.6, rot: -Math.PI / 2, obstacle: 2.5 });
-  await place('building_windmill_red', -23, 3, { s: 2.8, obstacle: 2.4 });
-  await place('building_well_red', 3.2, 8.5, { s: 2.2, obstacle: 1.0 });
-  await place('tent', -9.5, 16, { s: 4, rot: 0.6, obstacle: 1.4 });
-  await place('weaponrack', -8, 14, { s: 5, rot: 0.3, obstacle: 0.6 });
-  for (const [x, z] of [[2.6, -3.2], [8.6, -4.6], [9.8, -6.4]]) await place(['barrel', 'crate_A_big'][Math.floor(rand() * 2)], x, z, { s: 4.5, obstacle: 0.6 });
+  await place('building_church_red', 20.8, 10.2, { s: 3.0, rot: face(20.8, 10.2, 9), obstacle: 2.8, stop: 9 });
   onProgress?.(0.5);
 
   // boulders framing the waterfall and along the cliff top
@@ -539,17 +529,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     await place(rand() < 0.5 ? 'waterlily_A' : 'waterlily_B', POND.x + Math.cos(a) * rr, POND.z + Math.sin(a) * rr, { s: 3.5, rot: rand() * 6.28, y: -0.27 });
   }
 
-  // backdrop mountains and wooded hills
-  const mts = ['mountain_A', 'mountain_B', 'mountain_C'];
-  for (let i = 0; i < 9; i++) {
-    const x = -48 + i * 12 + (rand() - 0.5) * 5, z = -42 - rand() * 8;
-    await place(mts[i % 3], x, z, { s: 9 + rand() * 4, rot: rand() * 6.28, y: heightAt(x, z) - 1 });
-  }
-  for (let i = 0; i < 6; i++) {
-    const z = -30 + i * 11, x = -40 - rand() * 5;
-    await place(mts[(i + 1) % 3], x, z, { s: 8 + rand() * 4, rot: rand() * 6.28, y: heightAt(x, z) - 1 });
-  }
-  const forest = [[-27, -14], [-30, -2], [-26, 21], [-10, -26], [25, -27], [31, -17], [34, 2], [33, 24], [-5, 29], [17, 30], [-21, 28]];
+  // wooded hills: stands of pine inside the valley and a ring of forest on its rim
+  const forest = [[-19, -10], [-21.5, -1.5], [-18.5, 15], [-7, -18.5], [19, -18], [22.5, -11], [25, 1.5], [24, 17], [-9, 22], [18, 22], [-14.5, 19.5]];
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, rr = 29 + rand() * 6; forest.push([Math.sin(a) * rr / 0.8, Math.cos(a) * rr - 4.3]); }
   if (TEX_ON) {
     // real trees: stands of pines in the woods, broadleaf trees in the meadows
     const pines = [], broad = [];
@@ -557,12 +539,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       for (let i = 0; i < 6; i++) {
         const a = rand() * 6.28, r = i === 0 ? 0 : 1.2 + rand() * 2.0;
         const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        if (inWater(px, pz, 1.5) || Math.abs(px - riverX(pz)) < RIVER_HW + 1.5) continue;
         pines.push({ x: px, y: heightAt(px, pz) - 0.1, z: pz, h: 7 + rand() * 4.5 });
       }
       obstacles.push({ x, z, r: 3.2 });
     }
     for (let i = 0; i < 26; i++) {
-      const x = (rand() - 0.5) * 58, z = -22 + rand() * 50;
+      const x = (rand() - 0.5) * 42, z = -16 + rand() * 36;
       if (distToRoad(graph, x, z) < 3.5 || inWater(x, z, 4) || Math.abs(x - riverX(z)) < 6 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
       // the camera looks north from behind the knight: keep tall crowns out of
       // the strip just south of every road, where they would hide the path
@@ -575,15 +558,16 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   } else {
     for (const [x, z] of forest) await place(rand() < 0.5 ? 'trees_A_medium' : 'trees_B_medium', x, z, { s: 3.2, rot: rand() * 6.28, obstacle: 3.2 });
     for (let i = 0; i < 26; i++) {
-      const x = (rand() - 0.5) * 58, z = -22 + rand() * 50;
+      const x = (rand() - 0.5) * 42, z = -16 + rand() * 36;
       if (distToRoad(graph, x, z) < 3.5 || inWater(x, z, 4) || Math.abs(x - riverX(z)) < 6 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
       await place(rand() < 0.5 ? 'tree_single_A' : 'tree_single_B', x, z, { s: 2.6 + rand(), rot: rand() * 6.28, obstacle: 0.7 });
     }
   }
   onProgress?.(0.65);
 
-  // stepping stones along the roads (little mounds, like the reel)
-  {
+  // stepping stones along the roads (little mounds, like the reel); the
+  // textured world's gravel trail needs no edging
+  if (!TEX_ON) {
     const src = await load('rock_single_B');
     let geo = null, mat = null;
     src.traverse((m) => { if (m.isMesh && !geo) { geo = m.geometry; mat = m.material; } });
@@ -607,8 +591,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   // rocks on the river banks and in the meadows
   for (let i = 0; i < 40; i++) {
-    const z = -28 + rand() * 56, side = rand() < 0.5 ? -1 : 1;
-    const x = i < 22 ? riverX(z) + side * (RIVER_HW + 0.6 + rand() * 1.2) : (rand() - 0.5) * 50;
+    const z = -20 + rand() * 40, side = rand() < 0.5 ? -1 : 1;
+    const x = i < 22 ? riverX(z) + side * (RIVER_HW + 0.6 + rand() * 1.2) : (rand() - 0.5) * 36;
     if (onBridge(x, z, 1.5) || Math.hypot(x - POND.x, z - POND.z) < POND.r + 2) continue;
     if (distToRoad(graph, x, z) < 1.8 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r)) continue;
     const s = 2.5 + rand() * 3;
@@ -616,7 +600,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     obstacles.push({ x, z, r: s * 0.16 });
   }
   for (let i = 0; i < 14; i++) {
-    const z = -22 + rand() * 44, x = riverX(z) + (rand() - 0.5) * RIVER_HW * 1.4;
+    const z = -16 + rand() * 32, x = riverX(z) + (rand() - 0.5) * RIVER_HW * 1.4;
     if (Math.abs(z - BZ) < 4) continue;
     await place(rand() < 0.5 ? 'waterlily_A' : 'waterlily_B', x, z, { s: 3.5, rot: rand() * 6.28, y: -0.27 });
   }
@@ -625,6 +609,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   // lanterns at every stop: stone body (ASCII), warm light
   const lanternMat = triMaterial('blocks', { scale: 1.6, color: 0x9a968e, rough: 0.9, bump: 0.6 });
   const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb060, emissive: 0xff8a2a, emissiveIntensity: 3.2 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1d1b19, metalness: 0.7, roughness: 0.45 });
   const lanterns = [];
   for (const n of [0, 2, 5, 6, 7, 10, 11, 9, 1, 12]) {
     const N = NODES[n], ang = n === 0 ? 0.6 : n * 1.7;
@@ -635,10 +620,16 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const g = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.5), lanternMat);
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.9, 6), lanternMat);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.42), flameMat);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.32, 4), lanternMat);
-    base.position.y = 0.12; post.position.y = 0.7; head.position.y = 1.3; cap.position.y = 1.65; cap.rotation.y = Math.PI / 4;
+    // an iron cage round a small flame (the old solid glowing block read as a toy)
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.16), flameMat);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.26, 4), ironMat);
+    base.position.y = 0.12; post.position.y = 0.7; head.position.y = 1.3; cap.position.y = 1.62; cap.rotation.y = Math.PI / 4;
     for (const m of [base, post, head, cap]) { m.castShadow = true; g.add(m); }
+    for (const y of [1.13, 1.48]) { const plate = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.04, 0.4), ironMat); plate.position.y = y; g.add(plate); }
+    for (const [bx, bz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.36, 0.03), ironMat);
+      bar.position.set(bx * 0.18, 1.3, bz * 0.18); g.add(bar);
+    }
     g.position.set(lx, heightAt(lx, lz), lz);
     const light = new THREE.PointLight(0xff9a40, 14, 11, 1.6);
     light.position.set(0, 1.35, 0);
@@ -655,12 +646,12 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   // -- cherry trees along the river (ASCII trunks, raw blossom strokes)
   const blossomPts = [];
-  const cherrySpots = [[1, -15], [1, -6], [-1, -2], [1, 10], [-1, 16], [1, 23], [1, -21]];
+  const cherrySpots = [[1, -11], [1, -4.3], [-1, -2], [1, 7.5], [-1, 11.5], [1, 16.5], [1, -15]];
   const barkMat = triMaterial('wood', { scale: 1.4, color: 0x6a4a44, rough: 0.95, bump: 1.4 });
   if (TEX_ON) {
     const spots = [];
     for (const [side, z] of cherrySpots) {
-      const x = riverX(z) + side * (RIVER_HW + 3.4), h = 5.2 + rand() * 1.4, y = heightAt(x, z) - 0.05;
+      const x = riverX(z) + side * (RIVER_HW + 3.0), h = 5.2 + rand() * 1.4, y = heightAt(x, z) - 0.05;
       spots.push({ x, y, z, h });
       for (let b = 0; b < 4; b++) {
         const a = b * 1.57 + rand();
@@ -731,26 +722,34 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   // -- grass: thousands of swaying blades (raw)
   {
-    const n = quality.grass;
+    const n = TEX_ON ? Math.round(quality.grass * 1.8) : quality.grass;
     const blade = new THREE.BufferGeometry();
-    blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.04, 0, 0, 0.04, 0, 0, -0.022, 0.5, 0, 0.022, 0.5, 0, 0, 1, 0], 3));
-    blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
+    if (TEX_ON) {   // thin tapered blade in four segments, so it can curve
+      const v = [], idx = [];
+      for (let i = 0; i <= 4; i++) { const h = i / 4, w = 0.016 * (1 - h * 0.85); v.push(-w, h, 0, w, h, 0); }
+      for (let i = 0; i < 4; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+      blade.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      blade.setIndex(idx);
+    } else {
+      blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.04, 0, 0, 0.04, 0, 0, -0.022, 0.5, 0, 0.022, 0.5, 0, 0, 1, 0], 3));
+      blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
+    }
     const ig = new THREE.InstancedBufferGeometry().copy(blade);
     const off = new Float32Array(n * 4), rr = new Float32Array(n * 2);
     let k = 0, tries = 0;
     while (k < n && tries < n * 6) {
       tries++;
-      const x = -30 + rand() * 62, z = -27 + rand() * 55;
+      const x = -23 + rand() * 46, z = -21 + rand() * 42;
       if (inWater(x, z, 0.7)) continue;
       if (heightAt(x, z - 0.4) - heightAt(x, z + 0.4) > 0.9) continue;   // cliff face
       if (obstacles.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r * 0.9) ** 2)) continue;
-      if (Math.hypot(x, z + 18) < 8 || (Math.abs(z + 18) < 3.5 && x > -17 && x < 11)) continue;
+      if (Math.hypot(x, z + 13.2) < 7) continue;
       if (onBridge(x, z, 0.4)) continue;
       const dr = distToRoad(graph, x, z);
       if (dr < 0.9 || (dr < 1.6 && rand() < 0.7)) continue;
       const ds = Math.hypot(x - NODES[0].x, z - NODES[0].z + 0.95);   // clearing around the sword in the stone
       if (ds < 4.2 || (ds < 6.5 && rand() < 0.75)) continue;
-      off.set([x, heightAt(x, z), z, TEX_ON ? 0.16 + rand() * 0.3 : 0.28 + rand() * 0.42], k * 4);
+      off.set([x, heightAt(x, z), z, TEX_ON ? 0.2 + rand() * rand() * 0.45 : 0.28 + rand() * 0.42], k * 4);
       rr.set([rand() * 6.28, rand()], k * 2);
       k++;
     }
@@ -768,12 +767,16 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec2 away = iOff.xz - uKnight.xz; float kd = length(away);
           vec2 push = kd < 1.2 ? normalize(away + 1e-4) * (1.2 - kd) * 0.9 : vec2(0.0);
           w.x += (wind * 0.22 + push.x) * h * h; w.z += (wind * 0.12 + push.y) * h * h;
+          // a natural droop away from the blade's face
+          float bend = (0.15 + 0.35 * iRnd.y) * h * h * iOff.w;
+          w.x += -s * bend; w.z += c * bend;
           vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + /* glsl */` varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          vec3 base = vec3(0.012, 0.018, 0.006);
-          vec3 tip = mix(vec3(0.085, 0.14, 0.035), vec3(0.2, 0.19, 0.075), smoothstep(0.8, 0.98, vR));
-          vec3 c = mix(base, tip, vH);
+          vec3 base = vec3(0.008, 0.012, 0.004);
+          vec3 tip = mix(vec3(0.07, 0.115, 0.03), vec3(0.17, 0.16, 0.07), smoothstep(0.82, 0.99, vR));
+          tip = mix(tip, vec3(0.05, 0.1, 0.035), step(fract(vR * 7.31), 0.3));
+          vec3 c = mix(base, tip, smoothstep(0.0, 0.9, vH));
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
           c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight;
           gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`,
@@ -939,7 +942,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   // -- fireflies (raw points, blue-white like the reel's motes)
   {
     const n = 220, a = new Float32Array(n * 3), ph = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = (rand() - 0.5) * 58, z = -25 + rand() * 54; a.set([x, heightAt(x, z) + 0.3 + rand() * 1.6, z], i * 3); ph[i] = rand() * 100; }
+    for (let i = 0; i < n; i++) { const x = (rand() - 0.5) * 42, z = -18 + rand() * 39; a.set([x, heightAt(x, z) + 0.3 + rand() * 1.6, z], i * 3); ph[i] = rand() * 100; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
     const pts = new THREE.Points(g, rawMaterial(

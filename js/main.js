@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { loadPremium, realify, collectLit, GradeShader } from './premium.js';
+import { loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
@@ -44,12 +44,20 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.45;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, innerWidth / innerHeight, 0.1, 900);
+const camera = new THREE.PerspectiveCamera(CONFIG.camera.chaseFov, innerWidth / innerHeight, 0.1, 900);
+const cam = { yaw: 0, map: false, dragYaw: 0 };   // see followTargets
+const fovFor = () => (cam.map ? (innerWidth < innerHeight ? 44 : CONFIG.camera.fov) : (innerWidth < innerHeight ? 62 : CONFIG.camera.chaseFov));
 
 const composer = new EffectComposer(renderer);
-const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell });
+const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell, samples: CONFIG.mobile ? 0 : 4 });
 ascii.ascii = !params.has('raw');
 composer.addPass(ascii);
+// contact shadows in every corner (off with ?flat and on slow devices)
+const ao = new SceneAOPass(scene, camera, innerWidth, innerHeight);
+ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.5, thickness: 1.2, scale: 1.5, samples: CONFIG.mobile ? 8 : 12 });
+ao.blendIntensity = 0.95;
+ao.enabled = !params.has('flat') && !CONFIG.mobile;
+composer.addPass(ao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -62,7 +70,7 @@ function resize() {
   grade.uniforms.uRes.value.set(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   // keep the world framed on portrait phones
-  camera.fov = innerWidth < innerHeight ? 44 : CONFIG.camera.fov;
+  camera.fov = fovFor();
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -123,23 +131,50 @@ const STONE_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 0.95);
 // ------------------------------------------------------------ camera
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 const OFF = new THREE.Vector3(...CONFIG.camera.offset);
+// Two cameras. The chase camera (default) sits low behind the knight, at eye
+// level, and swings round to follow where it walks; drag (or Q / E) orbits it.
+// The map camera (V, or ?view=map / wide) is the old high three-quarter view.
+const fwdOf = (yaw, out = new THREE.Vector3()) => out.set(Math.sin(yaw), 0, -Math.cos(yaw));
+const angleTo = (from, to) => { let d = to - from; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; return d; };
+const tmpF = new THREE.Vector3();
+function updateCamYaw(dt) {
+  if (!knight) return;
+  const k = knight.group.position;
+  let target = null, rate = 0;
+  const b = state.openStop !== null && world.buildingAt[state.openStop];
+  const dp = Math.hypot(k.x - POND.x, k.z - POND.z);
+  if (b && Math.hypot(b.x - k.x, b.z - k.z) < 10) { target = Math.atan2(b.x - k.x, -(b.z - k.z)); rate = 1.6; }      // face the open stop's building
+  else if (dp < 9) { target = Math.atan2(CLIFF.x - k.x, -(CLIFF.z - k.z)); rate = 1.2 * (1 - dp / 9); }             // look up at the waterfall
+  else if (knight.moving && !steering) { target = Math.PI - knight.group.rotation.y; rate = 1.4; }                     // swing in behind the walk
+  if (target !== null && cam.dragYaw <= 0) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate);
+  cam.dragYaw = Math.max(0, cam.dragYaw - dt);
+  if (held.has('q')) cam.yaw -= dt * 1.8;
+  if (held.has('e')) cam.yaw += dt * 1.8;
+}
 function followTargets(outPos, outLook) {
   const k = knight.group.position;
-  outLook.set(k.x, k.y + 1.0, k.z);
-  // at an open project stop, frame the knight and its building together
-  const b = state.openStop !== null && world.buildingAt[state.openStop];
-  if (b) {
-    const d = Math.hypot(b.x - k.x, b.z - k.z), w = 0.45 * Math.max(0, 1 - Math.max(0, d - 6) / 4);
-    outLook.x += (b.x - k.x) * w; outLook.z += (b.z - k.z) * w; outLook.y += 1.2 * w / 0.45;
+  if (cam.map) {
+    outLook.set(k.x, k.y + 1.0, k.z);
+    const b = state.openStop !== null && world.buildingAt[state.openStop];
+    if (b) {
+      const d = Math.hypot(b.x - k.x, b.z - k.z), w = 0.45 * Math.max(0, 1 - Math.max(0, d - 6) / 4);
+      outLook.x += (b.x - k.x) * w; outLook.z += (b.z - k.z) * w; outLook.y += 1.2 * w / 0.45;
+    }
+    outPos.copy(outLook).add(OFF.clone().multiplyScalar(innerWidth < innerHeight ? 0.95 : 1));
+    return;
   }
-  // by the pond, turn the view up toward the waterfall
-  const dp = Math.hypot(k.x - POND.x, k.z - POND.z);
-  if (dp < 13) {
-    const w = 0.33 * (1 - THREE.MathUtils.smoothstep(dp, 6, 13));
-    outLook.x += (CLIFF.x - k.x) * w; outLook.z += (CLIFF.z + 1 - k.z) * w; outLook.y += 1.8 * w / 0.33;
+  const f = fwdOf(cam.yaw, tmpF);
+  const portrait = innerWidth < innerHeight;
+  const dist = portrait ? 7.4 : 6.2, up = portrait ? 2.9 : 2.4;
+  outLook.set(k.x, k.y + 1.45, k.z).addScaledVector(f, 2.4);
+  // pull in rather than end up inside a building or under a hill
+  let d = dist;
+  for (; d > 2.2; d -= 0.4) {
+    const x = k.x - f.x * d, z = k.z - f.z * d;
+    if (!world.obstacles.some((o) => o.r > 1.5 && (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.4) ** 2)) break;
   }
-  const off = OFF.clone().multiplyScalar(innerWidth < innerHeight ? 0.95 : 1);
-  outPos.copy(outLook).add(off);
+  outPos.set(k.x - f.x * d, k.y + up * (0.7 + 0.3 * d / dist), k.z - f.z * d);
+  outPos.y = Math.max(outPos.y, heightAt(outPos.x, outPos.z) + 0.8);
 }
 let shake = 0;
 
@@ -202,10 +237,26 @@ function travelTo(p) {
   toast(`Travelling to ${p.title}…`);
 }
 
+// ------------------------------------------------------------ view toggle
+const viewBtn = document.getElementById('btn-view');
+function setView(map) {
+  cam.map = map;
+  camera.fov = fovFor();
+  camera.updateProjectionMatrix();
+  if (viewBtn) { viewBtn.textContent = map ? 'Map' : 'Near'; viewBtn.setAttribute('aria-pressed', String(map)); }
+}
+if (viewBtn) viewBtn.addEventListener('click', () => setView(!cam.map));
+
 // ------------------------------------------------------------ input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX }; });
+canvas.addEventListener('pointermove', (e) => {
+  if (!down || cam.map || state.mode !== 'explore') return;
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { cam.yaw += (e.clientX - down.lx) * 0.006; cam.dragYaw = 2.5; }
+  down.lx = e.clientX;
+});
+canvas.addEventListener('pointercancel', () => { down = null; });
 canvas.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
   if (state.mode === 'intro') { skipIntro(); return; }
@@ -219,13 +270,15 @@ canvas.addEventListener('pointerup', (e) => {
 });
 const held = new Set();
 const MOVE_KEYS = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
+const ORBIT_KEYS = new Set(['q', 'e']);
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, select, #simple')) return;
   if (!document.getElementById('simple').hidden) return;
   const onControl = e.target.closest && e.target.closest('button, a, input, .menu');
   if (state.mode === 'intro') { if (e.key !== 'Tab' && e.key !== 'Shift' && (!onControl || e.key === 'Escape')) skipIntro(); return; }
   const k = e.key.toLowerCase();
-  if (MOVE_KEYS[k] && !onControl) { held.add(k); e.preventDefault(); return; }
+  if ((MOVE_KEYS[k] || ORBIT_KEYS.has(k)) && !onControl) { held.add(k); e.preventDefault(); return; }
+  if (k === 'v' && !onControl) { setView(!cam.map); return; }
   if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
   if (onControl) return;
   const p = PROJECTS.find((q) => q.key === e.key);
@@ -237,7 +290,7 @@ addEventListener('blur', () => held.clear());
 // where the knight may stand when steered by keys: not in buildings, not in
 // the river except on the bridge, not off the edge of the valley
 function canStand(x, z) {
-  if (Math.abs(x) > 34 || z < -28 || z > 30) return false;
+  if (Math.abs(x) > 25 || z < -21 || z > 22) return false;
   if (inWater(x, z, 0.15) && !onBridge(x, z)) return false;
   for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.3) ** 2) return false;
   return true;
@@ -246,6 +299,10 @@ let steering = false;
 function readKeys() {
   let x = 0, z = 0;
   for (const k of held) { const v = MOVE_KEYS[k]; if (v) { x += v[0]; z += v[1]; } }
+  if (!cam.map) {   // keys move relative to where the chase camera looks
+    const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw);
+    [x, z] = [x * c - z * s, x * s + z * c];
+  }
   knight.input.x = x; knight.input.z = z;
   knight.input.run = held.size > 0 && (window.__shift || false);
   if (x || z) {
@@ -443,7 +500,8 @@ async function boot() {
   ascii.collect();
   collectLit(scene);
   if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); }
-  if (params.get('view') === 'wide') OFF.set(0, 34, 36);
+  if (params.get('view') === 'wide') { OFF.set(0, 34, 36); setView(true); }
+  else if (params.get('view') === 'map') setView(true);
   knight.update(0);
   // the intro plays once per visitor (?intro replays it); never with reduced motion
   let seen = false;
@@ -501,6 +559,7 @@ function frame(now) {
   burstLight.intensity *= Math.pow(0.04, dt);
 
   // camera
+  if (state.mode !== 'intro') updateCamYaw(dt);
   if (state.mode === 'intro') introCamera(tmpP, tmpL); else followTargets(tmpP, tmpL);
   const k = state.mode === 'intro' ? 1 : Math.min(1, dt * 3.2);
   camPos.lerp(tmpP, k); camLook.lerp(tmpL, k);
@@ -528,6 +587,7 @@ function adaptQuality(raw) {
   if (qLevel === 1) {
     renderer.setPixelRatio(Math.max(0.6, renderer.getPixelRatio() * 0.7));
     bloom.enabled = false;
+    ao.enabled = false;
     resize();
   } else {
     if (world.env.grass) world.env.grass.geometry.instanceCount = Math.floor(world.env.grass.geometry.instanceCount / 2);

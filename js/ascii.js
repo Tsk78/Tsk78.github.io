@@ -116,7 +116,7 @@ export class AsciiPass extends Pass {
     this.cellCss = opts.cell || 7;
     this.enabled = true;
     this.ascii = true;          // false = show the plain render (debug)
-    const rtOpts = { type: THREE.HalfFloatType, depthBuffer: true };
+    const rtOpts = { type: THREE.HalfFloatType, depthBuffer: true, samples: opts.samples || 0 };   // MSAA on the colour pass
     this.colorRT = new THREE.WebGLRenderTarget(1, 1, rtOpts);
     this.maskRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: true });
     this.mat = new THREE.ShaderMaterial({
