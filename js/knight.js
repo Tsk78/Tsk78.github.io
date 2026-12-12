@@ -297,13 +297,14 @@ export class Knight3D {
     this.tipLocal = tip ? tip.position.clone() : new THREE.Vector3(0, 1.1, 0);
     this.root.traverse((m) => {
       if (!m.isMesh) return;
-      // rune veins, visor and gems keep their real colour through the ASCII pass
+      // emissive parts (none in the silver build) keep their real colour through the ASCII pass
       if (/^glow/.test(m.material.name)) m.userData.raw = true;
       else m.userData.fine = true;
     });
-    // the site has no environment map and the ASCII pass reads luminance, so
-    // blackened steel would vanish: lift it to dark slate with bright trims
-    const lift = { steel: [0x4a5160, 0x161c28], edge: [0xb4bccb, 0x283041], mail: [0x24272f, 0x07080b] };
+    // the site has no environment map, so fully metallic plate renders near
+    // black: give it a diffuse silver base and keep the trims brighter
+    const lift = { steel: [0x8a9098, 0x15181d], edge: [0xc8ccd2, 0x262a30], engrave: [0xc8ccd2, 0x262a30],
+      chain: [0x4a4d52, 0x0b0c0e], mail: [0x24272f, 0x07080b] };
     const seen = new Set();
     this.root.traverse((m) => {
       if (!m.isMesh || seen.has(m.material) || !lift[m.material.name]) return;

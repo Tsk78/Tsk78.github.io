@@ -47,7 +47,7 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0
-  (`assets/knight/LICENSE.txt`); the rune-knight armour, cape and sword were
+  (`assets/knight/LICENSE.txt`); the weathered silver armour, horsehair mane, cape and sword were
   built for this site in Blender by script (`tools/knight/`). `?model=code`
   shows the older code-built armour instead.
 - Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
@@ -56,6 +56,7 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
 - HDR skies (`assets/hdri/`): Poly Haven, CC0, via pmndrs/assets; stored as PNG.
 - Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, large castle door, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, wine barrel, crates, bucket, wicker basket, apples, onions, sweet potatoes, wooden lantern, stone fire pit and tree stump; recompressed with gltf-transform.
 - Building materials (`assets/tex/hq/`, 2k colour/normal/AO-roughness): Poly Haven, CC0: rustic_stone_wall_02, castle_wall_slates, old_stone_wall, medieval_wood, white_plaster_rough_01, roof_slates_02, clay_roof_tiles_02, cobblestone_floor_08, weathered_planks, thatch_roof_angled, wooden_gate.
+- Spider lilies (`assets/real/spider_lily.glb`): modelled for this site in Blender by script (`tools/spider_lily.py`).
 - Trees: [ez-tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck, MIT
   (`vendor/ez-tree/LICENSE`), with its bark and leaf textures.
 - [three.js](https://threejs.org) r160, MIT (`vendor/three/LICENSE`).

@@ -1,4 +1,4 @@
-"""Build the crowned rune knight around the CC0 Scitizia rig.
+"""Build the silver maned knight around the CC0 Scitizia rig.
 
 Run from the repo root:
     blender -b -P tools/knight/build_knight.py
@@ -15,6 +15,10 @@ from mathutils import Vector, Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'tools', 'knight', 'out')
+# KNIGHT_HERO=1: dense geometry and strand hair for offline renders (see hero.py);
+# writes out/knight_hero.blend and no GLB.
+HERO = os.environ.get('KNIGHT_HERO') == '1'
+
 os.makedirs(OUT, exist_ok=True)
 random.seed(7)
 TAU = math.pi * 2
@@ -33,6 +37,11 @@ if ARM.animation_data:
     ARM.animation_data_clear()
 
 FWD = Vector((0, -1, 0))
+UP = Vector((0, 0, 1))
+# Weathered silver knight: what were rune veins become raised engraving,
+# the visor slits are dark voids, gilt becomes aged brass.
+REMAP = {'glow_cyan': 'engrave', 'glow_blue': 'engrave', 'glow_violet': 'engrave',
+         'glow_visor': 'void', 'gold': 'brass'}
 
 
 class Frame:
@@ -74,7 +83,7 @@ class Mesh:
         self.v.append(Vector(co)); self.w.append(dict(w)); return len(self.v) - 1
 
     def face(self, idx, mat):
-        self.faces.append(tuple(idx)); self.fm.append(mat)
+        self.faces.append(tuple(idx)); self.fm.append(REMAP.get(mat, mat))
 
     def extend(self, other):
         off = len(self.v)
@@ -96,6 +105,28 @@ class Mesh:
 def lerp(a, b, t): return a + (b - a) * t
 
 
+def resample(secs, sub=3):
+    """Catmull-Rom through the section parameters, sub rings per segment,
+    each new band keeping the material of the segment it came from."""
+    def par(sec): return [sec[0], sec[1], sec[2], sec[3], sec[4] if len(sec) > 4 else 0.0]
+    P = [par(x) for x in secs]
+    out = []
+    for i in range(len(P) - 1):
+        a, b = P[max(i - 1, 0)], P[i]
+        c, d = P[i + 1], P[min(i + 2, len(P) - 1)]
+        m = secs[i][5] if len(secs[i]) > 5 else None
+        # thin bands (rims) stay linear so they keep their width
+        k = sub if abs(c[0] - b[0]) > 0.02 else 1
+        for j in range(k):
+            t = j / k
+            v = [0.5 * (2 * b[q] + (-a[q] + c[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t
+                        + (-a[q] + 3 * b[q] - 3 * c[q] + d[q]) * t ** 3) for q in range(5)]
+            if k == 1: v = b
+            out.append(tuple(v) + ((m,) if m else ()))
+    out.append(tuple(P[-1]))
+    return out
+
+
 def loft(M, fr, secs, w, n=10, mat='steel', cap0=True, cap1=True, keel=0.0, rot=0.0,
          arc=None, back_keel=0.0):
     """Ring sections around fr.up. secs: (y, rs, rf, rb[, cf[, mat]]).
@@ -103,6 +134,9 @@ def loft(M, fr, secs, w, n=10, mat='steel', cap0=True, cap1=True, keel=0.0, rot=
     mat on a section colours the band from it to the next one.
     arc=(a0, a1) builds an open shell between those angles (radians, 0 = +s,
     pi/2 = front)."""
+    if HERO:
+        n = n * 3
+        secs = resample(secs)
     rings = []
     count = n + 1 if arc else n
     for sec in secs:
@@ -230,101 +264,86 @@ L = Mesh()            # left-side parts, mirrored at the end
 hd = bone_frame('Cabeca')
 W_HEAD = {'Cabeca': 1.0}
 helm = loft(ARMOUR, hd, [
-    (-0.055, 0.112, 0.118, 0.122, -0.012, 'edge'),
-    (-0.040, 0.114, 0.122, 0.124, -0.012),
-    (0.020, 0.116, 0.128, 0.128, -0.012),
-    (0.105, 0.121, 0.134, 0.132, -0.012, 'edge'),
-    (0.118, 0.123, 0.136, 0.134, -0.012),
-    (0.190, 0.119, 0.130, 0.130, -0.012),
-    (0.235, 0.100, 0.108, 0.112, -0.016),
-    (0.262, 0.064, 0.068, 0.076, -0.020),
-    (0.278, 0.022, 0.024, 0.030, -0.022),
-], W_HEAD, n=12, keel=0.022, cap0=False)
-# glowing visor: two straight eye slits slanting up and out (a broken V),
-# over a T breath slit down the prow
-for sgn in (1, -1):
-    path = [(0.122 + 0.034 * i / 4, math.pi / 2 - sgn * (0.12 + 0.46 * i / 4)) for i in range(5)]
-    vein(ARMOUR, helm, path, W_HEAD, 'glow_visor', width=0.017, off=0.002)
-vein(ARMOUR, helm, [(0.112 - 0.013 * i, math.pi / 2) for i in range(6)], W_HEAD, 'glow_blue', width=0.008, off=0.002)
-# brow plates jutting over each eye, following the slant
-for sgn in (1, -1):
-    P, N = [], []
-    for i in range(5):
-        p, nr = helm(0.146 + 0.036 * i / 4, math.pi / 2 - sgn * (0.06 + 0.56 * i / 4), 0.003)
-        P.append(p); N.append(nr)
-    ridge(ARMOUR, P, N, W_HEAD, width=0.022, height=0.014, mat='edge', taper=False)
-
-# crown: gold band, nine tall and short spikes leaning out, three glowing gems
-crown_fr = Frame(hd.o + hd.f * -0.014, hd.up)
-loft(ARMOUR, crown_fr, [
-    (0.186, 0.127, 0.140, 0.138, 0, 'gold'),
-    (0.226, 0.122, 0.132, 0.131, 0, 'gold'),
-    (0.232, 0.128, 0.139, 0.137, 0, 'gold'),
-], W_HEAD, n=18, mat='gold', cap0=False, cap1=False)
+    (-0.060, 0.110, 0.120, 0.122, -0.012, 'edge'),
+    (-0.046, 0.113, 0.124, 0.124, -0.012),
+    (0.040, 0.117, 0.132, 0.128, -0.012),
+    (0.118, 0.120, 0.136, 0.132, -0.012),
+    (0.180, 0.116, 0.130, 0.130, -0.014),
+    (0.225, 0.100, 0.112, 0.116, -0.016),
+    (0.258, 0.072, 0.080, 0.086, -0.018),
+    (0.280, 0.038, 0.042, 0.048, -0.020),
+    (0.290, 0.004, 0.004, 0.006, -0.020),
+], W_HEAD, n=14, keel=0.026, cap0=False)
+# one straight eye slit across the face, a heavy brow over it, breaths below
+vein(ARMOUR, helm, [(0.128, math.pi / 2 + 0.78 - 1.56 * i / 8) for i in range(9)], W_HEAD, 'void', width=0.014, off=0.001)
+P, N = [], []
 for i in range(9):
-    a = math.pi / 2 + TAU * i / 9
-    tall = i % 2 == 0
-    base = crown_fr.p(math.cos(a) * 0.126, 0.226, math.sin(a) * 0.137)
-    out = crown_fr.d(math.cos(a), 0, math.sin(a))
-    spike(ARMOUR, base, crown_fr.up * 1 + out * (0.16 if tall else 0.28), 0.115 if tall else 0.062,
-          0.022 if tall else 0.016, W_HEAD, n=4, mat='gold', up=out)
-    if tall:
-        g = crown_fr.p(math.cos(a) * 0.141, 0.206, math.sin(a) * 0.152)
-        spike(ARMOUR, g, out, 0.012, 0.011, W_HEAD, n=4, mat='glow_cyan')
-        spike(ARMOUR, g, -out, 0.004, 0.011, W_HEAD, n=4, mat='glow_cyan')
+    p, nr = helm(0.146, math.pi / 2 + 0.86 - 1.72 * i / 8, 0.003)
+    P.append(p); N.append(nr)
+ridge(ARMOUR, P, N, W_HEAD, width=0.02, height=0.012, mat='edge', taper=False)
+for sgn in (1, -1):
+    for k in range(3):
+        a = math.pi / 2 - sgn * (0.28 + 0.12 * k)
+        vein(ARMOUR, helm, [(0.045 + 0.012 * i, a) for i in range(4)], W_HEAD, 'void', width=0.006, off=0.001)
+# fluted dome: raised ribs fanning from the brow to the crown
+for k in range(-3, 4):
+    a = math.pi / 2 + k * 0.42
+    vein(ARMOUR, helm, [(0.165 + 0.02 * i, a) for i in range(6)], W_HEAD, 'engrave', width=0.008, off=0.002)
+vein(ARMOUR, helm, [(0.0 + 0.026 * i, math.pi / 2) for i in range(5)], W_HEAD, 'engrave', width=0.010, off=0.003)
 
-# plume: one crimson flame crest streaming back off the crown, two smaller
-# tongues beside it; diamond section so it reads from behind as well
-W_PLUME = {'Cabeca': 1.0}
-X = Vector((1, 0, 0))
-def flame(x0, z0, k, ph, hk):
-    st = 18
-    rows = []
-    for i in range(st + 1):
-        t = i / st
-        p = Vector((x0 * (1 + 1.5 * t) + 0.022 * math.sin(5 * t + ph) * t,
-                    -0.03 + 0.50 * k * t ** 0.9,
-                    z0 + 0.05 * math.sin(math.pi * min(1, t * 1.5)) - 0.52 * k * t ** 1.8))
-        rows.append(p)
+# mane: long pale horsehair rooted along the crest and round the back of the
+# helm, streaming back over the shoulders and blown to the left
+W_MANE = {'Cabeca': 1.0}
+MANE = []
+rmane = random.Random(5)
+roots = []
+for i in range(28):                      # along the crest, brow to nape
+    t = i / 27
+    if t < 0.45: roots.append((0.235 + 0.05 * t / 0.45, math.pi / 2 + rmane.uniform(-0.12, 0.12), 0.0))
+    else: roots.append((0.285 - 0.10 * (t - 0.45) / 0.55, 1.5 * math.pi + rmane.uniform(-0.15, 0.15), 0.0))
+for i in range(44):                      # ring round the sides and back of the helm
+    a = math.pi * 0.95 + (math.pi * 1.1) * i / 43
+    roots.append((rmane.uniform(0.16, 0.26), a, 0.0))
+wind = Vector((0.35, 0.0, 0.0))
+for n_, (y, a, _) in enumerate(roots):
+    p0, nr = helm(y, a, -0.004)
+    length = rmane.uniform(0.55, 1.0)
+    segs = 11
+    pts = [p0]
+    p = p0.copy()
+    ph = rmane.uniform(0, TAU)
+    for i in range(1, segs + 1):
+        t = i / segs
+        back = Vector((0, 1, 0)) * (0.85 - 0.3 * t)
+        d = (nr * (0.45 * (1 - t) ** 2) + back * 0.75 + UP * (0.12 - 1.7 * t) + wind * t
+             + Vector((math.sin(ph + t * 6) * 0.18, 0, 0))).normalized()
+        p = p + d * length / segs
+        pts.append(p.copy())
+    if HERO:
+        MANE.append((pts, nr)); continue
     ids = []
-    for i, p in enumerate(rows):
-        t = i / st
-        tan = (rows[min(i + 1, st)] - rows[max(i - 1, 0)]).normalized()
-        up = X.cross(tan).normalized()
-        jag = (1.45, 0.75, 1.0)[i % 3]
-        ht = hk * (0.075 * (1 - t) ** 0.6 + 0.01) * jag
-        hb = hk * (0.03 * (1 - t) ** 0.8 + 0.004) * (1.3 if i % 4 == 2 else 1.0)
-        w = 0.028 * (1 - t) ** 0.7 + 0.003
-        ids.append([ARMOUR.vert(p + up * ht, W_PLUME), ARMOUR.vert(p + X * w, W_PLUME),
-                    ARMOUR.vert(p - up * hb, W_PLUME), ARMOUR.vert(p - X * w, W_PLUME)])
-    for i in range(st):
-        a, b = ids[i], ids[i + 1]
-        for q in range(4):
-            ARMOUR.face((a[q], a[(q + 1) % 4], b[(q + 1) % 4], b[q]), 'plume')
-    ARMOUR.face(tuple(reversed(ids[0])), 'plume')
-top_z = hd.o.z + 0.262
-flame(0.0, top_z, 1.0, 0.0, 1.0)
-flame(0.04, top_z - 0.025, 0.72, 1.7, 0.6)
-flame(-0.04, top_z - 0.025, 0.78, 3.0, 0.6)
+    for i, q in enumerate(pts):
+        t = i / segs
+        tan = (pts[min(i + 1, segs)] - pts[max(i - 1, 0)]).normalized()
+        side = tan.cross(nr).normalized()
+        if side.length < 0.5: side = Vector((1, 0, 0))
+        w = 0.022 * (1 - t) ** 0.8 + 0.0015
+        k = 0.85 * t ** 1.5
+        wts = {'Cabeca': 1 - k, 'Peito': k + 1e-4}
+        ids.append((ARMOUR.vert(q + side * w, wts), ARMOUR.vert(q - side * w, wts)))
+    for i in range(segs):
+        ARMOUR.face((ids[i][0], ids[i][1], ids[i + 1][1], ids[i + 1][0]), 'hair')
 
 # ================================================================ NECK / SCARF
 nk = bone_frame('Pescoco')
 W_NECK = {'Pescoco': 0.5, 'Peito': 0.5}
 loft(ARMOUR, nk, [
-    (-0.050, 0.150, 0.150, 0.150, 0.0, 'cloth'),
-    (-0.010, 0.135, 0.130, 0.140, 0.0, 'cloth'),
-    (0.030, 0.112, 0.112, 0.122, -0.005, 'cloth'),
-    (0.065, 0.098, 0.100, 0.108, -0.008, 'cloth'),
-    (0.075, 0.080, 0.080, 0.090, -0.008, 'cloth'),
-], W_NECK, n=11, mat='cloth', cap0=False, cap1=False, rot=0.2)
-# two torn tails off the back of the scarf
-for sgn, ln in ((1, 0.34), (-1, 0.26)):
-    pts, nrs = [], []
-    for i in range(7):
-        t = i / 6
-        pts.append(Vector((sgn * (0.04 + 0.05 * t), 0.135 + 0.03 * t, 1.47 - ln * t)))
-        nrs.append(Vector((0, 1, 0.15)).normalized())
-    band(ARMOUR, pts, nrs, {'Peito': 1.0}, width=0.07, thick=0.008, mat='cloth')
+    (-0.080, 0.200, 0.165, 0.175, 0.0, 'chain'),
+    (-0.040, 0.165, 0.140, 0.150, 0.0, 'chain'),
+    (0.010, 0.120, 0.118, 0.126, -0.004, 'chain'),
+    (0.060, 0.100, 0.104, 0.110, -0.008, 'chain'),
+    (0.085, 0.092, 0.096, 0.100, -0.010, 'chain'),
+], W_NECK, n=14, mat='chain', cap0=False, cap1=False, rot=0.2)
 
 # ================================================================ TORSO
 ch = bone_frame('Peito')
@@ -339,14 +358,10 @@ cuirass = loft(ARMOUR, ch, [
     (0.268, 0.128, 0.104, 0.120, -0.006),
     (0.272, 0.090, 0.086, 0.100, -0.006),
 ], W_CHEST, n=14, keel=0.03, back_keel=0.01, cap0=False)
-# chest V of rune light with branching cracks
+# raised keel and a pair of swept ridges either side of it
+vein(ARMOUR, cuirass, [(0.0 + 0.03 * i, math.pi / 2) for i in range(9)], W_CHEST, 'glow_cyan', width=0.012)
 for sgn in (1, -1):
-    path = [(0.235 - 0.215 * (i / 8), math.pi / 2 - sgn * (0.78 * (1 - i / 8) ** 1.1 + 0.02)) for i in range(9)]
-    path = [(y + (0.008 if i % 2 else -0.004), a) for i, (y, a) in enumerate(path)]
-    vein(ARMOUR, cuirass, path, W_CHEST, 'glow_cyan', width=0.013)
-    vein(ARMOUR, cuirass, [(0.15 - 0.01 * i, math.pi / 2 - sgn * (0.42 + 0.09 * i)) for i in range(4)], W_CHEST, 'glow_blue', width=0.007)
-    vein(ARMOUR, cuirass, [(0.10 + 0.012 * i, math.pi / 2 - sgn * (0.24 + 0.1 * i)) for i in range(3)], W_CHEST, 'glow_blue', width=0.006)
-vein(ARMOUR, cuirass, [(0.02 - 0.012 * i, math.pi / 2 + (0.03 if i % 2 else -0.03)) for i in range(5)], W_CHEST, 'glow_cyan', width=0.010)
+    vein(ARMOUR, cuirass, [(0.03 + 0.025 * i, math.pi / 2 - sgn * (0.16 + 0.05 * i + 0.006 * i * i)) for i in range(8)], W_CHEST, 'glow_blue', width=0.008)
 # angular breastplate ridges: flanking plates
 for sgn in (1, -1):
     P, N = [], []
@@ -437,22 +452,18 @@ top = (Vector((0, 0, 1)) - axis * axis.z).normalized()
 pf = Frame(up_.o, axis, f=top)          # f now points up/out, away from the body
 # each lame is a flared bell: tucked in at the top, kicked out at a pointed
 # lower edge, so the stack reads as overlapping shingles, not a tube
-lames = [(-0.115, -0.005, 0.055, 0.150, 0.05), (-0.020, 0.075, 0.120, 0.160, 0.045), (0.060, 0.150, 0.110, 0.140, 0.035)]
+lames = [(-0.120, -0.020, 0.050, 0.150, 0.055), (-0.060, 0.030, 0.136, 0.154, 0.05), (-0.015, 0.075, 0.132, 0.148, 0.045),
+         (0.030, 0.118, 0.126, 0.140, 0.04), (0.075, 0.160, 0.118, 0.130, 0.035)]
 for i, (y0, y1, ra, rb_, kl) in enumerate(lames):
     loft(L, pf, [
         (y0, ra * 0.85, ra, ra * 0.85, 0.0),
-        (y1 - 0.016, rb_ * 0.92, rb_, rb_ * 0.92, 0.0, 'edge'),
-        (y1, rb_ * 0.98, rb_ * 1.06, rb_ * 0.98, 0.0),
+        (y1 - 0.010, rb_ * 0.93, rb_, rb_ * 0.93, 0.0, 'edge'),
+        (y1, rb_ * 0.95, rb_ * 1.02, rb_ * 0.95, 0.0),
     ], W_PAUL, n=10, arc=(-0.25, math.pi + 0.25), keel=kl)
-for j, (y, ang, ln) in enumerate([(-0.06, 1.35, 0.22), (0.00, 1.75, 0.17), (0.055, 2.15, 0.12)]):
-    base = pf.p(math.cos(ang) * 0.10, y, math.sin(ang) * 0.12)
-    d = pf.d(math.cos(ang) * 0.5, -0.7, math.sin(ang) * 0.8) + Vector((0, 0.2, 0.75))
-    spike(L, base, d, ln, 0.032, W_PAUL, n=4, mat='steel')
-# arm rune veins and a violet arc between the spikes
-W_ARC = W_PAUL
-a0 = pf.p(0.0, -0.01, 0.17); a1 = pf.p(-0.07, 0.10, 0.15)
-pts = zigzag(a0, a1, 6, 0.012, pf.d(0, 1, 0), 3)
-ridge(L, pts, [pf.d(0, 0, 1)] * len(pts), W_ARC, width=0.006, height=0.004, mat='glow_violet')
+for k in range(5):
+    ang = 0.5 + 0.55 * k
+    pts = [pf.p(math.cos(ang) * (0.08 + 0.07 * i / 4), -0.09 + 0.07 * i / 4, math.sin(ang) * (0.10 + 0.06 * i / 4) + 0.012) for i in range(5)]
+    ridge(L, pts, [pf.d(math.cos(ang), 0, math.sin(ang))] * 5, W_PAUL, width=0.008, height=0.004, mat='engrave')
 
 fa = bone_frame('Antebraco_E')
 W_FA = {'Antebraco_E': 1.0}
@@ -463,7 +474,6 @@ loft(L, fa, [
     (0.010, 0.074, 0.076, 0.090, 0.0),
     (0.040, 0.050, 0.060, 0.065, 0.0),
 ], W_FA, n=8, back_keel=0.02)
-spike(L, fa.p(0.0, 0.0, -0.088), fa.d(0.25, -0.2, -1), 0.09, 0.022, W_FA)
 vamb = loft(L, fa, [
     (0.040, 0.060, 0.062, 0.064),
     (0.170, 0.052, 0.055, 0.056),
@@ -471,10 +481,6 @@ vamb = loft(L, fa, [
     (0.230, 0.074, 0.080, 0.080),
     (0.240, 0.070, 0.074, 0.074),
 ], W_FA, n=8, rot=math.pi / 8, cap0=False, cap1=False, keel=0.012)
-for k in range(4):        # jagged cuff flanges
-    a = math.pi / 8 + k * math.pi / 2
-    base = fa.p(math.cos(a) * 0.07, 0.205, math.sin(a) * 0.074)
-    spike(L, base, fa.d(math.cos(a) * 0.9, -0.55, math.sin(a) * 0.9), 0.05, 0.02, W_FA)
 # veins: a crack running the outside of the forearm (glow_blue to violet)
 outer = math.pi * 1.5 if False else -math.pi / 2 + 0.8
 vein(L, vamb, [(0.05 + 0.024 * i, outer + (0.18 if i % 2 else -0.15)) for i in range(7)], W_FA, 'glow_blue', width=0.009)
@@ -491,20 +497,17 @@ gl = loft(L, hn, [
     (0.100, 0.030, 0.058, 0.044, 0.0),
 ], W_H, n=8, rot=math.pi / 8)
 vein(L, gl, [(-0.01 + 0.02 * i, -math.pi / 2 - 0.9 + (0.25 if i % 2 else -0.2)) for i in range(6)], W_H, 'glow_violet', width=0.008)
-for j in range(4):
-    z = -0.036 + 0.026 * j
-    base = hn.p(-0.004, 0.095, z)
-    d = hn.d(0.55, 1.0, 0.05 * (j - 1.5))
-    # two segments per claw: knuckle then talon curling toward the palm
-    mid = base + d * 0.055
-    spike(L, base, d, 0.055 + 0.01, 0.014, W_H, n=4, mat='steel')
-    spike(L, mid, hn.d(1.1, 1.0, 0.0), 0.05 + (0.012 if j in (1, 2) else 0), 0.009, W_H, n=4, mat='edge')
-spike(L, hn.p(0.02, 0.02, 0.06), hn.d(0.7, 0.6, 0.6), 0.07, 0.013, W_H, n=4, mat='edge')
-# violet lightning crackling off the claws
-for j, sd in ((0, 11), (1, 12)):
-    a0 = hn.p(0.05, 0.16, -0.03 + 0.05 * j); a1 = a0 + hn.d(0.6, 1.0, 0.2 - 0.5 * j) * 0.09
-    pts = zigzag(a0, a1, 5, 0.01, hn.d(0, 0, 1), sd)
-    ridge(L, pts, [hn.d(-1, 0, 0)] * len(pts), W_H, width=0.005, height=0.004, mat='glow_violet')
+for j in range(4):                       # two lames per finger, curling to the palm
+    z = -0.036 + 0.024 * j
+    p = hn.p(-0.002, 0.098, z)
+    d = hn.d(0.25, 1.0, 0.0)
+    for seg, ln in enumerate((0.034, 0.03)):
+        c = p + d * ln * 0.5
+        box(L, c, d.cross(hn.f).normalized() * 0.011, d * ln * 0.5, hn.f * 0.0105, W_H, mat='steel' if seg == 0 else 'edge')
+        p = p + d * ln
+        d = (d + hn.s * 0.55).normalized()
+c = hn.p(0.018, 0.035, 0.062)
+box(L, c, hn.s * 0.012, hn.d(0.4, 0.6, 0.7) * 0.026, hn.d(0, -0.7, 0.6) * 0.011, W_H, mat='edge')
 
 # ================================================================ LEGS (left)
 th = bone_frame('Coxa_E')
@@ -536,7 +539,6 @@ loft(L, sh, [
     (0.025, 0.088, 0.116, 0.072, 0.02),
     (0.060, 0.060, 0.080, 0.060, 0.01),
 ], W_SH, n=8, keel=0.03)
-spike(L, sh.p(0.0, -0.005, 0.15), sh.d(0, -0.5, 1), 0.06, 0.022, W_SH)
 loft(L, sh, [
     (-0.035, 0.025, 0.07, 0.05, 0.0),
     (0.000, 0.040, 0.10, 0.07, 0.0, 'edge'),
@@ -568,15 +570,15 @@ loft(L, sab, [
 ], W_FT, n=8, keel=0.012)
 
 # ================================================================ SWORD
-def make_sword(M, fr, w, blade=1.0):
+def make_sword(M, fr, w, blade=1.0, blood=False):
     """Greatsword along fr.up, grip centred on fr.o, blade toward +up."""
     # grip and pommel
     loft(M, fr, [(-0.115, 0.016, 0.016, 0.016), (0.115, 0.018, 0.018, 0.018)], w, n=6, mat='leather')
     for y in (-0.08, -0.03, 0.02, 0.07):
-        loft(M, fr, [(y - 0.004, 0.0195, 0.0195, 0.0195), (y + 0.004, 0.0195, 0.0195, 0.0195)], w, n=6, mat='gold', cap0=False, cap1=False)
-    loft(M, fr, [(-0.170, 0.000, 0.000, 0.000), (-0.150, 0.034, 0.034, 0.034), (-0.125, 0.030, 0.030, 0.030), (-0.112, 0.012, 0.012, 0.012)], w, n=6, mat='gold')
-    spike(M, fr.p(0, -0.152, 0.036), fr.d(0, 0, 1), 0.005, 0.01, w, n=4, mat='glow_cyan')
-    spike(M, fr.p(0, -0.152, -0.036), fr.d(0, 0, -1), 0.005, 0.01, w, n=4, mat='glow_cyan')
+        loft(M, fr, [(y - 0.004, 0.0195, 0.0195, 0.0195), (y + 0.004, 0.0195, 0.0195, 0.0195)], w, n=6, mat='iron', cap0=False, cap1=False)
+    loft(M, fr, [(-0.170, 0.000, 0.000, 0.000), (-0.150, 0.034, 0.034, 0.034), (-0.125, 0.030, 0.030, 0.030), (-0.112, 0.012, 0.012, 0.012)], w, n=6, mat='iron')
+    spike(M, fr.p(0, -0.152, 0.036), fr.d(0, 0, 1), 0.005, 0.01, w, n=4, mat='iron')
+    spike(M, fr.p(0, -0.152, -0.036), fr.d(0, 0, -1), 0.005, 0.01, w, n=4, mat='iron')
     # curved gold crossguard sweeping toward the blade, split into a fork
     for sgn in (1, -1):
         pts, nrs = [], []
@@ -584,9 +586,9 @@ def make_sword(M, fr, w, blade=1.0):
             t = i / 7
             pts.append(fr.p(sgn * 0.17 * t, 0.12 + 0.06 * t ** 2.2, 0))
             nrs.append(fr.d(0, 0, 1))
-        band(M, [p - fr.f * 0.014 for p in pts], nrs, w, width=0.03 - 0.016 * 0, thick=0.028, mat='gold')
-        spike(M, pts[-1], fr.d(sgn * 0.5, 1, 0), 0.06, 0.016, w, n=4, mat='gold')
-    box(M, fr.p(0, 0.122, 0), fr.s * 0.034, fr.up * 0.014, fr.f * 0.024, w, mat='gold')
+        band(M, [p - fr.f * 0.014 for p in pts], nrs, w, width=0.03 - 0.016 * 0, thick=0.028, mat='iron')
+        spike(M, pts[-1], fr.d(sgn * 0.5, 1, 0), 0.06, 0.016, w, n=4, mat='iron')
+    box(M, fr.p(0, 0.122, 0), fr.s * 0.034, fr.up * 0.014, fr.f * 0.024, w, mat='iron')
     # blade: diamond section, slight flare under the guard, long tapering tip
     b0 = 0.135
     loft(M, fr, [
@@ -598,7 +600,10 @@ def make_sword(M, fr, w, blade=1.0):
     # fuller rune glow down the middle of both faces
     for s2 in (1, -1):
         pts = [fr.p(0, b0 + 0.05 + i * 0.09, s2 * 0.0085) for i in range(7)]
-        ridge(M, pts, [fr.d(0, 0, s2)] * len(pts), w, width=0.008, height=0.0015, mat='glow_cyan')
+        ridge(M, pts, [fr.d(0, 0, s2)] * len(pts), w, width=0.008, height=0.0015, mat='iron')
+    if blood:
+        loft(M, fr, [(b0 + 0.01, 0.0315, 0.0078, 0.0078), (b0 + 0.18, 0.0345, 0.0085, 0.0085), (b0 + 0.42, 0.0325, 0.0081, 0.0081)],
+             w, n=4, mat='blood', cap0=False, cap1=False)
     return fr.p(0, b0 + blade, 0)
 
 # back: hilt over the right shoulder, blade raking down to the left hip,
@@ -619,7 +624,7 @@ loft(ARMOUR, scab, [
 for y in (0.25, 0.55):
     loft(ARMOUR, scab, [(y, 0.050, 0.024, 0.024, 0, 'gold'), (y + 0.02, 0.050, 0.024, 0.024)], W_BACK, n=6, mat='gold', cap0=False, cap1=False)
 
-tip = make_sword(SWORD_H, Frame(Vector((0, 0, 0)), (0, 0, 1), f=(0, -1, 0)), {'Mao_D': 1.0})
+tip = make_sword(SWORD_H, Frame(Vector((0, 0, 0)), (0, 0, 1), f=(0, -1, 0)), {'Mao_D': 1.0}, blood=True)
 
 # ================================================================ CAPE
 cols, rows = 13, 15
@@ -672,19 +677,19 @@ def mat(name, base, metal=0.0, rough=0.6, emit=None, strength=1.0):
     MATS[name] = m
     return m
 
-mat('steel', (0.022, 0.024, 0.03), metal=0.6, rough=0.36)
-mat('edge', (0.30, 0.31, 0.35), metal=0.6, rough=0.3)
-mat('gold', (0.86, 0.56, 0.16), metal=1.0, rough=0.28, emit=(0.55, 0.32, 0.05), strength=0.35)
-mat('cloth', (0.16, 0.008, 0.014), rough=0.9, emit=(0.05, 0.0, 0.004), strength=1.0)
-mat('plume', (0.30, 0.012, 0.012), rough=0.8, emit=(0.50, 0.025, 0.015), strength=1.0)
-mat('leather', (0.045, 0.026, 0.018), rough=0.85)
-mat('blade', (0.55, 0.58, 0.64), metal=1.0, rough=0.2)
+mat('steel', (0.15, 0.15, 0.155), metal=0.9, rough=0.5)
+mat('edge', (0.42, 0.42, 0.43), metal=0.95, rough=0.34)
+mat('engrave', (0.40, 0.40, 0.41), metal=0.95, rough=0.36)
+mat('void', (0.004, 0.004, 0.005), rough=0.9)
+mat('brass', (0.32, 0.24, 0.13), metal=0.9, rough=0.5)
+mat('iron', (0.11, 0.105, 0.10), metal=0.85, rough=0.55)
+mat('blood', (0.16, 0.012, 0.01), metal=0.2, rough=0.3)
+mat('cloth', (0.022, 0.020, 0.019), rough=0.95)
+mat('hair', (0.42, 0.41, 0.38), rough=0.8)
+mat('chain', (0.13, 0.13, 0.135), metal=0.8, rough=0.6)
+mat('leather', (0.05, 0.035, 0.025), rough=0.85)
+mat('blade', (0.50, 0.50, 0.50), metal=1.0, rough=0.3)
 mat('mail', (0.025, 0.026, 0.03), metal=0.4, rough=0.7)
-mat('glow_visor', (0.6, 0.95, 1.0), emit=(0.55, 0.95, 1.0), strength=6.0)
-mat('glow_cyan', (0.2, 0.85, 1.0), emit=(0.15, 0.85, 1.0), strength=4.0)
-mat('glow_blue', (0.25, 0.45, 1.0), emit=(0.22, 0.42, 1.0), strength=4.0)
-mat('glow_violet', (0.55, 0.3, 1.0), emit=(0.55, 0.25, 1.0), strength=4.0)
-
 
 def build_object(name, M, skinned=True, smooth=False):
     names = sorted(set(M.fm), key=lambda n: list(MATS).index(n))
@@ -755,6 +760,46 @@ total = 0
 for ob in (BODY, armour, cape, sb, shand):
     print('TRIS %-11s %6d' % (ob.name, tri(ob))); total += tri(ob)
 print('TRIS total       %6d' % total)
+
+if HERO:
+    # strand mane: clumps of child hairs around each guide, parented to the head
+    rh = random.Random(9)
+    strands = []
+    for pts, nr in MANE:
+        for c in range(70):
+            u, v = rh.gauss(0, 1), rh.gauss(0, 1)
+            spread = rh.uniform(0.006, 0.02)
+            ph = rh.uniform(0, TAU)
+            sl = rh.uniform(0.75, 1.05)
+            q = []
+            for i, p in enumerate(pts):
+                t = i / (len(pts) - 1)
+                tan = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+                s1 = tan.cross(nr).normalized(); s2 = tan.cross(s1).normalized()
+                k = spread * (0.35 + 1.6 * t ** 1.4)
+                wav = 0.004 * math.sin(ph + t * 9) * t
+                q.append(p + s1 * (u * k + wav) + s2 * (v * k * 0.6))
+            # shorten some hairs for a ragged end
+            cut = max(4, int(len(q) * sl))
+            strands.append(q[:cut] if sl < 0.9 else q)
+    hc = bpy.data.hair_curves.new('Mane')
+    hc.add_curves([len(q) for q in strands])
+    flat = [c for q in strands for p in q for c in p]
+    hc.attributes['position'].data.foreach_set('vector', flat)
+    rad = hc.attributes.new('radius', 'FLOAT', 'POINT')
+    rv = []
+    for q in strands:
+        rv += [0.00035 * (1 - 0.7 * i / (len(q) - 1)) for i in range(len(q))]
+    rad.data.foreach_set('value', rv)
+    mane = bpy.data.objects.new('Mane', hc)
+    bpy.context.scene.collection.objects.link(mane)
+    mane.parent = ARM; mane.parent_type = 'BONE'; mane.parent_bone = 'Cabeca'
+    bpy.context.view_layer.update()
+    mane.matrix_world = Matrix.Identity(4)
+    print('MANE strands', len(strands))
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'knight_hero.blend'))
+    print('WROTE', os.path.join(OUT, 'knight_hero.blend'))
+    sys.exit(0)
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'knight.blend'))
 bpy.ops.export_scene.gltf(

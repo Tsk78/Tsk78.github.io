@@ -726,6 +726,30 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     plantPieces(scene, await loadPieces(loader, 'nettle_plant'), scatter(220 * lite, () => (rand() < 0.5 ? nearTrees() : meadow()), 1.2, () => 0.8 + rand() * 0.6), rand, { shadow: false });
     plantPieces(scene, await loadPieces(loader, 'shrub_04'), scatter(120 * lite, nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
     plantPieces(scene, await loadPieces(loader, 'dandelion_01'), scatter(420 * lite, meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
+    // red spider lilies in drifts: along both river banks, round the pond, and a few meadow patches
+    const lilies = (await loadPieces(loader, 'spider_lily')).filter((p) => /clump/.test(p.name));
+    if (lilies.length) {
+      const drift = (cx, cz, n, r) => () => { const a = rand() * 6.28, d = Math.sqrt(rand()) * r; return [cx + Math.cos(a) * d * 1.6, cz + Math.sin(a) * d]; };
+      const spots = [];
+      for (let z = -15; z < 22; z += 2.2 + rand() * 1.8) {
+        for (const side of [-1, 1]) {
+          if (rand() < 0.3) continue;
+          const zz = z + rand(), cx = riverX(zz) + side * (RIVER_HW + 0.9 + rand() * 0.8);
+          spots.push(...scatter(3 + Math.floor(rand() * 5), drift(cx, zz, 0, 0.8), 1.0, () => 0.9 + rand() * 0.4));
+        }
+      }
+      for (let a = 0; a < 6.28; a += 0.5 + rand() * 0.4) {
+        const cx = POND.x + Math.cos(a) * (POND.r + 1.4), cz = POND.z + Math.sin(a) * (POND.r + 1.4);
+        if (cz < CLIFF.z + 0.5) continue;
+        spots.push(...scatter(3 + Math.floor(rand() * 3), drift(cx, cz, 0, 0.6), 1.0, () => 0.9 + rand() * 0.3));
+      }
+      for (let i = 0; i < 7 * lite; i++) {
+        const [cx, cz] = meadow();
+        spots.push(...scatter(6 + Math.floor(rand() * 8), drift(cx, cz, 0, 1.4), 1.2, () => 0.85 + rand() * 0.45));
+      }
+      spots.forEach((s) => { s.piece = Math.floor(rand() * lilies.length); });
+      plantPieces(scene, lilies, spots, rand, { shadow: false });
+    }
     // props: barrels and a chest by the market, a fire pit by the signal tower, stumps
     const barrels = (await loadPieces(loader, 'wooden_barrels_01')).filter((p) => /barrel0/.test(p.name));
     plantPieces(scene, barrels, [[2.4, -6.9], [-10.2, 7.6]].map(([x, z]) => ({ x, z, y: heightAt(x, z) - 0.02, s: 0.9 })), rand);
