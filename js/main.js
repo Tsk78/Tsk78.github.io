@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { loadPremium, realify, collectLit, GradeShader } from './premium.js';
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
@@ -51,10 +53,13 @@ composer.addPass(ascii);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+const grade = new ShaderPass(GradeShader);
+composer.addPass(grade);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  grade.uniforms.uRes.value.set(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   // keep the world framed on portrait phones
   camera.fov = innerWidth < innerHeight ? 44 : CONFIG.camera.fov;
@@ -400,7 +405,9 @@ function introCamera(outPos, outLook) {
 // ------------------------------------------------------------ boot
 async function boot() {
   resize();
-  world = await buildWorld(scene, loader, CONFIG.quality, (p) => { progress = Math.max(progress, p * 0.8); barEl.style.width = `${Math.round(progress * 100)}%`; });
+  const bar = (p) => { progress = Math.max(progress, p); barEl.style.width = `${Math.round(progress * 100)}%`; };
+  if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.25)).catch((e) => console.warn('textures', e));
+  world = await buildWorld(scene, loader, CONFIG.quality, (p) => bar(0.25 + p * 0.55));
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
   const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
@@ -423,6 +430,7 @@ async function boot() {
   const stoneGltf = await loader.loadAsync('assets/medieval/rock_single_E.gltf');
   const stone = stoneGltf.scene; stone.scale.set(3.4, 4.2, 3.4);
   stone.position.set(STONE_POS.x, heightAt(STONE_POS.x, STONE_POS.z) - 0.05, STONE_POS.z);
+  realify(stone, true);
   stone.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
   scene.add(stone);
   STONE_POS.y = stone.position.y + 0.65;
@@ -433,6 +441,7 @@ async function boot() {
   world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
 
   ascii.collect();
+  collectLit(scene);
   if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); }
   if (params.get('view') === 'wide') OFF.set(0, 34, 36);
   knight.update(0);
@@ -499,6 +508,7 @@ function frame(now) {
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   camera.lookAt(camLook);
 
+  grade.uniforms.uTime.value = now * 0.001;
   composer.render(dt);
   stats.frames++; stats.ms += performance.now() - f0;
   adaptQuality(raw);
@@ -522,6 +532,7 @@ function adaptQuality(raw) {
   } else {
     if (world.env.grass) world.env.grass.geometry.instanceCount = Math.floor(world.env.grass.geometry.instanceCount / 2);
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+    grade.enabled = false;
   }
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SHARED } from './world.js';
+import { ENV, setEnvIntensity } from './premium.js';
 
 // Day/night cycle. Phase p runs 0..1: 0 midnight, 0.25 sunrise, 0.5 noon,
 // 0.75 sunset. One shadow-casting key light follows whichever of the sun or
@@ -70,7 +71,7 @@ export class DayNight {
     } else {
       key.position.copy(focus).addScaledVector(moonDir, 60);
       key.color.copy(PAL.moon);
-      key.intensity = 2.2 * smooth(moonEl, 0.0, 0.3);
+      key.intensity = (ENV.night ? 0.9 : 2.2) * smooth(moonEl, 0.0, 0.3);
     }
     key.target.position.copy(focus); key.target.updateMatrixWorld();
 
@@ -88,7 +89,7 @@ export class DayNight {
     SHARED.uSunCol.value.copy(rising ? PAL.sunDawn : PAL.sunLow).lerp(PAL.sunHigh, smooth(sunEl, 0, 0.5)).multiplyScalar(smooth(sunEl, -0.08, 0.05));
     const fog = lerpC(PAL.horNight, hor, 0.85, this.tmp.a).multiplyScalar(0.55 + 0.25 * day);
     SHARED.uFogColor.value.copy(fog);
-    SHARED.uFogDensity.value = 0.016 - 0.005 * day;
+    SHARED.uFogDensity.value = ENV.night ? 0.014 - 0.0085 * day : 0.016 - 0.005 * day;
     this.scene.fog.color.copy(fog); this.scene.fog.density = SHARED.uFogDensity.value;
     this.scene.background.copy(fog);
 
@@ -97,8 +98,16 @@ export class DayNight {
     lerpC(PAL.hemiGroundNight, PAL.hemiGroundDay, day, this.env.hemi.groundColor);
     const wx = this.weather || { flash: 0, rain: 0 };
     const gloom = 1 - 0.3 * smooth(wx.rain, 0.3, 0.8);              // storms darken the valley
-    this.env.hemi.intensity = (0.75 + 1.1 * day) * gloom + wx.flash * 7;
-    if (this.env.ground) this.env.ground.material.color.setScalar(1 + 1.0 * day);
+    const real = !!ENV.night;
+    this.env.hemi.intensity = ((0.75 + 1.1 * day) * gloom + wx.flash * 7) * (real ? 0.2 + 0.15 * day : 1);
+    if (this.env.ground) this.env.ground.material.color.setScalar(real ? 1 : 1 + 1.0 * day);
+    // image-based light from the HDR sky that matches the hour
+    if (real) {
+      const low = dusk > 0.45 ? (rising ? 'dawn' : 'sunset') : null;
+      const name = low || (day > 0.5 ? 'park' : 'night');
+      if (this.scene.environment !== ENV[name]) this.scene.environment = ENV[name];
+      setEnvIntensity((0.035 + 0.95 * day + 0.25 * dusk) * gloom + wx.flash * 2);
+    }
 
     // raw things, lamps, stars, the ASCII filter and exposure
     SHARED.uLight.value = (1 + 2.6 * day) * gloom + wx.flash * 3;
@@ -106,10 +115,10 @@ export class DayNight {
     const lampOn = smooth(night, 0.25, 0.7);
     this.env.lamp.value = lampOn;
     this.env.flameMat.emissiveIntensity = 0.4 + 2.8 * lampOn;
-    if (this.hero) this.hero.intensity = 12 * (0.2 + 0.8 * night);
+    if (this.hero) this.hero.intensity = (ENV.night ? 4 : 12) * (0.2 + 0.8 * night);
     this.ascii.mat.uniforms.uGain.value = 3.4 - 1.35 * day;
     if (this.bloom) this.bloom.strength = this.bloomBase * (1 - 0.5 * day);
-    this.renderer.toneMappingExposure = 1.45 - 0.2 * day;
+    this.renderer.toneMappingExposure = 1.45 - (ENV.night ? 0.4 : 0.2) * day;
 
     // sun and moon discs, kept far away around the focus point
     this.sunMesh.position.copy(focus).addScaledVector(sunDir, 330);

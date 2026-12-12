@@ -144,7 +144,13 @@ export class AsciiPass extends Pass {
       const u = o.userData;
       const kind = u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
       if (!kind) {
-        if (!(o.material.uniforms && o.material.uniforms.uMask)) { u.maskMat = this.black; this.swaps.push(o); }
+        if (!(o.material.uniforms && o.material.uniforms.uMask)) {
+          // alpha-cut cards (leaves) keep their cut-out, or the surface behind
+          // them would lose its mask through the gaps
+          const m = o.material;
+          u.maskMat = m.alphaTest > 0 && m.map ? new THREE.MeshBasicMaterial({ color: 0, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false }) : this.black;
+          this.swaps.push(o);
+        }
         return;
       }
       u.maskMat = this.maskMats[kind];

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
+import { plantForest } from './trees.js';
 import { rawUniforms } from './ascii.js';
 
 // ----------------------------------------------------------------- layout
@@ -176,8 +178,8 @@ const FOG_GLSL = /* glsl */`
 // the bridge: a timber deck on stone piers, arched over the river
 function buildBridge(stops, clickables, buildingAt) {
   const B = BRIDGE, g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9 });
-  const stone = new THREE.MeshStandardMaterial({ color: 0x8c877c, roughness: 0.95 });
+  const wood = triMaterial('planks', { scale: 0.7, color: 0xb59a82, rough: 0.82 });
+  const stone = triMaterial('blocks', { scale: 0.55, color: 0xbab2a6, rough: 0.9 });
   const N = 14, seg = B.L / N;
   for (let i = 0; i < N; i++) {
     const s0 = -B.L / 2 + i * seg, s1 = s0 + seg, y0 = B.deck(s0), y1 = B.deck(s1);
@@ -219,6 +221,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const updaters = [];
   const clickables = [];
   const buildingAt = {};
+  const TEX_ON = !!TEX.grass;
 
   scene.background = new THREE.Color(0x05070e);
   scene.fog = new THREE.FogExp2(0x070a16, 0.016);
@@ -238,7 +241,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const SIZE = 110, SEG = quality.terrainSeg;
   const tg = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   tg.rotateX(-Math.PI / 2);
-  const pos = tg.attributes.position, colors = new Float32Array(pos.count * 3), pathA = new Float32Array(pos.count);
+  const pos = tg.attributes.position, colors = new Float32Array(pos.count * 3), pathA = new Float32Array(pos.count), splat = new Float32Array(pos.count * 2);
   const grassC = new THREE.Color(0x1d3a22), dirt = new THREE.Color(0x76654c), mud = new THREE.Color(0x2a2a30);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -254,14 +257,21 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     // bare rock on the cliff face
     const slope = heightAt(x, z - 0.5) - heightAt(x, z + 0.5);
     if (slope > 0.6) c.lerp(new THREE.Color(0x5c606b), Math.min(1, (slope - 0.6) * 1.5));
+    splat[i * 2] = dw < 3.4 ? 1 - THREE.MathUtils.smoothstep(dw, 1.2, 3.4) : 0;
+    splat[i * 2 + 1] = slope > 0.45 ? Math.min(1, (slope - 0.45) * 1.6) : 0;
+    if (TEX_ON) {   // with real textures the colour only carries broad variation (and, later, contact shadow)
+      const v = 0.86 + 0.14 * Math.sin(x * 0.13 + Math.sin(z * 0.09) * 2.0) * Math.cos(z * 0.11) + 0.06 * Math.sin(x * 0.7) * Math.cos(z * 0.5);
+      c.setRGB(v, v * (0.98 + 0.04 * Math.sin(z * 0.05)), v * 0.97);
+    }
     colors.set([c.r, c.g, c.b], i * 3);
   }
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   tg.setAttribute('aPath', new THREE.BufferAttribute(pathA, 1));
+  tg.setAttribute('aSplat', new THREE.BufferAttribute(splat, 2));
   tg.computeVertexNormals();
-  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const groundMat = TEX_ON ? terrainMaterial(SHARED) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   // roads glow faintly, like moonlit gravel, so they read at night
-  groundMat.onBeforeCompile = (sh) => {
+  if (!TEX_ON) groundMat.onBeforeCompile = (sh) => {
     sh.uniforms.uPathGlow = SHARED.uPathGlow;
     sh.vertexShader = 'attribute float aPath;\nvarying float vPath;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPath = aPath;');
     sh.fragmentShader = 'uniform float uPathGlow;\nvarying float vPath;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
@@ -479,7 +489,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     else if (textures.get(key) !== map) { map.dispose(); m.material.map = textures.get(key); }
   });
   const load = async (name) => {
-    if (!cache[name]) cache[name] = loader.loadAsync(`assets/medieval/${name}.gltf`).then((g) => { shareTextures(g.scene); return g.scene; });
+    if (!cache[name]) cache[name] = loader.loadAsync(`assets/medieval/${name}.gltf`).then((g) => { shareTextures(g.scene); realify(g.scene, /^(rock|mountain)_/.test(name)); return g.scene; });
     const src = await cache[name];
     const o = src.clone(true);
     o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
@@ -540,11 +550,32 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     await place(mts[(i + 1) % 3], x, z, { s: 8 + rand() * 4, rot: rand() * 6.28, y: heightAt(x, z) - 1 });
   }
   const forest = [[-27, -14], [-30, -2], [-26, 21], [-10, -26], [25, -27], [31, -17], [34, 2], [33, 24], [-5, 29], [17, 30], [-21, 28]];
-  for (const [x, z] of forest) await place(rand() < 0.5 ? 'trees_A_medium' : 'trees_B_medium', x, z, { s: 3.2, rot: rand() * 6.28, obstacle: 3.2 });
-  for (let i = 0; i < 26; i++) {
-    const x = (rand() - 0.5) * 58, z = -22 + rand() * 50;
-    if (distToRoad(graph, x, z) < 3.5 || inWater(x, z, 4) || Math.abs(x - riverX(z)) < 6 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
-    await place(rand() < 0.5 ? 'tree_single_A' : 'tree_single_B', x, z, { s: 2.6 + rand(), rot: rand() * 6.28, obstacle: 0.7 });
+  if (TEX_ON) {
+    // real trees: stands of pines in the woods, broadleaf trees in the meadows
+    const pines = [], broad = [];
+    for (const [x, z] of forest) {
+      for (let i = 0; i < 6; i++) {
+        const a = rand() * 6.28, r = i === 0 ? 0 : 1.2 + rand() * 2.0;
+        const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        pines.push({ x: px, y: heightAt(px, pz) - 0.1, z: pz, h: 7 + rand() * 4.5 });
+      }
+      obstacles.push({ x, z, r: 3.2 });
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = (rand() - 0.5) * 58, z = -22 + rand() * 50;
+      if (distToRoad(graph, x, z) < 3.5 || inWater(x, z, 4) || Math.abs(x - riverX(z)) < 6 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
+      broad.push({ x, y: heightAt(x, z) - 0.05, z, h: 4.5 + rand() * 2.5 });
+      obstacles.push({ x, z, r: 0.7 });
+    }
+    plantForest(scene, [['Pine Medium', 101, 9], ['Pine Medium', 2207, 9], ['Pine Large', 31, 10]], pines, rand);
+    plantForest(scene, [['Oak Medium', 77, 6], ['Aspen Medium', 9, 6], ['Oak Medium', 1234, 6]], broad, rand);
+  } else {
+    for (const [x, z] of forest) await place(rand() < 0.5 ? 'trees_A_medium' : 'trees_B_medium', x, z, { s: 3.2, rot: rand() * 6.28, obstacle: 3.2 });
+    for (let i = 0; i < 26; i++) {
+      const x = (rand() - 0.5) * 58, z = -22 + rand() * 50;
+      if (distToRoad(graph, x, z) < 3.5 || inWater(x, z, 4) || Math.abs(x - riverX(z)) < 6 || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
+      await place(rand() < 0.5 ? 'tree_single_A' : 'tree_single_B', x, z, { s: 2.6 + rand(), rot: rand() * 6.28, obstacle: 0.7 });
+    }
   }
   onProgress?.(0.65);
 
@@ -589,7 +620,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   onProgress?.(0.75);
 
   // lanterns at every stop: stone body (ASCII), warm light
-  const lanternMat = new THREE.MeshStandardMaterial({ color: 0x6a6a72, roughness: 0.9 });
+  const lanternMat = triMaterial('blocks', { scale: 1.6, color: 0x9a968e, rough: 0.9, bump: 0.6 });
   const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb060, emissive: 0xff8a2a, emissiveIntensity: 3.2 });
   const lanterns = [];
   for (const n of [0, 2, 5, 6, 7, 10, 11, 9, 1, 12]) {
@@ -622,8 +653,21 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   // -- cherry trees along the river (ASCII trunks, raw blossom strokes)
   const blossomPts = [];
   const cherrySpots = [[1, -15], [1, -6], [-1, -2], [1, 10], [-1, 16], [1, 23], [1, -21]];
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x3a2228, roughness: 1 });
-  for (const [side, z] of cherrySpots) {
+  const barkMat = triMaterial('wood', { scale: 1.4, color: 0x6a4a44, rough: 0.95, bump: 1.4 });
+  if (TEX_ON) {
+    const spots = [];
+    for (const [side, z] of cherrySpots) {
+      const x = riverX(z) + side * (RIVER_HW + 3.4), h = 5.2 + rand() * 1.4, y = heightAt(x, z) - 0.05;
+      spots.push({ x, y, z, h });
+      for (let b = 0; b < 4; b++) {
+        const a = b * 1.57 + rand();
+        blossomPts.push({ c: new THREE.Vector3(x + Math.cos(a) * h * 0.22, y + h * 0.68, z + Math.sin(a) * h * 0.22), r: h * 0.22 });
+      }
+      obstacles.push({ x, z, r: 0.7 });
+    }
+    plantForest(scene, [['Oak Medium', 5, 5.5, 'assets/tex/blossom.png'], ['Oak Medium', 61, 5.5, 'assets/tex/blossom.png'], ['Aspen Medium', 17, 5.5, 'assets/tex/blossom.png']], spots, rand);
+  }
+  for (const [side, z] of TEX_ON ? [] : cherrySpots) {
     const x = riverX(z) + side * (RIVER_HW + 3.4);
     const y0 = heightAt(x, z);
     const lean = side * -0.9;   // lean over the water
@@ -645,8 +689,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     blossomPts.push({ c: top.clone().add(new THREE.Vector3(lean * 0.4, 1.0, 0)), r: 1.7 });
     obstacles.push({ x, z, r: 0.7 });
   }
-  // blossom strokes
-  {
+  // blossom strokes (the textured world has real blossom trees instead)
+  if (!TEX_ON) {
     const per = quality.blossom, total = blossomPts.length * per;
     const g = new THREE.PlaneGeometry(0.21, 0.035);
     const off = new Float32Array(total * 3), rot = new Float32Array(total * 4), col = new Float32Array(total * 3);
@@ -686,7 +730,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   {
     const n = quality.grass;
     const blade = new THREE.BufferGeometry();
-    blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.028, 0, 0, 0.028, 0, 0, -0.016, 0.5, 0, 0.016, 0.5, 0, 0, 1, 0], 3));
+    blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.04, 0, 0, 0.04, 0, 0, -0.022, 0.5, 0, 0.022, 0.5, 0, 0, 1, 0], 3));
     blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
     const ig = new THREE.InstancedBufferGeometry().copy(blade);
     const off = new Float32Array(n * 4), rr = new Float32Array(n * 2);
@@ -703,7 +747,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       if (dr < 0.9 || (dr < 1.6 && rand() < 0.7)) continue;
       const ds = Math.hypot(x - NODES[0].x, z - NODES[0].z + 0.95);   // clearing around the sword in the stone
       if (ds < 4.2 || (ds < 6.5 && rand() < 0.75)) continue;
-      off.set([x, heightAt(x, z), z, 0.28 + rand() * 0.42], k * 4);
+      off.set([x, heightAt(x, z), z, TEX_ON ? 0.16 + rand() * 0.3 : 0.28 + rand() * 0.42], k * 4);
       rr.set([rand() * 6.28, rand()], k * 2);
       k++;
     }
@@ -724,8 +768,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + /* glsl */` varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          vec3 base = vec3(0.008, 0.025, 0.016);
-          vec3 tip = mix(vec3(0.05, 0.17, 0.12), vec3(0.17, 0.25, 0.08), smoothstep(0.86, 0.98, vR));
+          vec3 base = vec3(0.012, 0.018, 0.006);
+          vec3 tip = mix(vec3(0.085, 0.14, 0.035), vec3(0.2, 0.19, 0.075), smoothstep(0.8, 0.98, vR));
           vec3 c = mix(base, tip, vH);
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
           c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight;
@@ -909,6 +953,22 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     scene.add(pts);
   }
   onProgress?.(1);
+
+  // contact shadow: darken the ground where buildings, trees and rocks meet it
+  if (TEX_ON) {
+    const col = ground.geometry.attributes.color, gp = ground.geometry.attributes.position;
+    for (let i = 0; i < gp.count; i++) {
+      const x = gp.getX(i), z = gp.getZ(i);
+      if (Math.abs(x) > 40 || Math.abs(z) > 36) continue;
+      let ao = 1;
+      for (const o of obstacles) {
+        const d = Math.hypot(x - o.x, z - o.z) - o.r * 0.85;
+        if (d < 2.2) ao *= 1 - 0.4 * (1 - THREE.MathUtils.smoothstep(d, -0.4, 2.2));
+      }
+      if (ao < 1) col.setXYZ(i, col.getX(i) * ao, col.getY(i) * ao, col.getZ(i) * ao);
+    }
+    col.needsUpdate = true;
+  }
 
   return {
     graph, obstacles, stops, clickables, ground, buildingAt, weather,

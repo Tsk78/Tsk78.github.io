@@ -35,9 +35,11 @@ downstream. Each building is a project: walk up to it to open its card.
 | Knight loading, animation, movement | `js/knight.js` |
 | Intro timeline, input, HUD | `js/main.js` |
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
+| Real textures, HDR sky light, terrain splat, colour grade | `js/premium.js` |
+| Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather).
+stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures).
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0
@@ -46,6 +48,10 @@ stop), `?view=wide` (high camera), `?time=day|dusk|night|dawn` (hold a time), `?
   shows the older code-built armour instead.
 - Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
   (`assets/medieval/LICENSE.txt`).
+- Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0.
+- HDR skies (`assets/hdri/`): Poly Haven, CC0, via pmndrs/assets; stored as PNG.
+- Trees: [ez-tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck, MIT
+  (`vendor/ez-tree/LICENSE`), with its bark and leaf textures.
 - [three.js](https://threejs.org) r160, MIT (`vendor/three/LICENSE`).
 
 No build step. Serve the folder (e.g. `python3 -m http.server`) and open it;
