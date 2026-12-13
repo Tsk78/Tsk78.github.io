@@ -107,6 +107,7 @@ const COMPOSITE = {
       vec4 cd = w > 0.0 ? acc / w : texture2D(tColor, vUv);
       vec3 raw = texture2D(tColor, vUv).rgb;
       if (uMono > 0.5) raw = uMonoCol * dot(raw, vec3(0.3, 0.55, 0.15)) * 1.6;
+      if (mpx > 0.15 && mpx < 0.25) { gl_FragColor = vec4(raw, 1.0); return; }      // clear: real colour
       if (mpx < 0.25) { gl_FragColor = vec4(uAll > 0.0 ? dithered(raw, px, step(0.05, mpx)) : raw, 1.0); return; }
 
       vec3 ascii;
@@ -174,11 +175,13 @@ export class AsciiPass extends Pass {
     this.swaps = [];
     const grey = (v) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(v, v, v, THREE.LinearSRGBColorSpace), fog: false });
     this.black = this.black || grey(0);
-    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1) };
+    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1), clear: grey(0.2) };
+    this.hidden = [];
     this.scene.traverse((o) => {
       if (!o.isMesh && !o.isPoints) return;
       const u = o.userData;
-      const kind = u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
+      if (u.noMask) { this.hidden.push(o); return; }
+      const kind = u.clear ? 'clear' : u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
       if (!kind) {
         if (!(o.material.uniforms && o.material.uniforms.uMask)) {
           // alpha-cut cards (leaves) keep their cut-out, or the surface behind
@@ -213,12 +216,15 @@ export class AsciiPass extends Pass {
       const mats = this.swaps.map((m) => m.material);
       this.swaps.forEach((m) => { m.material = m.userData.maskMat || this.white; });
       const fog = this.scene.fog; this.scene.fog = null; this.scene.background = null;
+      const hid = this.hidden.filter((o) => o.visible);
+      hid.forEach((o) => { o.visible = false; });
       rawUniforms.uMask.value = 1;
       renderer.setRenderTarget(this.maskRT);
       renderer.setClearColor(this.skyMark || (this.skyMark = new THREE.Color().setRGB(0.1, 0.1, 0.1, THREE.LinearSRGBColorSpace)), 1); renderer.clear();   // sky marker
       renderer.render(this.scene, this.camera);
       renderer.setClearColor(0x000000, 1);
       rawUniforms.uMask.value = 0;
+      hid.forEach((o) => { o.visible = true; });
       this.swaps.forEach((m, i) => { m.material = mats[i]; });
       this.scene.fog = fog; this.scene.background = bg;
     }

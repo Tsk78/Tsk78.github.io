@@ -13,6 +13,7 @@ import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
+import { Pixie } from './pixie.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -285,6 +286,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
   if (state.mode === 'intro') { skipIntro(); return; }
   if (state.mode !== 'explore') return;
+  if (pixieTapped(e.clientX, e.clientY)) return;
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const hitB = ray.intersectObjects(world.clickables, true)[0];
@@ -348,6 +350,7 @@ const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, 
 let panelReturn = null;
 function openPanel(p, { focus = true, returnTo = null } = {}) {
   state.openStop = p.node;
+  markVisited(p);
   pEls['p-landmark'].textContent = p.landmark;
   pEls['p-title'].textContent = p.title;
   pEls['p-desc'].textContent = p.desc;
@@ -577,6 +580,118 @@ function introCamera(outPos, outLook) {
   intro.roll = s.roll;
 }
 
+// ------------------------------------------------------------ guide
+// A pixie leads the way: she flies into the sky shot, hovers by his face as
+// he wakes, leads him to the stone and circles the hilt, then in the valley
+// flies ahead to the next project he hasn't seen and waits there with a
+// little label. Tapping her (or the label) walks him over.
+let pixie;
+const VISIT_KEY = 'tsk78-visited';
+const visited = new Set();
+try { for (const id of JSON.parse(localStorage.getItem(VISIT_KEY) || '[]')) visited.add(id); } catch (e) { /* storage blocked */ }
+function markVisited(p) {
+  if (visited.has(p.id)) return;
+  visited.add(p.id);
+  try { localStorage.setItem(VISIT_KEY, JSON.stringify([...visited])); } catch (e) { /* storage blocked */ }
+  guide.cheer = 1.6;
+}
+const nextProject = () => PROJECTS.find((p) => !visited.has(p.id)) || null;
+const guide = (window.__guide = { idle: 0, cheer: 0, done: 0 });
+const tipEl = document.createElement('button');
+tipEl.type = 'button'; tipEl.id = 'pixie-tip'; tipEl.className = 'pixie-tip';
+tipEl.addEventListener('click', () => { const p = nextProject(); if (p && state.mode === 'explore') travelTo(p); });
+document.body.appendChild(tipEl);
+function pixieTapped(x, y) {
+  const s = pixie && pixie.visible && pixie.screen();
+  if (!s || Math.hypot(s.x - x, s.y - y) > 40) return false;
+  const p = nextProject();
+  if (p) travelTo(p); else guide.cheer = 1.2;
+  return true;
+}
+const _g = new THREE.Vector3(), _gr = new THREE.Vector3();
+function introPixieTarget(t, out) {
+  const head = V(LIE, 0, 0.6, 1.8);
+  if (t < T.lift) {
+    // drifts into the sky shot from the side, loops once, then comes closer
+    const side = _gr.crossVectors(intro.aim, camera.up).normalize();
+    const a = ss(t, 0.0, 2.1);
+    out.copy(head).addScaledVector(intro.aim, 4.2 - 1.8 * a).addScaledVector(side, 2.6 * (1 - a) + 0.35 * Math.sin(t * 3.2))
+      .addScaledVector(camera.up, 0.35 * Math.cos(t * 2.4) - 0.25 * a);
+    return out;
+  }
+  if (t < T.rise) return out.copy(V(LIE, 0.45, 0.85, 1.35));                       // by his face as he looks round
+  if (t < T.walk) return out.copy(V(LIE, 0.55, 1.6, 0.4));                         // hovers up as he stands
+  const K = knight.group.position;
+  if (t < T.grip) {                                                                 // leads him to the stone
+    _g.set(PULL.x - LIE.x, 0, PULL.z - LIE.z).normalize();
+    return out.copy(K).addScaledVector(_g, 1.7).setY(K.y + 1.55);
+  }
+  if (t < T.free) return out.set(STONE_POS.x + Math.cos(t * 3.4) * 0.7, STONE_POS.y + 1.0 + 0.15 * Math.sin(t * 5), STONE_POS.z + Math.sin(t * 3.4) * 0.7);
+  if (t < T.sheathe) return out.set(STONE_POS.x + Math.cos(t * 6) * 0.5, STONE_POS.y + 1.4 + (t - T.free) * 0.9, STONE_POS.z + Math.sin(t * 6) * 0.5);
+  return shoulder(out);
+}
+function shoulder(out) {
+  const K = knight.group.position;
+  _gr.set(1, 0, 0).applyQuaternion(camera.quaternion).setY(0).normalize();
+  return out.copy(K).addScaledVector(_gr, 0.75).setY(K.y + 1.95);
+}
+function updateGuide(dt) {
+  if (!pixie) return;
+  dt = Math.max(0, dt);
+  const p = nextProject();
+  let tip = '';
+  pixie.speedK = 1;
+  if (state.mode === 'intro') {
+    introPixieTarget(Math.max(0, state.introT), _g);
+    pixie.setTarget(_g, state.introT < 0.05);
+    pixie.speedK = 1.6;
+  } else if (state.mode === 'explore') {
+    const K = knight.group.position;
+    const moving = knight.moving || !!(knight.input.x || knight.input.z);
+    guide.idle = moving ? 0 : guide.idle + dt;
+    guide.cheer = Math.max(0, guide.cheer - dt);
+    if (guide.cheer > 0) {
+      // a happy loop round his head after a new project
+      const a = guide.cheer * 5;
+      pixie.setTarget(_g.set(K.x + Math.cos(a) * 0.9, K.y + 2.1 + Math.sin(a * 0.5) * 0.2, K.z + Math.sin(a) * 0.9));
+    } else if (state.openStop !== null) pixie.setTarget(shoulder(_g));
+    else if (moving && knight.path.length) {
+      // a little ahead of him along his path
+      const q = knight.path[0];
+      _g.set(q.x - K.x, 0, q.y - K.z);
+      const d = _g.length();
+      if (d > 0.01) _g.multiplyScalar(Math.min(2.0, d) / d);
+      pixie.setTarget(_g.add(K).setY(K.y + 1.9));
+    } else if (p) {
+      const N = NODES[p.node];
+      _g.set(N.x - K.x, 0, N.z - K.z);
+      const d = _g.length();
+      if (d < 9) pixie.setTarget(_gr.set(N.x, heightAt(N.x, N.z) + 2.0, N.z));     // waits over the stop
+      else {
+        // ahead of him towards it, darting back now and then to beckon
+        const beckon = Math.max(0, Math.sin(guide.idle * 1.6)) ** 6;
+        _g.multiplyScalar((3.0 - 1.8 * beckon) / d);
+        pixie.setTarget(_g.add(K).setY(K.y + 1.8 + 0.3 * beckon));
+      }
+      if (guide.idle > 0.8) tip = d < 2 ? '' : `This way ✦ ${p.title}`;
+    } else {
+      // seen everything: drifts round him
+      const a = state.t * 0.5;
+      pixie.setTarget(_g.set(K.x + Math.cos(a) * 1.3, K.y + 2.0, K.z + Math.sin(a) * 1.3));
+      guide.done += dt;
+      if (guide.done < 5 && guide.idle > 0.5) tip = 'You\'ve seen every project ✦';
+    }
+  }
+  pixie.update(reduceMotion ? dt * 0.5 : dt);
+  // the label rides above her
+  const s = tip && pixie.screen();
+  if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 60 && s.y < innerHeight - 40) {
+    if (tipEl.textContent !== tip) tipEl.textContent = tip;
+    tipEl.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y - 34).toFixed(1)}px) translate(-50%, -100%)`;
+    tipEl.classList.add('show');
+  } else tipEl.classList.remove('show');
+}
+
 // ------------------------------------------------------------ boot
 async function boot() {
   resize();
@@ -623,6 +738,7 @@ async function boot() {
   world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
 
   introFx = createIntroFx(scene, SHARED);
+  pixie = new Pixie(scene, camera);
   headBone = knight.bone('Cabeca');
   ascii.collect();
   collectColliders();
@@ -703,6 +819,7 @@ function frame(now) {
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   camera.lookAt(camLook);
+  updateGuide(dt);
   if (state.mode === 'intro') {   // intro shots set their own lens and roll
     if (Math.abs(camera.fov - intro.fov) > 1e-3) { camera.fov = intro.fov; camera.updateProjectionMatrix(); }
     if (intro.roll) camera.rotateZ(intro.roll);
