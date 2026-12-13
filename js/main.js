@@ -103,7 +103,10 @@ const burstLight = new THREE.PointLight(0xffe2a0, 0, 14, 1.5); fx.add(burstLight
 
 // sword in the stone
 let stoneSword = null;
-const STONE_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 0.95);
+// the boulder sits 0.95 m north of the first stop; the sword stands in its top,
+// on the near side, so the knight can reach the hilt from NODES[0]
+const ROCK_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 0.95);
+const STONE_POS = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 0.6);   // the sword (y: where it enters the rock)
 
 // ------------------------------------------------------------ camera
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -435,8 +438,12 @@ const T = { lift: 2.2, reveal: 3.0, glint: 3.6, look: 3.9, rise: 4.6, kneel: 5.4
   grip: 8.4, free: 9.5, raise: 9.6, sheathe: 10.4, crane: 10.8, back: 10.9, hud: 12.0, end: 13.0 };
 const LIE = new THREE.Vector3(NODES[0].x + 0.7, 0, NODES[0].z + 3.0);   // his feet; he lies head away from the stone
 const PULL = new THREE.Vector3(NODES[0].x, 0, NODES[0].z);
-const WALK_TS = Math.hypot(PULL.x - LIE.x, PULL.z - LIE.z) / (T.grip - T.walk) / 1.37;   // andar covers 1.37 m/s at 1x
+// andar's planted foot travels back at about 1.76 m/s at 1x on this knight (measured), so
+// this timeScale keeps his feet still on the ground over the walk
+const WALK_TS = Math.hypot(PULL.x - LIE.x, PULL.z - LIE.z) / (T.grip - T.walk) / 1.76;
+const HILT = () => new THREE.Vector3(STONE_POS.x, STONE_POS.y + 0.32, STONE_POS.z);   // grip of the sword in the stone
 const SEEN_KEY = 'tsk78-intro-seen';
+const FREEZE = params.has('introfreeze');   // with ?introt: hold the intro at that moment (deterministic screenshots)
 const intro = { fov: CONFIG.camera.fov, roll: 0, aim: new THREE.Vector3(0, 1, 0), aimFov: 50, aimRoll: 0, still: false, stillT: 0, next: 0 };
 let introFx, headBone;
 
@@ -448,9 +455,9 @@ const EVENTS = [
   [T.stand, () => { knight.pose.set(null, 0.6); knight.windGust(0.5); }],
   [T.walk, () => knight.fadeTo('walk', 0.25, { timeScale: WALK_TS })],
   [T.glint2, () => introFx.glint(0.5, 0.4)],
-  [T.grip, () => { knight.pos.set(PULL.x, PULL.z); knight.yaw = Math.PI; knight.fadeTo('strain', 0.3, { timeScale: 0.8 }); knight.pose.set('grip', 0.3); }],
+  [T.grip, () => { knight.pos.set(PULL.x, PULL.z); knight.yaw = Math.PI; knight.fadeTo('strain', 0.3, { timeScale: 0.8 }); knight.pose.set('grip', 0.3); knight.gripAt(HILT(), 0.3); }],
   [T.free, () => { swordToHand(); knight.windGust(1); }],
-  [T.raise, () => { knight.pose.set(null, 0.25); knight.fadeTo('raise', 0.25, { timeScale: 0.7 }); }],
+  [T.raise, () => { knight.pose.set(null, 0.25); knight.fadeTo('raise', 0.25, { timeScale: 0.7 }); knight.gripAt(null, 0.25); }],
   [T.sheathe, () => { knight.fadeTo('idle', 0.4); knight.pose.set('sheathe', 0.5); }],
   [T.back, () => { swordToBack(); knight.pose.set(null, 0.5); }],
   [T.hud, () => showHud()],
@@ -483,8 +490,9 @@ function startIntro(t0 = 0) {
   knight.pose.set(t0 < T.stand ? 'lie' : null, 0);
   LIE.y = heightAt(LIE.x, LIE.z); PULL.y = heightAt(PULL.x, PULL.z);
   aimSky();
-  introFx.start({ variant: dayNight.label, at: LIE, hilt: new THREE.Vector3(STONE_POS.x, STONE_POS.y + 0.33, STONE_POS.z) });
+  introFx.start({ variant: dayNight.label, at: LIE, hilt: HILT() });
   document.body.classList.add('intro', 'playing');
+  if (FREEZE) window.__intro = { knight, stoneSword, STONE_POS, T, state, shotAt, step: (h) => { updateIntro(h); knight.update(h); } };   // for inspecting frozen frames
 }
 function swordToHand() {
   stoneSword.visible = false; knight.handSword.visible = true;
@@ -512,7 +520,7 @@ function finishIntro(seen) {
 function skipIntro(seen = true) {
   if (state.mode !== 'intro') return;
   knight.pos.set(PULL.x, PULL.z); knight.yaw = Math.PI;
-  knight.pose.set(null, 0);
+  knight.pose.set(null, 0); knight.gripAt(null); knight.grab.w = 0;
   burst.visible = false; burstLight.intensity = 0; shake = 0;
   finishIntro(seen);
   knight.update(0);
@@ -541,7 +549,8 @@ function blendShot(a, b, u) {
 }
 function revealShot(t) {
   const u = ss(t, T.reveal, T.rise);
-  return { p: V(LIE, 0.25 + 0.2 * u, 2.3 + 1.0 * u, 2.7 + 0.3 * u), l: V(LIE, -0.1, 0, 0.3 + 0.15 * u), fov: 56, roll: 0 };
+  // high behind his head, looking down his length to the stone (in the top of frame, for the glint)
+  return { p: V(LIE, 0.25 + 0.2 * u, 2.1 + 0.6 * u, 4.0 + 0.3 * u), l: V(LIE, -0.1, 0, -1.1), fov: 56, roll: 0 };
 }
 function shotAt(t) {
   if (t < T.reveal) {
@@ -552,11 +561,13 @@ function shotAt(t) {
   }
   if (t < T.rise) return revealShot(t);
   if (t < T.walk) {
-    const u = ss(t, T.rise, T.walk);
-    return { p: V(LIE, 3.3 - 0.3 * u, 0.8, -0.1 * u), l: V(LIE, 0, 0.55 + 0.5 * ss(t, T.kneel, T.walk), -0.1), fov: 35, roll: 0 };
+    // low on his left (a drift of spider lilies fills his right side); the aim
+    // rides up his body as he sits, kneels and stands
+    const u = ss(t, T.rise, T.walk), up = ss(t, T.rise, T.walk + 0.2);
+    return { p: V(LIE, -3.7 + 0.3 * u, 0.8 + 0.25 * up, 0.35 - 0.4 * u), l: V(LIE, 0, 0.35 + 0.65 * up, 0.75 - 0.85 * up), fov: 42, roll: 0 };
   }
   const K = knight.group.position;
-  if (t < T.grip) return { p: V(K, 1.9, 1.6, 2.3), l: V(K, -0.7, 0.85, -2.6), fov: 38, roll: 0 };
+  if (t < T.grip) return { p: V(K, 1.25, 1.75, 3.6), l: V(K, -0.15, 0.9, -2.4), fov: 38, roll: 0 };
   if (t < T.sheathe) {
     const u = ss(t, T.grip, T.sheathe);
     // low hero angle from beside the boulder (the scanned one would hide him from straight ahead)
@@ -608,19 +619,22 @@ async function boot() {
   const stoneGltf = await loader.loadAsync(real ? 'assets/real/boulder_01.glb' : 'assets/medieval/rock_single_E.gltf');
   const stone = stoneGltf.scene;
   if (real) { stone.scale.set(1.15, 1.25, 1.15); stone.rotation.y = 0.8; } else stone.scale.set(3.4, 4.2, 3.4);
-  stone.position.set(STONE_POS.x, heightAt(STONE_POS.x, STONE_POS.z) - 0.05, STONE_POS.z);
+  stone.position.set(ROCK_POS.x, heightAt(ROCK_POS.x, ROCK_POS.z) - 0.05, ROCK_POS.z);
   if (real) {   // sit the boulder's base on the ground
     const bb = new THREE.Box3().setFromObject(stone);
     stone.position.y += stone.position.y - 0.12 - bb.min.y;
   } else realify(stone, true);
   stone.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } });
   scene.add(stone);
-  STONE_POS.y = real ? new THREE.Box3().setFromObject(stone).max.y - 0.12 : stone.position.y + 0.65;
+  // the sword goes in where the rock's surface is, above STONE_POS
+  stone.updateMatrixWorld(true);
+  const top = new THREE.Raycaster(new THREE.Vector3(STONE_POS.x, 10, STONE_POS.z), new THREE.Vector3(0, -1, 0)).intersectObject(stone, true)[0];
+  STONE_POS.y = (top ? top.point.y : new THREE.Box3().setFromObject(stone).max.y) - 0.05;
   stoneSword = makeSword();
   stoneSword.rotation.z = Math.PI;                         // blade straight down into the rock
-  stoneSword.position.set(STONE_POS.x, STONE_POS.y + 0.42, STONE_POS.z);
+  stoneSword.position.set(STONE_POS.x, STONE_POS.y + 0.32, STONE_POS.z);
   scene.add(stoneSword);
-  world.obstacles.push({ x: STONE_POS.x, z: STONE_POS.z, r: 0.9 });
+  world.obstacles.push({ x: ROCK_POS.x, z: ROCK_POS.z, r: 0.9 });
 
   introFx = createIntroFx(scene, SHARED);
   headBone = knight.bone('Cabeca');
@@ -633,7 +647,8 @@ async function boot() {
   dayNight.update(0, knight.group.position);
   // return visitors start at the walk (?intro replays it all); reduced motion
   // gets the sky as a still, then a cut; ?skip and ?at go straight to play;
-  // ?introt=<s> jumps to that time in the intro (for screenshots)
+  // ?introt=<s> jumps to that time in the intro (for screenshots; add
+  // &introfreeze to hold it there)
   let seen = false;
   try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch (e) { /* storage blocked */ }
   if (params.has('skip') || params.has('at')) { startIntro(); skipIntro(false); }
@@ -665,9 +680,11 @@ function frame(now) {
   const dt = Math.min(0.1, raw);
   state.t += dt;
   // the intro runs on the wall clock, so slow devices don't get a longer one
-  if (state.mode === 'intro') updateIntro(Math.min(0.25, raw));
+  const held0 = FREEZE && state.mode === 'intro';
+  if (state.mode === 'intro') updateIntro(held0 ? 0 : Math.min(0.25, raw));
   if (state.mode === 'explore') readKeys();
-  knight.update(dt);
+  knight.update(held0 ? 0 : dt);
+  if (held0) shake = 0;
   dayNight.update(dt, knight.group.position);
   SHARED.uKnight.value.copy(knight.group.position);
   headBone.getWorldPosition(SHARED.uKnightHead.value);

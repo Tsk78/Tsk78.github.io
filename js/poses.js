@@ -131,3 +131,29 @@ export class PoseLayer {
     if (this.t >= 1 && !Object.keys(this.to).length) { this.active = false; this.root.rotation.set(0, 0, 0); this.root.position.set(0, 0, 0); }
   }
 }
+
+// Two-bone reach (shoulder, elbow, wrist) toward a world point, the elbow
+// bending toward `pole`. Run after the skeleton's world matrices are current;
+// w blends from the incoming pose (0) to the solved one (1).
+const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _W = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _Ed = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _wq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _id = new THREE.Quaternion();
+function turnWorld(bone, from, to, w) {
+  _q.setFromUnitVectors(from.normalize(), to.normalize());
+  if (w < 1) _q.slerp(_id, 1 - w);
+  bone.getWorldQuaternion(_wq); bone.parent.getWorldQuaternion(_pq);
+  bone.quaternion.copy(_pq.invert().multiply(_q.multiply(_wq)));
+  bone.updateMatrixWorld(true);
+}
+export function reach(upper, lower, end, target, pole, w = 1) {
+  upper.getWorldPosition(_S); lower.getWorldPosition(_E); end.getWorldPosition(_W);
+  const l1 = _S.distanceTo(_E), l2 = _E.distanceTo(_W);
+  _d.subVectors(target, _S);
+  const d = THREE.MathUtils.clamp(_d.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-3);
+  _d.normalize();
+  _n.subVectors(pole, _S); _n.addScaledVector(_d, -_n.dot(_d)).normalize();
+  const a = Math.acos(THREE.MathUtils.clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+  _Ed.copy(_S).addScaledVector(_d, l1 * Math.cos(a)).addScaledVector(_n, l1 * Math.sin(a));
+  turnWorld(upper, _E.sub(_S), _Ed.sub(_S), w);
+  lower.getWorldPosition(_E); end.getWorldPosition(_W);
+  turnWorld(lower, _W.sub(_E), _d.subVectors(target, _E), w);
+}
