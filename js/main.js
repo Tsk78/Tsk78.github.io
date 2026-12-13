@@ -736,7 +736,12 @@ async function boot() {
   const tq = (params.get('time') || '').toLowerCase();
   const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.74 }[tq];
   if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
-  else { dayNight.fromClock(); dayNight.setMode('hold'); }   // the visitor's own time; held still during the intro
+  else {
+    // opens at night (moon, stars, fireflies); ?time=local uses the visitor's own clock instead.
+    // Held still during the intro, then the cycle carries on from there.
+    if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.06;
+    dayNight.setMode('hold');
+  }
   setTimeLabel();
 
   // stone with the sword in it
