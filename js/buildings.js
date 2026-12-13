@@ -29,26 +29,41 @@ function greyscale(t) {
 }
 const MATS = new Map();
 
-export async function loadBuildingMats() {
-  await Promise.all(Object.keys(TILE).map(async (k) => {
+// The 2k sets are big (about 21 MB), so they stream: loadBuildingMats()
+// returns at once, every material starts as a flat colour close to its
+// texture's average, and each set is attached when it arrives (materials made
+// later pick it up straight away). `buildingMatsReady` resolves when all are in.
+const AVG = { churchstone: 0x8a8379, towerstone: 0x807c74, beam: 0x6a5440, plaster: 0xd8d2c6, slate: 0x50535a, tiles: 0xa0553c, cobble: 0x7a766e, boards: 0x76675a, thatch: 0xa48a60, found: 0x7c776e, door: 0x664e38 };
+export let buildingMatsReady = Promise.resolve();
+export function loadBuildingMats() {
+  buildingMatsReady = Promise.all(Object.keys(TILE).map(async (k) => {
     const [c, n, arm] = await Promise.all(['c', 'n', 'arm'].map((s) => TL.loadAsync(`assets/tex/hq/${k}_${s}.jpg`)));
     for (const t of [c, n, arm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; }
     c.colorSpace = THREE.SRGBColorSpace;
     TEXS[k] = { c: GREY.has(k) ? greyscale(c) : c, n, arm };
-  }));
+    for (const [key, m] of MATS) if (key.startsWith(k + '|')) dress(m, k);
+  })).catch((e) => console.warn('building textures', e));
+  return buildingMatsReady;
+}
+function dress(m, k) {
+  const t = TEXS[k];
+  m.map = t.c; m.normalMap = t.n; m.roughnessMap = t.arm; m.aoMap = t.arm;
+  m.color.copy(m.userData.tint);
+  m.needsUpdate = true;
 }
 
 export function pbr(k, { tint = 0xffffff, rough = 1, normal = 1.2, side = THREE.FrontSide } = {}) {
   const key = [k, tint, rough, normal, side].join('|');
   if (!MATS.has(key)) {
-    const t = TEXS[k];
     const m = new THREE.MeshStandardMaterial({
-      map: t.c, normalMap: t.n, normalScale: new THREE.Vector2(normal, -normal),
-      roughnessMap: t.arm, aoMap: t.arm, aoMapIntensity: 1, roughness: rough, metalness: 0, color: tint, side,
+      normalScale: new THREE.Vector2(normal, -normal), aoMapIntensity: 1, roughness: rough, metalness: 0, side,
+      color: new THREE.Color(AVG[k]).multiply(new THREE.Color(tint)),
     });
+    m.userData.tint = new THREE.Color(tint);
     m.userData.tile = TILE[k];
     m.userData.grain = k === 'beam' || k === 'boards' || k === 'door';
     MATS.set(key, m);
+    if (TEXS[k]) dress(m, k);
   }
   return MATS.get(key);
 }

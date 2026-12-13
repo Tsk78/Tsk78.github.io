@@ -571,7 +571,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const at = (grp, lx, lz, ly = 0) => grp.localToWorld(new THREE.Vector3(lx, ly, lz));
   const block = (grp, pts) => { for (const [lx, lz, r] of pts) { const p = at(grp, lx, lz); obstacles.push({ x: p.x, z: p.z, r }); } };
   if (TEX_ON) {
-    await loadBuildingMats();
+    loadBuildingMats();                 // streams in; buildings start as flat colours
     const door = pieceMesh((await loadPieces(loader, 'large_castle_door', { whole: true }))[0]);
     const towerA = sited(buildTower('roof'), -12.6, -5, face(-12.6, -5, 5), 5); block(towerA, [[0, 0, 2.5]]);
     const towerB = sited(buildTower('signal'), -12.2, 10.4, face(-12.2, 10.4, 6), 6); block(towerB, [[0, 0, 2.5]]);
@@ -708,9 +708,37 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   }
   onProgress?.(0.75);
 
-  // scanned rocks, ground cover and a few real props (textured world only)
+  // their footprints are known now; the props themselves come later
+  if (TEX_ON) for (const [x, z, r] of [[2.4, -6.9, 0.45], [-10.2, 7.6, 0.45], [-6.8, 9.2, 0.6]]) obstacles.push({ x, z, r });
+
+  // scanned rocks, ground cover and a few real props (textured world only).
+  // About 13 MB of models, none needed for the intro's first shots, so this
+  // runs after buildWorld returns (world.more()), with its own random stream
+  // so the layout doesn't depend on timing.
+  const moreProps = async () => {
+  const rand = (() => { let s = 7654321; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   if (TEX_ON) {
-    const rocks = [...await loadPieces(loader, 'rock_moss_set_01'), ...await loadPieces(loader, 'rock_moss_set_02')];
+    // start every download at once; the awaits below then mostly find them done
+    const pending = {
+      rock_moss_set_01: loadPieces(loader, 'rock_moss_set_01'),
+      rock_moss_set_02: loadPieces(loader, 'rock_moss_set_02'),
+      fern_02: loadPieces(loader, 'fern_02'),
+      nettle_plant: loadPieces(loader, 'nettle_plant'),
+      shrub_04: loadPieces(loader, 'shrub_04'),
+      dandelion_01: loadPieces(loader, 'dandelion_01'),
+      spider_lily: loadPieces(loader, 'spider_lily'),
+      wooden_barrels_01: loadPieces(loader, 'wooden_barrels_01'),
+      wicker_basket_01: loadPieces(loader, 'wicker_basket_01', { whole: true }),
+      wine_barrel_01: loadPieces(loader, 'wine_barrel_01', { whole: true }),
+      wooden_crate_02: loadPieces(loader, 'wooden_crate_02', { whole: true }),
+      wooden_bucket_01: loadPieces(loader, 'wooden_bucket_01', { whole: true }),
+      wooden_lantern_01: loadPieces(loader, 'wooden_lantern_01', { whole: true }),
+      stone_fire_pit: loadPieces(loader, 'stone_fire_pit'),
+      tree_stump_01: loadPieces(loader, 'tree_stump_01'),
+    };
+    const get = (n) => pending[n];
+
+    const rocks = [...await get('rock_moss_set_01'), ...await get('rock_moss_set_02')];
     plantPieces(scene, rocks, rockSpots.map((r) => {
       const piece = Math.floor(rand() * rocks.length), sz = rocks[piece].size;
       return { ...r, piece, s: r.w / Math.max(sz.x, sz.z) };
@@ -729,12 +757,12 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const meadow = () => [-22 + rand() * 44, -20 + rand() * 40];
     const nearTrees = () => { const o = obstacles[Math.floor(rand() * obstacles.length)]; const a = rand() * 6.28, r = o.r + 0.3 + rand() * 2.5; return [o.x + Math.cos(a) * r, o.z + Math.sin(a) * r]; };
     const lite = quality.grass < 80000 ? 0.5 : 1.6;
-    plantPieces(scene, await loadPieces(loader, 'fern_02'), scatter(260 * lite, nearTrees, 1.4, () => 0.6 + rand() * 0.6), rand, { shadow: false });
-    plantPieces(scene, await loadPieces(loader, 'nettle_plant'), scatter(220 * lite, () => (rand() < 0.5 ? nearTrees() : meadow()), 1.2, () => 0.8 + rand() * 0.6), rand, { shadow: false });
-    plantPieces(scene, await loadPieces(loader, 'shrub_04'), scatter(120 * lite, nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
-    plantPieces(scene, await loadPieces(loader, 'dandelion_01'), scatter(420 * lite, meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
+    plantPieces(scene, await get('fern_02'), scatter(260 * lite, nearTrees, 1.4, () => 0.6 + rand() * 0.6), rand, { shadow: false });
+    plantPieces(scene, await get('nettle_plant'), scatter(220 * lite, () => (rand() < 0.5 ? nearTrees() : meadow()), 1.2, () => 0.8 + rand() * 0.6), rand, { shadow: false });
+    plantPieces(scene, await get('shrub_04'), scatter(120 * lite, nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
+    plantPieces(scene, await get('dandelion_01'), scatter(420 * lite, meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
     // red spider lilies in drifts: along both river banks, round the pond, and a few meadow patches
-    const lilies = (await loadPieces(loader, 'spider_lily')).filter((p) => /clump/.test(p.name));
+    const lilies = (await get('spider_lily')).filter((p) => /clump/.test(p.name));
     if (lilies.length) {
       const drift = (cx, cz, n, r) => () => { const a = rand() * 6.28, d = Math.sqrt(rand()) * r; return [cx + Math.cos(a) * d * 1.6, cz + Math.sin(a) * d]; };
       const spots = [];
@@ -758,13 +786,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       plantPieces(scene, lilies, spots, rand, { shadow: false });
     }
     // props: barrels and a chest by the market, a fire pit by the signal tower, stumps
-    const barrels = (await loadPieces(loader, 'wooden_barrels_01')).filter((p) => /barrel0/.test(p.name));
+    const barrels = (await get('wooden_barrels_01')).filter((p) => /barrel0/.test(p.name));
     plantPieces(scene, barrels, [[2.4, -6.9], [-10.2, 7.6]].map(([x, z]) => ({ x, z, y: heightAt(x, z) - 0.02, s: 0.9 })), rand);
     // the market: baskets of apples, onions and sweet potatoes on the stall
     // tables, wine barrels and crates in the arcade
     const { market, church, at } = world_extra;
     if (market) {
-      const basket = await loadPieces(loader, 'wicker_basket_01', { whole: true });
+      const basket = await get('wicker_basket_01');
       const produce = await Promise.all(['food_apple_01', 'yellow_onion', 'sweet_potato'].map((n) => loadPieces(loader, n, { whole: true })));
       const bSpots = [], fSpots = [[], [], []];
       let k = 0;
@@ -786,22 +814,22 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       }
       plantPieces(scene, basket, bSpots, rand);
       produce.forEach((pc, i) => plantPieces(scene, pc, fSpots[i], rand, { shadow: false }));
-      const wine = await loadPieces(loader, 'wine_barrel_01', { whole: true });
-      const crate = await loadPieces(loader, 'wooden_crate_02', { whole: true });
-      const bucket = await loadPieces(loader, 'wooden_bucket_01', { whole: true });
+      const wine = await get('wine_barrel_01');
+      const crate = await get('wooden_crate_02');
+      const bucket = await get('wooden_bucket_01');
       const W = (lx, lz, ly = 0.15) => at(market, lx, lz, ly);
       plantPieces(scene, wine, [[-2.2, -1.35], [-1.45, -1.4]].map(([lx, lz]) => { const p = W(lx, lz); return { x: p.x, y: p.y, z: p.z, s: 1, rot: rand() * 6 }; }), rand);
       plantPieces(scene, crate, [[2.2, -1.3, 0.15], [2.2, -1.3, 0.62]].map(([lx, lz, ly]) => { const p = W(lx, lz, ly); return { x: p.x, y: p.y, z: p.z, s: 1, rot: market.rotation.y + Math.PI / 2 + (ly > 0.3 ? 0.15 : 0) }; }), rand);
       plantPieces(scene, bucket, [[0.9, 1.5], [-2.9, 2.1]].map(([lx, lz]) => { const p = W(lx, lz); return { x: p.x, y: p.y, z: p.z, s: 1, rot: rand() * 6 }; }), rand);
     }
     if (church) {
-      const lantern = await loadPieces(loader, 'wooden_lantern_01', { whole: true });
+      const lantern = await get('wooden_lantern_01');
       plantPieces(scene, lantern, [[-1.5, 3.25], [1.5, 3.25]].map(([lx, lz]) => { const p = at(church, lx, lz, 0.35); return { x: p.x, y: p.y, z: p.z, s: 1.4, rot: church.rotation.y }; }), rand);
     }
-    plantPieces(scene, await loadPieces(loader, 'stone_fire_pit'), [{ x: -6.8, z: 9.2, y: heightAt(-6.8, 9.2) - 0.04, s: 0.75 }], rand);
-    plantPieces(scene, await loadPieces(loader, 'tree_stump_01'), scatter(5, meadow, 2.5, () => 0.6 + rand() * 0.3), rand);
-    for (const [x, z, r] of [[2.4, -6.9, 0.45], [-10.2, 7.6, 0.45], [-6.8, 9.2, 0.6]]) obstacles.push({ x, z, r });
+    plantPieces(scene, await get('stone_fire_pit'), [{ x: -6.8, z: 9.2, y: heightAt(-6.8, 9.2) - 0.04, s: 0.75 }], rand);
+    plantPieces(scene, await get('tree_stump_01'), scatter(5, meadow, 2.5, () => 0.6 + rand() * 0.3), rand);
   }
+  };
 
   // lanterns at every stop: stone body (ASCII), warm light
   const lanternMat = triMaterial('blocks', { scale: 1.6, color: 0x9a968e, rough: 0.9, bump: 0.6 });
@@ -1177,6 +1205,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   return {
     graph, obstacles, stops, clickables, ground, buildingAt, weather, textured: TEX_ON,
+    more: moreProps,
     env: Object.assign(env, { hemi, key: moon, lamp: flameMat.userData.lamp, flameMat, ground }),
     update(dt, t) { SHARED.uTime.value = t; updaters.forEach((u) => u(dt, t)); },
   };

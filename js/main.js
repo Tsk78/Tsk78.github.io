@@ -14,6 +14,7 @@ import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { Pixie } from './pixie.js';
+import { buildingMatsReady } from './buildings.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -695,9 +696,13 @@ function updateGuide(dt) {
 // ------------------------------------------------------------ boot
 async function boot() {
   resize();
-  const bar = (p) => { progress = Math.max(progress, p); barEl.style.width = `${Math.round(progress * 100)}%`; };
+  const bar = (p) => { progress = Math.max(progress, p); window.__loadP = progress; barEl.style.width = `${Math.round(progress * 100)}%`; };
+  const step = (m) => { window.__loadMsg = m; };
+  step('Painting the sky');
   if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.25)).catch((e) => console.warn('textures', e));
-  world = await buildWorld(scene, loader, CONFIG.quality, (p) => bar(0.25 + p * 0.55));
+  step('Growing the grass');
+  world = await buildWorld(scene, loader, CONFIG.quality, (p) => { bar(0.25 + p * 0.55); if (p > 0.6) step('Calling the pixie'); });
+  step('Waking the knight');
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
   const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
@@ -768,6 +773,26 @@ async function boot() {
   renderer.compile(scene, camera);
   last = performance.now();
   requestAnimationFrame(frame);
+  loadTheRest();
+}
+
+// The cutscene starts as soon as the valley's bones are in; the scanned props
+// and the buildings' 2k textures (about 34 MB) stream in behind it, and the
+// ASCII masks and camera colliders are refreshed when they land.
+async function loadTheRest() {
+  const chip = Object.assign(document.createElement('p'), { className: 'bgload', textContent: 'Loading the valley…' });
+  chip.setAttribute('role', 'status');
+  document.body.appendChild(chip);
+  try {
+    await Promise.all([world.more ? world.more() : null, buildingMatsReady]);
+  } catch (e) { console.warn('extras', e); }
+  ascii.collect();
+  collectColliders();
+  collectLit(scene);
+  if (dayNight.env !== undefined) dayNight.update(0, knight.group.position);
+  window.__allLoaded = true;
+  chip.classList.add('done');
+  setTimeout(() => chip.remove(), 1200);
 }
 
 // ------------------------------------------------------------ loop

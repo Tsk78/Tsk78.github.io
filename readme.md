@@ -35,6 +35,8 @@ downstream. Each building is a project: walk up to it to open its card.
 | Cell size, quality, camera, glow | `js/config.js` |
 | Map layout, river, roads, buildings, trees | `js/world.js` |
 | Knight loading, animation, movement | `js/knight.js` |
+| Pixie guide (leads the intro, then flies to the next unseen project) | `js/pixie.js`, guide section of `js/main.js` |
+| Loading screen (dithered night scene, pixie follows the cursor) | `js/loader.js` |
 | Intro timeline, input, HUD | `js/main.js` |
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 | Real textures, HDR sky light, terrain splat, colour grade | `js/premium.js` |
