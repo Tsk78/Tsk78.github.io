@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
-import { PoseLayer } from './poses.js';
+import { PoseLayer, reach } from './poses.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -138,6 +138,7 @@ class Cape {
 }
 
 // ------------------------------------------------------------------ knight
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3();
 export class Knight3D {
   async load(loader) {
     const gltf = await loader.loadAsync(USE_GLB ? 'assets/knight/knight.glb' : 'assets/knight/body.glb');
@@ -177,6 +178,7 @@ export class Knight3D {
     this.canStand = () => true;
     this.spin = 0;                 // extra yaw used by the intro twirl
     this.pose = new PoseLayer(root); // procedural poses (lying, getting up) over the clips
+    this.grab = { at: null, w: 0, want: 0 };   // both hands on a hilt (intro): see gripAt()
     this.capeMesh = this.root.getObjectByName('Cape');   // knight.glb's skinned cape
     this.gust = 0;
     this.lastPos = new THREE.Vector3();
@@ -296,6 +298,10 @@ export class Knight3D {
     this.backSword = this.root.getObjectByName('Sword_Back');
     this.handSword = this.root.getObjectByName('Sword_Hand');
     this.handSword.visible = false;
+    // the export left the hand sword a metre down the arm from Mao_D; seat its
+    // grip in the fist, blade along the hand (as build_knight.py meant, and as
+    // the code-built knight does)
+    this.handSword.position.set(0, 0.07, 0); this.handSword.quaternion.identity();
     const tip = this.root.getObjectByName('Sword_Tip');
     this.tipLocal = tip ? tip.position.clone() : new THREE.Vector3(0, 1.1, 0);
     this.root.traverse((m) => {
@@ -346,6 +352,33 @@ export class Knight3D {
     return d;
   }
   windGust(a = 1) { this.gust = Math.max(this.gust, a); }
+  // put both hands on a hilt at a world point (null lets go); blends over `dur`
+  gripAt(point, dur = 0.3) { if (point) this.grab.at = point.clone(); this.grab.want = point ? 1 : 0; this.grab.dur = dur; }
+
+  // a procedural pose blending through the ground (sitting up, kneeling):
+  // lift the whole skeleton until feet and knees clear it
+  keepAboveGround() {
+    let lift = 0;
+    for (const [n, clear] of [['Pe_E', 0.07], ['Pe_D', 0.07], ['Canela_E', 0.06], ['Canela_D', 0.06]]) {
+      const v = this.bone(n).getWorldPosition(_v);
+      lift = Math.max(lift, heightAt(v.x, v.z) + clear - v.y);
+    }
+    if (lift > 0) { this.root.position.y += lift; this.root.updateMatrixWorld(true); }
+  }
+  holdHilt(dt) {
+    const g = this.grab;
+    g.w += Math.sign(g.want - g.w) * Math.min(Math.abs(g.want - g.w), dt / (g.dur || 0.3));
+    if (g.w <= 0 || !g.at) return;
+    const w = g.w * g.w * (3 - 2 * g.w);
+    // right hand by the guard, left above it; wrists sit a hand's width short of the grip
+    const toMe = _v.set(this.group.position.x - g.at.x, 0, this.group.position.z - g.at.z).normalize();
+    const side = _v2.set(Math.cos(this.group.rotation.y), 0, -Math.sin(this.group.rotation.y));   // his left
+    for (const [s, dy, sx] of [['D', -0.05, -1], ['E', 0.05, 1]]) {
+      const t = _t.copy(g.at).addScaledVector(toMe, 0.07).addScaledVector(side, 0.035 * sx); t.y += dy;
+      const elbow = this.bone('Antebraco_' + s).getWorldPosition(_p).addScaledVector(side, 0.25 * sx); elbow.y -= 0.3;
+      reach(this.bone('Braco_' + s), this.bone('Antebraco_' + s), this.bone('Mao_' + s), t, elbow, w);
+    }
+  }
 
   update(dt) {
     this.pose.before();
@@ -392,6 +425,8 @@ export class Knight3D {
     this.group.position.set(this.pos.x, walkHeight(this.pos.x, this.pos.y), this.pos.y);
     this.group.rotation.y = this.yaw + this.spin;
     this.group.updateMatrixWorld(true);
+    if (this.pose.active) this.keepAboveGround();
+    this.holdHilt(dt);
 
     // lying flat (intro) he is on top of the cape: hide it; the cloth starts
     // again from his shoulders once he sits up
