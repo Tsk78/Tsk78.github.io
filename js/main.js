@@ -620,7 +620,7 @@ function pixieTapped(x, y) {
   if (p) travelTo(p); else guide.cheer = 1.2;
   return true;
 }
-const _g = new THREE.Vector3(), _gr = new THREE.Vector3();
+const _g = new THREE.Vector3(), _gr = new THREE.Vector3(), _gd = new THREE.Vector3();
 function introPixieTarget(t, out) {
   const head = V(LIE, 0, 0.6, 1.8);
   if (t < T.lift) {
@@ -635,8 +635,9 @@ function introPixieTarget(t, out) {
   if (t < T.walk) return out.copy(V(LIE, 0.55, 1.6, 0.4));                         // hovers up as he stands
   const K = knight.group.position;
   if (t < T.grip) {                                                                 // leads him to the stone
-    _g.set(PULL.x - LIE.x, 0, PULL.z - LIE.z).normalize();
-    return out.copy(K).addScaledVector(_g, 1.7).setY(K.y + 1.55);
+    const dir = _gd.set(PULL.x - LIE.x, 0, PULL.z - LIE.z).normalize();          // (out may be _g: keep the direction apart)
+    // a little to his side and above head height, so the over-shoulder camera sees her
+    return out.copy(K).addScaledVector(dir, 1.9).addScaledVector(_gr.set(-dir.z, 0, dir.x), 0.55).setY(K.y + 2.15);
   }
   if (t < T.free) return out.set(STONE_POS.x + Math.cos(t * 3.4) * 0.7, STONE_POS.y + 1.0 + 0.15 * Math.sin(t * 5), STONE_POS.z + Math.sin(t * 3.4) * 0.7);
   if (t < T.sheathe) return out.set(STONE_POS.x + Math.cos(t * 6) * 0.5, STONE_POS.y + 1.4 + (t - T.free) * 0.9, STONE_POS.z + Math.sin(t * 6) * 0.5);
@@ -694,6 +695,11 @@ function updateGuide(dt) {
       if (guide.done < 5 && guide.idle > 0.5) tip = 'You\'ve seen every project ✦';
     }
   }
+  // never right in the lens
+  _g.subVectors(pixie.target, camera.position);
+  if (_g.length() < 1.8) pixie.target.copy(camera.position).addScaledVector(_g.normalize(), 1.8);
+  // first frame, or a jump (skip, ?introt): put her there rather than fly in from far away
+  if (!guide.placed || pixie.pos.distanceTo(pixie.target) > 14) { pixie.setTarget(pixie.target, true); guide.placed = true; }
   pixie.update(reduceMotion ? dt * 0.5 : dt);
   // the label rides above her
   const s = tip && pixie.screen();
@@ -757,7 +763,7 @@ async function boot() {
   world.obstacles.push({ x: ROCK_POS.x, z: ROCK_POS.z, r: 0.9 });
 
   introFx = createIntroFx(scene, SHARED);
-  pixie = new Pixie(scene, camera);
+  pixie = window.__pixie = new Pixie(scene, camera);
   headBone = knight.bone('Cabeca');
   ascii.collect();
   collectColliders();

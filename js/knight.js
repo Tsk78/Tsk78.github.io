@@ -12,7 +12,7 @@ import { PoseLayer, reach } from './poses.js';
 // local +Y points toward its child.
 
 export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar' };
-const WALK = 1.7, RUN = 3.9, FAST = 5.2;           // m/s (clips cover 1.37 and 3.3 m/s at 1x)
+const WALK = 1.7, RUN = 3.9, FAST = 5.2;           // m/s (at 1x the walk clip covers 1.76 m/s on this knight, measured; the run 3.3)
 const HEIGHT = 1.86;
 // The Blender-built knight (assets/knight/knight.glb, rebuilt by
 // tools/knight/build.sh) is the default; ?model=code brings back the
@@ -397,7 +397,7 @@ export class Knight3D {
       else if (this.canStand(this.pos.x, nz)) this.pos.y = nz;
       this.yaw = angleLerp(this.yaw, Math.atan2(dx, dz), Math.min(1, dt * 10));
       const running = this.speed > 2.6;
-      this.fadeTo(running ? 'run' : 'walk', 0.25, { timeScale: running ? this.speed / 3.3 : this.speed / 1.37 });
+      this.fadeTo(running ? 'run' : 'walk', 0.25, { timeScale: running ? this.speed / 3.3 : this.speed / 1.76 });
     } else if (!this.locked) {
       if (this.path.length) {
         const rem = this.remaining();
@@ -415,7 +415,7 @@ export class Knight3D {
           }
         }
         const running = this.speed > 2.6;
-        this.fadeTo(running ? 'run' : 'walk', 0.3, { timeScale: running ? this.speed / 3.3 : this.speed / 1.37 });
+        this.fadeTo(running ? 'run' : 'walk', 0.3, { timeScale: running ? this.speed / 3.3 : this.speed / 1.76 });
         if (!this.path.length) this.speed = 0;
       } else if (this.current !== this.action(CLIP.idle)) {
         this.speed = 0;
