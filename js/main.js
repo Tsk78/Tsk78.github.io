@@ -737,9 +737,9 @@ async function boot() {
   const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.74 }[tq];
   if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
   else {
-    // opens at night (moon, stars, fireflies); ?time=local uses the visitor's own clock instead.
+    // opens at dusk (low sun, warm sky); ?time=local uses the visitor's own clock instead.
     // Held still during the intro, then the cycle carries on from there.
-    if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.06;
+    if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.74;
     dayNight.setMode('hold');
   }
   setTimeLabel();
