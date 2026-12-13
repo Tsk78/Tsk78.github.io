@@ -65,3 +65,6 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
 
 No build step. Serve the folder (e.g. `python3 -m http.server`) and open it;
 GitHub Pages serves it as-is.
+
+## License
+Code and original models: MIT, see [`LICENSE`](LICENSE). Third-party assets and libraries keep the licences listed under Credits above.
