@@ -937,7 +937,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           p.x += sin(uTime * 1.3 + iOff.z * 0.7) * 0.05; p.z += cos(uTime * 1.1 + iOff.x * 0.5) * 0.04;
           vC = iCol; vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + /* glsl */` varying vec3 vC; varying float vDepth;
-        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
+        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(0.035), 1.0); return; }
           gl_FragColor = vec4(applyFog(vC * 0.75 * mix(1.0, uLight, 0.75), vDepth), 1.0); }`,
       { side: THREE.DoubleSide }));
     mesh.userData.raw = true; mesh.frustumCulled = false;
@@ -999,7 +999,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           w.x += -s * bend; w.z += c * bend;
           vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + /* glsl */` varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
-        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
+        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(0.035), 1.0); return; }
           vec3 base = vec3(0.008, 0.012, 0.004);
           vec3 tip = mix(vec3(0.07, 0.115, 0.03), vec3(0.17, 0.16, 0.07), smoothstep(0.82, 0.99, vR));
           tip = mix(tip, vec3(0.05, 0.1, 0.035), step(fract(vR * 7.31), 0.3));

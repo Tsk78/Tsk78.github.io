@@ -45,7 +45,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid).
+stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid), `?look=v2` (work in progress: glyphs on black with outline strokes from depth edges; `?look=v2dbg` shows the edge mask; tune with `?black=`, `?edget=`, `?sky=`, `?gain=`).
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0

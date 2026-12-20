@@ -56,6 +56,9 @@ const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell, samples: CONFIG.
 ascii.ascii = !params.has('raw');
 if (params.has('dither')) ascii.mat.uniforms.uAll.value = +params.get('dither');
 if (params.has('dcell')) ascii.mat.uniforms.uAllCell.value = +params.get('dcell');   // 0 = old look (raw pixels outside the ASCII surfaces)
+if (params.get('look') === 'v2') ascii.mat.uniforms.uLook.value = 1;
+if (params.get('look') === 'v2dbg') ascii.mat.uniforms.uLook.value = 2;   // new look (black negative space, edge glyphs); compare with the default
+for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
 composer.addPass(ascii);
 // contact shadows in every corner (off with ?flat and on slow devices)
 const ao = new SceneAOPass(scene, camera, innerWidth, innerHeight);
