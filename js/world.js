@@ -193,7 +193,7 @@ const FOG_GLSL = /* glsl */`
 // look v2 pond: a planar mirror. The scene is rendered again from the camera
 // reflected in the water plane (an oblique near plane clips what lies under
 // the water) into a small target that the pond shader reads through uMat.
-function makeMirror(planeY) {
+function makeMirror(planeY, res = 0.5) {
   const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType });
   const cam = new THREE.PerspectiveCamera();
   const n = new THREE.Vector3(0, 1, 0), mp = new THREE.Vector3(), cp = new THREE.Vector3(), view = new THREE.Vector3(), look = new THREE.Vector3(), target = new THREE.Vector3();
@@ -218,7 +218,7 @@ function makeMirror(planeY) {
     clip.multiplyScalar(2 / clip.dot(q));
     e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
     renderer.getDrawingBufferSize(sz);
-    const w = Math.max(2, Math.round(sz.x * 0.5)), h = Math.max(2, Math.round(sz.y * 0.5));
+    const w = Math.max(2, Math.round(sz.x * res)), h = Math.max(2, Math.round(sz.y * res));
     if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
     const prevRT = renderer.getRenderTarget(), prevShadow = renderer.shadowMap.autoUpdate;
     const vis = hide.filter((o) => o && o.visible);
@@ -376,7 +376,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     // bands of highlight that drift downstream and bloom, over dark water.
     // Pond: a dark mirror of the scene (printed as dim glyphs), koi, foam where
     // the fall lands. Look v1 keeps the data channels described above.
-    const mirror = makeMirror(-0.29);
+    const mirror = makeMirror(-0.29, quality.grass < 1e5 ? 0.33 : 0.5);   // lower res on phones
     const makeWaterMat = (flow, wid = 2 * (RIVER_HW + 0.5), pond = 0) => new THREE.ShaderMaterial({
       uniforms: { uTime: SHARED.uTime, uFogDensity: SHARED.uFogDensity, uFogColor: SHARED.uFogColor, uLight: SHARED.uLight, uNight: SHARED.uNight,
         uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol,
@@ -497,10 +497,10 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             vec2 off = (vec2(fract(hc * 7.1), fract(hc * 3.3)) - 0.5) * (1.0 - sc);
             float gl = jGlyph(gi, g, gx, gy, sc, off) * on;
             float tw = 0.65 + 0.35 * sin(uTime * (2.0 + 3.0 * fract(hc * 11.0)) + hc * 40.0);
-            vec3 ink = cyan * (0.55 + 2.4 * band * band + 0.8 * glint) * tw;   // highlights pass the bloom threshold, the rest stay under it
+            vec3 ink = cyan * (0.55 + 2.9 * band * band + 0.8 * glint) * tw;   // highlights pass the bloom threshold, the rest stay under it
             if (fract(hc * 91.7) < 0.08 + glint * 0.4) ink = mix(ink, vec3(0.85, 1.0, 1.0) * (0.7 + 0.9 * band + 0.6 * glint), 0.8);   // white foam specks
             // (from afar the channel itself glows a little more, so it still reads as water)
-            col = uWaterDeep * 0.5 + cyan * (0.003 + 0.06 * band + 0.03 * glint + 0.03 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + vec3(0.02, 0.03, 0.035) * sky * 0.1;
+            col = uWaterDeep * 0.5 + cyan * (0.003 + 0.1 * band * band + 0.03 * glint + 0.03 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + vec3(0.02, 0.03, 0.035) * sky * 0.1;
             col += ink * gl;
             col *= mix(0.3, 1.0, edge);
           } else {
@@ -599,12 +599,14 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const pond = new THREE.Mesh(pg, makeWaterMat(0.12, 1, 1));
     pond.position.set(POND.x, -0.29, POND.z);
     pond.userData.water = true;
-    // look v2: refresh the mirror once a frame, in the colour pass, while the
-    // camera is near enough for the reflection to matter (?mirror=0 turns it off)
+    // look v2: refresh the mirror every other frame, in the colour pass, while
+    // the camera is near enough for the reflection to matter (?mirror=0 turns it off)
     const mirrorOff = /[?&]mirror=0/.test(location.search);
+    let mirrorTick = 0;
     pond.onBeforeRender = (renderer, sc, camera) => {
       if (rawUniforms.uMask.value > 0.5 || rawUniforms.uGlyphs.value < 0.5) return;
-      if (mirrorOff || camera.position.distanceTo(pond.position) > 45) { mirror.u.uMirrorOn.value = 0; return; }
+      if (mirrorOff || camera.position.distanceTo(pond.position) > 34) { mirror.u.uMirrorOn.value = 0; return; }
+      if (mirror.u.uMirrorOn.value > 0.5 && (mirrorTick++ & 1)) return;
       mirror.render(renderer, sc, camera, pond.position, [pond, env.grass], env.fall && env.fall.parent !== sc ? [env.fall] : []);
     };
     scene.add(pond);
