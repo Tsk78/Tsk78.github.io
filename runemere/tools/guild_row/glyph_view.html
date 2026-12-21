@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guild Row glyph test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script type="module">
+// Guild Row (guild_row.glb + guild_row.json) through the site's glyph pipeline (js/ascii.js).
+// ?raw        plain PBR, no glyphs (checks the bake)
+// ?cam=       hero | wide | P1..P8 (each hall's manifest camera anchor)
+// ?lit=all|none|projects (default projects: the To-let halls stay dark)
+// ?m=         model folder (default ./model)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { AsciiPass, SG, surfaceGlyphs } from './js/ascii.js';
+import { MistPass } from './js/mist.js';
+const P = new URLSearchParams(location.search);
+const MD = P.get('m') || './model';
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(P.get('exp') || 1.45);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(P.has('raw') ? 0x30363f : 0x000000);
+const man = await (await fetch(MD + '/guild_row.json')).json();
+const camera = new THREE.PerspectiveCamera(39.8, innerWidth / innerHeight, 0.1, 600);
+const LK = +(P.get('light') || 2.2);
+scene.add(new THREE.HemisphereLight(0x7d8aa6, 0x1a1410, 0.8 * LK));
+const moon = new THREE.DirectionalLight(0xb8c8ff, 1.6 * LK); moon.position.set(-20, 30, 25); scene.add(moon);
+const warm = new THREE.DirectionalLight(0xffb070, 0.9 * LK); warm.position.set(30, 8, -10); scene.add(warm);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x24261f, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.06; scene.add(ground);
+const composer = new EffectComposer(renderer);
+let ascii = null;
+if (P.has('raw')) composer.addPass(new RenderPass(scene, camera));
+else {
+  ascii = new AsciiPass(scene, camera, { cell: 9, samples: 4 });
+  ascii.mat.uniforms.uLook.value = 1; ascii.cellCss = +(P.get('cell') || 9); ascii.knightCss = 4.5;
+  SG.on.value = 1; SG.px.value = +(P.get('sgpx') || 8); SG.v.value = +(P.get('sgv') || 3);
+  for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink', 'black', 'gain']) if (P.has('sg' + k)) SG[k].value = +P.get('sg' + k);
+  composer.addPass(ascii);
+  if (P.get('mist') !== '0') composer.addPass(new MistPass(camera, ascii.maskRT.depthTexture));
+}
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.5, 1.1));
+composer.addPass(new OutputPass());
+const g = await new GLTFLoader().loadAsync(MD + '/guild_row.glb');
+scene.add(g.scene); g.scene.updateMatrixWorld(true);
+const lit = P.get('lit') || 'projects';
+let tris = 0;
+for (const h of man.halls) {
+  const node = g.scene.getObjectByName(h.node);
+  const on = lit === 'all' || (lit === 'projects' && h.project);
+  let mat = null;
+  node.traverse((m) => {
+    if (!m.isMesh) return;
+    tris += m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3;
+    if (!mat) { mat = m.material.clone(); mat.emissiveIntensity = on ? +(P.get('glow') || 2.5) : 0; mat.aoMapIntensity = 1; }
+    m.material = mat; m.userData.landmark = true;
+  });
+  if (!P.has('raw')) surfaceGlyphs(mat, +(P.get('sgl') || h.glyph.cell), +(P.get('sgd') || h.glyph.density), g.scene.getObjectByName(h.body));
+  if (on) {
+    const a = g.scene.getObjectByName(h.node + '_anchor_lamp'); const p = new THREE.Vector3(); a.getWorldPosition(p);
+    const L = new THREE.PointLight(0xff9a3c, 5, 9, 1.6); L.position.copy(p); scene.add(L);
+  }
+}
+for (const n of ['guild_street', 'guild_bunting']) {
+  const o = g.scene.getObjectByName(n);
+  if (o) o.traverse((m) => { if (m.isMesh) { tris += m.geometry.index.count / 3; if (!P.has('raw')) surfaceGlyphs(m.material, 0.05, 0.5, null); } });
+}
+// cameras: Blender (x, y, z) -> three (x, z, -y)
+const bl = (x, y, z) => new THREE.Vector3(x, z, -y);
+const st = (deg, r, z) => bl(Math.cos(deg * Math.PI / 180) * r, Math.sin(deg * Math.PI / 180) * r, z);
+const CAMS = { hero: [st(150, 34.2, 1.75), st(108, 40, 4.4), 39.8], wide: [bl(-4, -30, 22), bl(-5, 32, 2), 39.8] };
+const c = P.get('cam') || 'hero';
+if (CAMS[c]) { camera.position.copy(CAMS[c][0]); camera.lookAt(CAMS[c][1]); camera.fov = CAMS[c][2]; }
+else {
+  const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
+  g.scene.getObjectByName('guild_' + c + '_anchor_camera').getWorldPosition(pos);
+  g.scene.getObjectByName('guild_' + c + '_anchor_camera_target').getWorldPosition(tgt);
+  camera.position.copy(pos); camera.lookAt(tgt); camera.fov = 37.3;
+}
+camera.updateProjectionMatrix();
+if (ascii) ascii.collect();
+window.__stats = { tris, calls: 0 };
+renderer.compile(scene, camera);
+let frames = 0;
+renderer.setAnimationLoop(() => { composer.render(); frames++; if (frames === 3) { window.__stats.calls = renderer.info.render.calls; window.__ready = true; } });
+</script>
+</body>
+</html>
