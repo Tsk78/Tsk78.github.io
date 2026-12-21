@@ -1,0 +1,328 @@
+{
+  "id": "beacon",
+  "name": "Beacon Keep",
+  "file": "beacon_keep.glb",
+  "version": 1,
+  "source": "tools/towers",
+  "scale": 1,
+  "yaw": 90,
+  "offset": [
+    0,
+    0,
+    0
+  ],
+  "snap": "table",
+  "footprint": {
+    "w": 17.0,
+    "d": 13.0
+  },
+  "colliders": [
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        13.1,
+        0.0
+      ],
+      "size": [
+        11.3,
+        26.2,
+        11.3
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        6.0,
+        13.6,
+        -6.0
+      ],
+      "size": [
+        4.6,
+        27.8,
+        4.6
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        5.975,
+        12.387,
+        -6.0
+      ],
+      "size": [
+        6.35,
+        24.385,
+        6.3
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        8.275,
+        4.515,
+        1.2
+      ],
+      "size": [
+        7.35,
+        10.23,
+        9.374
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        -6.175,
+        0.075,
+        0.0
+      ],
+      "size": [
+        1.45,
+        0.75,
+        3.6
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        27.849,
+        0.0
+      ],
+      "size": [
+        3.696,
+        6.698,
+        3.696
+      ]
+    }
+  ],
+  "walk": [],
+  "anchors": {
+    "interact": [
+      {
+        "id": "door",
+        "pos": [
+          -7.8,
+          0.0,
+          -0.0
+        ],
+        "radius": 14,
+        "label": "Beacon Keep"
+      }
+    ],
+    "light": [
+      {
+        "id": "beacon",
+        "pos": [
+          0.0,
+          29.7,
+          -0.0
+        ],
+        "color": "#ff9a3c",
+        "range": 24,
+        "intensity": 6.0,
+        "role": "lantern"
+      },
+      {
+        "id": "keep_window_0",
+        "pos": [
+          0.0,
+          16.2,
+          5.6
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.5,
+        "role": "fill"
+      },
+      {
+        "id": "keep_window_1",
+        "pos": [
+          -1.8,
+          16.2,
+          -5.6
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.5,
+        "role": "fill"
+      },
+      {
+        "id": "rookery_window",
+        "pos": [
+          7.3,
+          4.75,
+          5.65
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.2,
+        "role": "fill"
+      }
+    ],
+    "camera": [],
+    "guide": []
+  },
+  "extra": {
+    "beacon": [
+      0.0,
+      29.7,
+      -0.0
+    ],
+    "banners": [
+      {
+        "node": "banner_S",
+        "top": [
+          -5.32,
+          22.4,
+          -2.6
+        ],
+        "width": 1.7,
+        "length": 6.0
+      },
+      {
+        "node": "banner_K",
+        "top": [
+          -5.32,
+          22.4,
+          2.6
+        ],
+        "width": 1.7,
+        "length": 6.0
+      }
+    ],
+    "ravenPerches": [
+      [
+        12.54,
+        7.163,
+        -1.17
+      ],
+      [
+        12.37,
+        7.82,
+        4.055
+      ],
+      [
+        6.105,
+        17.805,
+        1.0
+      ],
+      [
+        5.85,
+        10.678,
+        -3.34
+      ],
+      [
+        11.85,
+        6.72,
+        2.6
+      ],
+      [
+        11.85,
+        6.72,
+        1.2
+      ],
+      [
+        11.85,
+        6.72,
+        -0.2
+      ],
+      [
+        11.85,
+        7.82,
+        1.9
+      ],
+      [
+        11.85,
+        7.82,
+        0.5
+      ],
+      [
+        5.07,
+        26.22,
+        4.95
+      ],
+      [
+        5.07,
+        26.22,
+        1.65
+      ],
+      [
+        5.07,
+        26.22,
+        -1.65
+      ],
+      [
+        -5.07,
+        26.22,
+        -4.95
+      ],
+      [
+        -5.07,
+        26.22,
+        -1.65
+      ],
+      [
+        -5.07,
+        26.22,
+        1.65
+      ],
+      [
+        4.95,
+        26.22,
+        -5.07
+      ],
+      [
+        1.65,
+        26.22,
+        -5.07
+      ],
+      [
+        -1.65,
+        26.22,
+        -5.07
+      ],
+      [
+        -4.95,
+        26.22,
+        5.07
+      ],
+      [
+        -1.65,
+        26.22,
+        5.07
+      ],
+      [
+        1.65,
+        26.22,
+        5.07
+      ]
+    ],
+    "stairBottom": [
+      6.255,
+      0.615,
+      -3.413
+    ],
+    "stairTop": [
+      3.45,
+      24.58,
+      -5.8
+    ]
+  },
+  "nodes": {
+    "beacon_keep": "body: keep stone, slate, oak, planks, iron (one baked atlas)",
+    "beacon_coals": "emissive ember bed in the brazier: ember red (#5a1a10, low) until lit, then hearth-amber",
+    "beacon_flame": "three crossed flame cards (alpha blend, emissive): hide until the beacon is lit, or replace with a particle fire",
+    "banner_S / banner_K": "heraldic banners (red field, blackletter initial in bone, rune-gold border), double sided; sway them in wind",
+    "keep_window_*": "lit lancet panes of the watch room",
+    "rookery_window": "lit window in the rookery"
+  },
+  "glyph": {
+    "cell": 0.035,
+    "density": 0.7,
+    "emissive": 3,
+    "raw": [],
+    "skip": false
+  },
+  "tris": 5258
+}

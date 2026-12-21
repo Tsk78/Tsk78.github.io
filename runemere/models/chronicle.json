@@ -1,0 +1,379 @@
+{
+  "id": "chronicle",
+  "name": "Chronicle Tower",
+  "file": "chronicle_tower.glb",
+  "version": 1,
+  "source": "tools/towers",
+  "scale": 1,
+  "yaw": 35,
+  "offset": [
+    0,
+    0,
+    0
+  ],
+  "snap": "table",
+  "footprint": {
+    "w": 9.3,
+    "d": 9.3
+  },
+  "colliders": [
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        16.0,
+        0.0
+      ],
+      "size": [
+        9.3,
+        32.0,
+        9.3
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        -4.838,
+        27.22,
+        -2.288
+      ],
+      "size": [
+        5.587,
+        6.559,
+        5.803
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        -4.013,
+        0.075,
+        4.013
+      ],
+      "size": [
+        2.793,
+        0.75,
+        2.793
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        36.0,
+        0.0
+      ],
+      "size": [
+        9.6,
+        8.0,
+        9.6
+      ]
+    }
+  ],
+  "walk": [],
+  "anchors": {
+    "interact": [
+      {
+        "id": "door",
+        "pos": [
+          -5.127,
+          0.0,
+          5.127
+        ],
+        "radius": 14,
+        "label": "Chronicle Tower"
+      }
+    ],
+    "light": [
+      {
+        "id": "gallery_lamp",
+        "pos": [
+          -5.352,
+          29.05,
+          -3.82
+        ],
+        "color": "#ff9a3c",
+        "range": 24,
+        "intensity": 6.0,
+        "role": "lantern"
+      },
+      {
+        "id": "window_0",
+        "pos": [
+          -1.934,
+          6.363,
+          4.148
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_1",
+        "pos": [
+          1.56,
+          9.363,
+          4.287
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_2",
+        "pos": [
+          4.121,
+          12.363,
+          1.922
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_3",
+        "pos": [
+          4.259,
+          15.363,
+          -1.55
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_4",
+        "pos": [
+          1.909,
+          18.363,
+          -4.094
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_5",
+        "pos": [
+          -1.54,
+          21.363,
+          -4.23
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_6",
+        "pos": [
+          -4.067,
+          24.363,
+          -1.896
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "window_7",
+        "pos": [
+          -4.202,
+          27.363,
+          1.53
+        ],
+        "color": "#ffb050",
+        "range": 8,
+        "intensity": 1.8,
+        "role": "fill"
+      },
+      {
+        "id": "quill",
+        "pos": [
+          -5.807,
+          28.45,
+          -1.638
+        ],
+        "color": "#f2b23a",
+        "range": 8,
+        "intensity": 1.5,
+        "role": "fill"
+      }
+    ],
+    "camera": [],
+    "guide": []
+  },
+  "extra": {
+    "windows": [
+      {
+        "node": "window_0",
+        "entry": 0,
+        "centre": [
+          -1.681,
+          6.363,
+          3.604
+        ],
+        "normal": [
+          -0.423,
+          0.0,
+          0.906
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_1",
+        "entry": 1,
+        "centre": [
+          1.355,
+          9.363,
+          3.723
+        ],
+        "normal": [
+          0.342,
+          0.0,
+          0.94
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_2",
+        "entry": 2,
+        "centre": [
+          3.577,
+          12.363,
+          1.668
+        ],
+        "normal": [
+          0.906,
+          0.0,
+          0.423
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_3",
+        "entry": 3,
+        "centre": [
+          3.695,
+          15.363,
+          -1.345
+        ],
+        "normal": [
+          0.94,
+          0.0,
+          -0.342
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_4",
+        "entry": 4,
+        "centre": [
+          1.655,
+          18.363,
+          -3.55
+        ],
+        "normal": [
+          0.423,
+          0.0,
+          -0.906
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_5",
+        "entry": 5,
+        "centre": [
+          -1.335,
+          21.363,
+          -3.667
+        ],
+        "normal": [
+          -0.342,
+          0.0,
+          -0.94
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_6",
+        "entry": 6,
+        "centre": [
+          -3.523,
+          24.363,
+          -1.643
+        ],
+        "normal": [
+          -0.906,
+          0.0,
+          -0.423
+        ],
+        "width": 1.0,
+        "height": 3.22
+      },
+      {
+        "node": "window_7",
+        "entry": 7,
+        "centre": [
+          -3.638,
+          27.363,
+          1.324
+        ],
+        "normal": [
+          -0.94,
+          0.0,
+          0.342
+        ],
+        "width": 1.0,
+        "height": 3.22
+      }
+    ],
+    "gallery": [
+      -4.862,
+      27.0,
+      -2.267
+    ],
+    "quill": [
+      -5.807,
+      28.2,
+      -1.638
+    ],
+    "cameraHelix": {
+      "centre": [
+        0,
+        0,
+        0
+      ],
+      "radius": 14,
+      "yFrom": 4.0,
+      "yTo": 29.0,
+      "note": "plan 4.5: scroll drives camera height past each window"
+    }
+  },
+  "nodes": {
+    "chronicle_tower": "body: pale stone, slate, oak, iron (one baked atlas)",
+    "window_0..window_7": "lancet panes, emissive leaded glass; window_0 = oldest entry (lowest), window_7 = newest (top). Clone the material per pane to brighten one at a time.",
+    "gallery_lamp": "emissive lantern core on the gallery (hearth-amber, the landmark light)",
+    "quill": "the self-writing quill over the open book: animate (bob, nib traces small arcs)"
+  },
+  "glyph": {
+    "cell": 0.035,
+    "density": 0.7,
+    "emissive": 3,
+    "raw": [],
+    "skip": false
+  },
+  "tris": 4266
+}
