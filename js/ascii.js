@@ -308,7 +308,7 @@ const COMPOSITE = {
     uBlack: { value: 0.36 }, uEdgeT: { value: 0.022 }, uBone: { value: new THREE.Color(0.80, 0.76, 0.66) },
     uSky: { value: 0.55 },
     tEdge: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uEdgeRT: { value: 0 },
-    uBase: { value: 0.3 }, uSharp: { value: 1 },
+    uBase: { value: 0.3 }, uSharp: { value: 1 }, uStroke: { value: 1 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -335,7 +335,7 @@ const COMPOSITE = {
       vec4 e = texture2D(tEdge, (floor(px / uCell) + 0.5) / uGrid);
       return vec2(e.r, EDGE0 + floor(e.g * 4.0 + 0.5));
     }
-    uniform float uSharp;
+    uniform float uSharp, uStroke;
     vec2 gCs;   // cell size in px for the glyph being drawn (sets the atlas mip level)
     float glyph(float gi, vec2 f) {
       vec2 uv = vec2((gi + f.x) / uAtlasN, 1.0 - f.y);
@@ -344,7 +344,8 @@ const COMPOSITE = {
       // uSharp < 1 reads a finer mip level so thin strokes stay crisp instead
       // of blurring over two pixels; cells are locked to the screen grid, so
       // this cannot shimmer
-      return textureGrad(tGlyph, uv, vec2(uSharp / (gCs.x * uAtlasN), 0.0), vec2(0.0, uSharp / gCs.y)).r;
+      float k = gi >= EDGE0 && gi < EDGE0 + 4.5 ? uStroke : 1.0;   // hairline strokes cover less, so they burn a little brighter
+      return min(1.0, textureGrad(tGlyph, uv, vec2(uSharp / (gCs.x * uAtlasN), 0.0), vec2(0.0, uSharp / gCs.y)).r * k);
     }
     float bayer(vec2 p) {
       vec2 q = mod(floor(p), 4.0);
@@ -637,7 +638,7 @@ export class AsciiPass extends Pass {
     const eu = this.edgeMat.uniforms;
     eu.uGrid.value.set(gw, gh); eu.uCell.value.copy(c); eu.uRes.value.set(w, h); eu.uHist.value = 0;   // history is stale after a resize
     // look v2: thin type and hairline outline strokes sized to the cell (#14)
-    if (this.mat.uniforms.uLook.value > 0.5 && this.lineAtlas !== false) { this.mat.uniforms.tGlyph.value = glyphAtlas(true, c.x); this.mat.uniforms.uSharp.value = 0.5; }
+    if (this.mat.uniforms.uLook.value > 0.5 && this.lineAtlas !== false) { this.mat.uniforms.tGlyph.value = glyphAtlas(true, c.x); this.mat.uniforms.uSharp.value = 0.5; this.mat.uniforms.uStroke.value = 1.35; }
   }
 
   // look v2: cell outline strokes for this frame, from the depth ring and the
