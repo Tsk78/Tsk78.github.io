@@ -207,7 +207,7 @@ When the integrator prerenders real paths (`/projects/<slug>`, §8.6),
 
 Skip from frame 1: Esc, Enter, the `Skip ⟶` button (focusable at once,
 visible from 0.3 s) or, in DOM mode, a tap anywhere. `Read plainly` links to
-the Codex. The clock advances at most 0.1 s per frame, so a stall (shader
+the Codex. The clock advances at most 0.25 s per frame, so a stall (shader
 compile) slows the intro instead of skipping shots. The name and role appear
 as the page `h1` from shot 3 (and at once on skip). `transliterate(el, text)`
 is exported for a lintel that flips rune → Latin letter by letter; `intro.on('letter')`

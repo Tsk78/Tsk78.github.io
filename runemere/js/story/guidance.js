@@ -59,9 +59,9 @@ export function createHotspots({ stops, root = document.body, positionOf, onActi
   wrap.className = 'rm-hotspots';
   wrap.setAttribute('role', 'group');
   wrap.setAttribute('aria-label', 'Landmarks in view');
-  wrap.innerHTML = stops.map((s) => `<button type="button" class="rm-hotspot" data-stop="${esc(s.id)}" aria-describedby="rm-hs-${esc(s.id)}-d">
+  wrap.innerHTML = stops.map((s) => `<button type="button" class="rm-hotspot" data-stop="${esc(s.id)}" aria-label="${esc(s.name)}" aria-describedby="rm-hs-${esc(s.id)}-d">
 <span class="rm-hotspot-ring" aria-hidden="true"></span><span class="rm-hotspot-label">${esc(s.name)}</span>
-<span class="rm-vh" id="rm-hs-${esc(s.id)}-d">${esc(s.label)}. Key ${esc(s.key)}.</span></button>`).join('');
+<span class="rm-vh" id="rm-hs-${esc(s.id)}-d">${esc(s.label)}, key ${esc(s.key)}</span></button>`).join('');
   root.appendChild(wrap);
   const buttons = new Map([...wrap.querySelectorAll('button')].map((b) => [b.dataset.stop, b]));
   wrap.addEventListener('click', (e) => {

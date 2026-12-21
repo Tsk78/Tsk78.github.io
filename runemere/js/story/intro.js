@@ -52,15 +52,22 @@ const RUNES = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚ�
 export function transliterate(el, text, { perLetter = 60, onLetter, instant = false } = {}) {
   const chars = [...text];
   el.setAttribute('aria-label', text);
-  el.innerHTML = chars.map((ch) => ch === ' ' ? '<span class="rm-tl"> </span>'
-    : `<span class="rm-tl" aria-hidden="true">${esc(RUNES[(ch.charCodeAt(0) * 7) % RUNES.length])}</span>`).join('');
-  const spans = [...el.children];
+  // letters grouped per word so lines only break between words
+  let html = '<span class="rm-tlw">';
+  for (const ch of chars) {
+    html += ch === ' ' ? '</span> <span class="rm-tlw">'
+      : `<span class="rm-tl" aria-hidden="true">${esc(RUNES[(ch.charCodeAt(0) * 7) % RUNES.length])}</span>`;
+  }
+  el.innerHTML = html + '</span>';
+  const letters = [...el.querySelectorAll('.rm-tl')];
+  const spans = chars.map((ch) => (ch === ' ' ? null : letters.shift()));
   const timers = [];
   chars.forEach((ch, i) => {
+    if (!spans[i]) return;
     const flip = () => { spans[i].textContent = ch; spans[i].classList.add('rm-tl-on'); onLetter?.(i, ch); };
     if (instant) flip(); else timers.push(setTimeout(flip, i * perLetter));
   });
-  return () => { timers.forEach(clearTimeout); chars.forEach((ch, i) => { spans[i].textContent = ch; spans[i].classList.add('rm-tl-on'); }); };
+  return () => { timers.forEach(clearTimeout); chars.forEach((ch, i) => { if (spans[i]) { spans[i].textContent = ch; spans[i].classList.add('rm-tl-on'); } }); };
 }
 
 export function createIntro({
@@ -103,7 +110,7 @@ export function createIntro({
     const rows = [];
     for (let r = 0; r < 5; r++) {
       let s = '';
-      for (let c = 0; c < 64; c++) s += (c * 7 + r * 3) % 11 === 0 ? ' ' : String((c + r * 2) % 10);
+      for (let c = 0; c < 110; c++) s += (c * 7 + r * 3) % 11 === 0 ? ' ' : String((c + r * 2) % 10);
       rows.push(s);
     }
     $('.rm-mere').innerHTML = `<span class="rm-falls">‖</span><span class="rm-ember">•</span><pre>${rows.join('\n')}</pre>`;
@@ -113,6 +120,7 @@ export function createIntro({
     const shot = shots[i];
     el.dataset.shot = shot.name;
     const info = { index: i, variant, duration: shot.end - shot.start, mode };
+    if (shot.name === 'lantern') $('.rm-lantern-glyph').textContent = '(@)';
     onBeat?.(shot, info);
     bus.emit('beat', { shot, ...info });
     if (shot.name === 'crane' || shot.name === 'title-card') {
@@ -142,7 +150,7 @@ export function createIntro({
     if (!running) return;
     // clamp each step so a long frame (shader compile, tab switch) slows the
     // intro instead of skipping shots
-    t += Math.min(0.1, Math.max(0, (now - last) / 1000));
+    t += Math.min(0.25, Math.max(0, (now - last) / 1000));
     last = now;
     let i = shots.findIndex((s) => t >= s.start && t < s.end);
     if (i === -1 && t >= duration) return finish(false);

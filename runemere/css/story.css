@@ -60,7 +60,7 @@
 }
 .rm-nav a:hover, .rm-nav a:focus-visible, .rm-nav button:hover, .rm-nav button:focus-visible, .rm-nav a[aria-current] { opacity: 1; }
 .rm-nav a[aria-current] { color: var(--rm-gold); }
-.rm-nav a[data-lit]::before { content: '•'; color: var(--rm-amber); margin-right: 2px; }
+.rm-nav a[data-lit]::before { content: '•'; content: '•' / ''; color: var(--rm-amber); margin-right: 2px; }
 .rm-nav button[aria-pressed="true"] { color: var(--rm-gold); opacity: 1; }
 .rm-nav-tools { display: flex; border-left: 1px solid var(--rm-line); margin-left: 4px; padding-left: 4px; }
 .rm-nav-toggle { display: none !important; }
@@ -329,7 +329,8 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 .rm-intro-dom[data-shot="lantern"] .rm-lantern-glyph::after { content: ''; }
 .rm-intro-dom[data-shot="crane"] .rm-lantern { opacity: 0.5; color: var(--rm-amber); top: 72%; font-size: 28px; transition: all 3.5s ease-in-out; text-shadow: 0 0 18px var(--rm-amber); }
 
-.rm-intro-name { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
+.rm-intro-name { position: absolute; left: 50%; top: 40%; width: max-content; max-width: calc(100vw - 32px); transform: translate(-50%, -50%); text-align: center; pointer-events: none; }
+.rm-tlw { display: inline-block; white-space: nowrap; }
 .rm-intro-scene .rm-intro-name { display: none; }
 .rm-intro-n1 { margin: 0; font: 500 clamp(30px, 6vw, 64px)/1.1 var(--rm-display); letter-spacing: 0.12em; color: var(--rm-bone); }
 .rm-intro-n2 { margin: 10px 0 0; font: 500 clamp(15px, 2vw, 22px)/1.2 var(--rm-display); letter-spacing: 0.16em; color: var(--rm-muted); }
@@ -339,14 +340,14 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 .rm-intro-dom[data-shot="reveal"] .rm-intro-name, .rm-intro-dom[data-shot="folio"] .rm-intro-name, .rm-intro-dom[data-shot="settle"] .rm-intro-name { top: 22%; transform: translate(-50%, -50%) scale(0.7); transition: all 1.2s var(--rm-ease); }
 
 .rm-mere { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; opacity: 0; transition: opacity 1.6s; }
-.rm-mere pre { margin: 0; font: 14px/1.1 var(--rm-mono); color: var(--rm-teal-glow); text-shadow: 0 0 8px rgba(95, 224, 208, 0.5); opacity: 0.8; }
+.rm-mere pre { margin: 0; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); font: 14px/1.1 var(--rm-mono); color: var(--rm-teal-glow); text-shadow: 0 0 8px rgba(95, 224, 208, 0.5); opacity: 0.8; }
 .rm-falls { position: absolute; left: 28%; bottom: 100%; font: 40px/1 var(--rm-mono); color: var(--rm-teal-glow); }
 .rm-ember { position: absolute; right: 26%; bottom: 120%; color: var(--rm-amber); font-size: 14px; text-shadow: 0 0 8px var(--rm-amber); animation: rm-pulse-o 2s ease-in-out infinite; }
 @keyframes rm-pulse-o { 50% { opacity: 0.35; } }
 .rm-intro-dom:is([data-shot="reveal"], [data-shot="folio"], [data-shot="settle"]) .rm-mere { opacity: 1; }
 
-.rm-folio-line { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); padding: 8px 14px; font: italic 20px/1.3 var(--rm-body); color: var(--rm-bone); background: rgba(15, 15, 20, 0.85); border: 1px solid var(--rm-line); animation: rm-fade-in 300ms both; white-space: nowrap; }
-.rm-intro-prompt { position: absolute; left: 50%; top: 70%; transform: translateX(-50%); font: 500 16px/1 var(--rm-display); letter-spacing: 0.16em; color: var(--rm-bone); opacity: 0.85; animation: rm-fade-in 900ms both; white-space: nowrap; }
+.rm-folio-line { position: absolute; left: 50%; top: 44%; transform: translateX(-50%); padding: 8px 14px; font: italic 20px/1.3 var(--rm-body); color: var(--rm-bone); background: rgba(15, 15, 20, 0.85); border: 1px solid var(--rm-line); animation: rm-fade-in 300ms both; width: max-content; max-width: calc(100vw - 32px); text-align: center; }
+.rm-intro-prompt { position: absolute; left: 50%; top: 54%; transform: translateX(-50%); font: 500 16px/1 var(--rm-display); letter-spacing: 0.16em; color: var(--rm-bone); opacity: 0.85; animation: rm-fade-in 900ms both; width: max-content; max-width: calc(100vw - 32px); text-align: center; line-height: 1.5; }
 @keyframes rm-fade-in { from { opacity: 0; } }
 
 /* reduced motion: title card, no drift */
