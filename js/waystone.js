@@ -9,9 +9,10 @@ import { heightAt } from './world.js';
 //
 // It stands on open ground east of the first stretch of road, between the
 // sword in the stone and the crossroads, turned so the inscription faces the
-// start. The source model is 8.6 m tall; at S = 0.6 it is about 5.2 m, a
-// little under the castle gatehouse, with a 2.2 m opening the knight fits.
-export const WAYSTONE = { x: 5.2, z: 8.4, rot: -0.75, s: 0.6 };
+// start camera. The source model is 8.6 m tall; at s = 0.5 it is about
+// 4.3 m, below the castle gatehouse (~5.5 m), with an opening 1.8 m wide and
+// 3.5 m high the knight fits through. Full size it dwarfed the gate.
+export const WAYSTONE = { x: 5.9, z: 7.0, rot: -0.5, s: 0.5 };
 
 const PX = 2.6;                     // pier centres at x = +-2.6 m in the model
 const PLINTH = { hx: 1.25, hz: 1.05 };   // half-size of the lower plinth stones
