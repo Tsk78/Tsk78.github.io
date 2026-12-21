@@ -303,5 +303,5 @@ html.look-v2 .bgload { background: none; border: 0; font-size: 10px; letter-spac
   }
   html.look-v2 .bgload { top: calc(46px + env(safe-area-inset-top, 0px)); bottom: auto; left: calc(22px + env(safe-area-inset-left, 0px)); padding: 0; }
 }
-html.look-v2 .pixie-tip { border: 0; border-radius: 0; background: rgba(0, 0, 0, 0.55); box-shadow: none; backdrop-filter: none; font: 500 10px var(--mono); letter-spacing: 0.24em; text-transform: uppercase; color: #ffd6ec; padding: 5px 8px; }
+html.look-v2 .pixie-tip { border: 0; border-radius: 0; background: rgba(0, 0, 0, 0.55); box-shadow: none; backdrop-filter: none; font: 500 10px var(--mono); letter-spacing: 0.24em; text-transform: uppercase; color: #ffe4bc; padding: 5px 8px; }
 html.look-v2 .pixie-tip:hover, html.look-v2 .pixie-tip:focus-visible { background: rgba(0, 0, 0, 0.8); text-decoration: underline; text-underline-offset: 4px; }
