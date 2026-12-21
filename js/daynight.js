@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SHARED } from './world.js';
 import { ENV, setEnvIntensity } from './premium.js';
+import { SG } from './ascii.js';
 
 // Day/night cycle. Phase p runs 0..1: 0 midnight, 0.25 sunrise, 0.5 noon,
 // 0.75 sunset. One shadow-casting key light follows whichever of the sun or
@@ -37,6 +38,32 @@ export class DayNight {
   }
 
   setMode(mode) { this.mode = mode; }
+
+  // look v2 by day: still glyphs, but daylight. More of each surface carries
+  // ink (a lower black point) and the shaded stone under the glyphs shows
+  // through, the sky's dither is bright, the low mist turns to a pale blue
+  // haze instead of darkness, and the bone ink warms a touch.
+  // Bases are read once, so other tuning of the night look carries through.
+  daylight(d) {
+    const u = this.ascii.mat.uniforms;
+    if (!this.base) {
+      this.base = { black: u.uBlack.value, sky: u.uSky.value, bone: u.uBone.value.clone(), sgBase: SG.base.value, sgBone: SG.bone.value.clone(),
+        mist: this.mist && this.mist.uniforms.uCol.value.clone(), mistDen: this.mist && this.mist.uniforms.uDen.value };
+      this.dayBone = new THREE.Color(0.92, 0.88, 0.76);
+      this.dayHaze = new THREE.Color(0.34, 0.40, 0.46);
+    }
+    const b = this.base;
+    u.uBlack.value = b.black * (1 - 0.45 * d);
+    u.uSky.value = b.sky * (1 + 0.75 * d);
+    u.uBone.value.copy(b.bone).lerp(this.dayBone, d);
+    // surfaces printed with glyphs: the lit stone under the ink shows through more
+    SG.base.value = b.sgBase * (1 + 0.6 * d);
+    SG.bone.value.copy(b.sgBone).lerp(this.dayBone, d);
+    if (this.mist) {
+      this.mist.uniforms.uCol.value.copy(b.mist).lerp(this.dayHaze, d);
+      this.mist.uniforms.uDen.value = b.mistDen * (1 - 0.3 * d);
+    }
+  }
 
   // the visitor's local time: phase p lines up with the clock (6:00 is 0.25)
   fromClock(d = new Date()) { this.p = (d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600) / 24; }
@@ -126,9 +153,17 @@ export class DayNight {
     this.env.lamp.value = lampOn;
     this.env.flameMat.emissiveIntensity = 0.4 + 2.8 * lampOn;
     if (this.hero) this.hero.intensity = (ENV.night ? 4 : 12) * (0.2 + 0.8 * night);
-    this.ascii.mat.uniforms.uGain.value = 3.4 - 1.35 * day;
-    if (this.bloom) this.bloom.strength = this.bloomBase * (1 - 0.5 * day);
-    this.renderer.toneMappingExposure = 1.45 - (ENV.night ? 0.4 : 0.2) * day;
+    const v2 = wu.uLook.value > 0.5;
+    // (look v2 keeps more of its glyph gain and exposure by day, so daylight reads as brighter ink)
+    this.ascii.mat.uniforms.uGain.value = 3.4 - (v2 ? 0.7 : 1.35) * day;
+    if (this.bloom) {
+      // less bloom by day, and a higher threshold so sunlit glyphs stay crisp
+      this.bloom.strength = this.bloomBase * (1 - 0.55 * day);
+      if (this.bloomThr === undefined) this.bloomThr = this.bloom.threshold;
+      this.bloom.threshold = this.bloomThr + 0.5 * day;
+    }
+    if (v2) this.daylight(day * gloom);
+    this.renderer.toneMappingExposure = 1.45 - (v2 ? 0.1 : ENV.night ? 0.4 : 0.2) * day;
 
     // sun and moon discs, kept far away around the focus point
     this.sunMesh.position.copy(focus).addScaledVector(sunDir, 330);
