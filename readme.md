@@ -6,10 +6,15 @@ night valley with a castle, roads, a river and cherry trees whose petals drift
 downstream. Each building is a project: walk up to it to open its card.
 
 ## How it looks the way it does
-- **Three.js scene, selective ASCII.** Every frame is rendered twice: once lit
-  normally, once as a mask. Solid objects (buildings, rocks, the knight, water)
-  are redrawn as coloured glyphs picked by brightness; grass, blossoms, petals,
-  sky and effects keep their real pixels and glow (`js/ascii.js`).
+- **Glyphs on black.** Every frame is rendered twice: once lit normally, once
+  as a mask with depth. Shadows fall to black, lit areas get sparse glyphs and
+  depth edges are drawn as `| / \ _ -` strokes, so the world reads as line art
+  (`js/ascii.js`). The knight and the landmark buildings draw their own glyphs
+  in object space, so the characters stick to the armour and walls as they
+  move; a rim light keeps his outline at night. The palette is bone white on
+  black with a few accents: teal water, the vermilion cape, amber lanterns and
+  fireflies. Rain, petals and fireflies are glyphs too, drawn over the frame;
+  a low mist (`js/mist.js`) lets distant shapes sink into the dark.
 - **Grass** is ~120k instanced blades swaying in the wind and parting around
   the knight; **petals** fall from the blossoms, land on the river and float
   with the current (`js/world.js`).
@@ -45,7 +50,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid), `?look=v2` (work in progress: glyphs on black with outline strokes from depth edges; `?look=v2dbg` shows the edge mask; tune with `?black=`, `?edget=`, `?sky=`, `?gain=`, glyph size with `?cell=` and `?kcell=` (CSS px, knight separately), rim light on the knight with `?rim=` (0 = off), glyphs drawn on the knight and landmarks themselves with `?sg=0` (off), `?sgk=`, `?sgl=` (cell in metres), `?sgd=` (landmark density), `?sgpx=` (glyph size on screen); v2 also uses a lower, tighter 30° chase camera, teal water, a vermilion cape and low mist (`?mist=0` turns it off)).
+stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid), `?look=v1` (the earlier dithered colour look), `?look=v2dbg` (shows the edge mask); tune the look with `?black=`, `?edget=`, `?sky=`, `?gain=`, glyph size with `?cell=` and `?kcell=` (CSS px, knight separately), rim light on the knight with `?rim=` (0 = off), glyphs drawn on the knight and landmarks themselves with `?sg=0` (off), `?sgk=`, `?sgl=` (cell in metres), `?sgd=` (landmark density), `?sgpx=` (glyph size on screen); `?mist=0` turns the mist off.
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0

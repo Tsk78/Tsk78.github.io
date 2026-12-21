@@ -1136,7 +1136,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec3 p = vec3(mod(iR.x - base.x, 34.0), mod(iR.y - uTime * (14.0 + iR.w * 5.0), 16.0), mod(iR.z - base.z, 34.0)) + vec3(base.x, -1.0, base.z);
           p.x += position.y * 0.18; p.y += position.y * (uGlyphs > 0.5 ? 0.45 : 1.0); p += vec3(position.x * (uGlyphs > 0.5 ? 11.0 : 1.0), 0.0, 0.0);
           vUv0 = uv; vSeed = iR.w;
-          if (uGlyphs > 0.5) vA *= smoothstep(2.5, 6.0, -(viewMatrix * vec4(p, 1.0)).z);   // no giant glyphs on the lens
+          if (uGlyphs > 0.5) vA *= 0.6 * smoothstep(5.0, 10.0, -(viewMatrix * vec4(p, 1.0)).z);   // no giant glyphs on the lens
           vA = step(iR.w, uRainVis) * (0.35 + 0.65 * fract(iR.w * 7.3));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
       GFX_GLSL + /* glsl */`uniform float uMask; uniform float uLight; varying float vA; varying vec2 vUv0; varying float vSeed;

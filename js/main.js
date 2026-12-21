@@ -57,8 +57,11 @@ const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell, samples: CONFIG.
 ascii.ascii = !params.has('raw');
 if (params.has('dither')) ascii.mat.uniforms.uAll.value = +params.get('dither');
 if (params.has('dcell')) ascii.mat.uniforms.uAllCell.value = +params.get('dcell');   // 0 = old look (raw pixels outside the ASCII surfaces)
-if (params.get('look') === 'v2') ascii.mat.uniforms.uLook.value = 1;
-const V2 = params.get('look') === 'v2';
+// the look: glyphs on black (default). ?look=v1 brings back the old dithered
+// colour look; ?look=v2dbg shows the edge mask
+const V2 = !['v1', 'v2dbg'].includes(params.get('look'));
+if (V2) ascii.mat.uniforms.uLook.value = 1;
+if (V2) document.documentElement.classList.add('look-v2');   // one-line HUD (css)
 if (params.get('look') === 'v2dbg') ascii.mat.uniforms.uLook.value = 2;
 if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on his own finer grid, rim light on him
   ascii.cellCss = +(params.get('cell') || CONFIG.look2.cell);
