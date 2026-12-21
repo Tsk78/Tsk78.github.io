@@ -380,7 +380,8 @@ ui.onPlain = (onPlain) => { if (!onPlain) canvas.focus?.(); };
 
 // --------------------------------------------------------------- travel
 // a standable spot in front of a stop, facing it
-const STAND = { A: [64, 51], B: [124, 174], C: [178, 262], D: [320, 280], E: [400, 222], F: [412, 118] };
+const FACE_OUT = new Set(['C']);
+const STAND = { A: [64, 51], B: [124, 174], C: [178, 252], D: [320, 280], E: [400, 222], F: [412, 118] };
 function standPoint(slot) {
   const base = STAND[slot.id] ? GEO.toWorld(...STAND[slot.id]) : (slot.trigger ? slot.trigger.pos.clone() : slot.position.clone());
   for (let r = 0; r < 14; r += 1.5) for (let a = 0; a < 6.28; a += 0.8) {
@@ -399,7 +400,9 @@ function travelTo(id) {
   if (ui.open) closeContent();
   if (RM.intro.running) skipIntro();
   const p = standPoint(slot);
-  const yaw = Math.atan2(slot.position.x - p.x, slot.position.z - p.z);
+  // Guild Row's halls ring the crescent centre, so there the reader faces out, towards them
+  const out = FACE_OUT.has(slot.id) ? -1 : 1;
+  const yaw = Math.atan2(out * (slot.position.x - p.x), out * (slot.position.z - p.z));
   player.teleport(p.x, p.z, yaw);
   rig.snapBehind(player.position, yaw);
   rig.mode = 'follow';
@@ -472,6 +475,7 @@ async function loadModule(name) {
     if (typeof mod.default !== 'function') return;
     const api = (await mod.default(RM)) || {};
     api.name = name;
+    if (name === 'story') document.documentElement.classList.add('has-story');   // the story draws its own nav and panels
     modules.push(api);
   } catch (e) {
     if (!/Failed to fetch|Importing a module script failed|error loading dynamically imported module/i.test(String(e && e.message))) console.error(`[runemere] ${name} module`, e);
