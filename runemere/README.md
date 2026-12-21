@@ -135,7 +135,7 @@ placement). Everything except `file` is optional.
     "guide":    [ { "id": "plinth", "pos": [0.9, 0.4, 1.2] } ]
   },
   "glyph": { "cell": 0.03, "density": 0.7, "emissive": 3, "raw": ["glow_lantern"], "skip": false },
-  "tris": 3050
+  "tris": 1760
 }
 ```
 
