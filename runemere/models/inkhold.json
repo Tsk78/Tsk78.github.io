@@ -1,0 +1,72 @@
+{
+  "id": "inkhold",
+  "name": "Inkhold Ruin",
+  "file": "inkhold_ruin.glb",
+  "version": 1,
+  "source": "a clean low-poly silhouette (one node, flat-shaded) with colour, normal and AO baked from a weathered remesh (1024 px). inkhold_ruin_card.glb is a 2-triangle impostor of the same ruin (alpha card) for the far tier.",
+  "scale": 1,
+  "yaw": 0,
+  "offset": [
+    0,
+    0,
+    0
+  ],
+  "snap": "table",
+  "space": "model space, metres, Y up; the front (the valley side) faces +Z, as the slot facing 270 expects. The origin is the ruin base on the ridge; a rough rock skirt reaches 6 m below and 1-2 m above it to sit into the ridge.",
+  "footprint": {
+    "w": 56,
+    "d": 18
+  },
+  "colliders": [],
+  "walk": [],
+  "anchors": {
+    "interact": [],
+    "light": [],
+    "camera": [
+      {
+        "id": "hero",
+        "pos": [
+          -30.0,
+          -12.0,
+          170.0
+        ],
+        "target": [
+          -26.55,
+          -9.585,
+          150.448
+        ],
+        "fov": 16.5
+      },
+      {
+        "id": "front",
+        "pos": [
+          0.0,
+          8.0,
+          95.0
+        ],
+        "target": [
+          0.0,
+          8.211,
+          75.001
+        ],
+        "fov": 22.9
+      }
+    ],
+    "guide": []
+  },
+  "glyph": {
+    "cell": 0.08,
+    "density": 0.7,
+    "emissive": 0,
+    "raw": [],
+    "skip": false
+  },
+  "tris": 1478,
+  "visitable": false,
+  "impostor": {
+    "file": "inkhold_ruin_card.glb",
+    "tris": 2,
+    "note": "alpha-tested card, 64 x 32 m, front view, origin at the ruin base; use it instead of the mesh on the low tier or past ~250 m."
+  },
+  "silhouette": "west round tower (15 m), curtain wall with a breach and a gate arch the sky shows through, thin gate turret (17.5 m), the hollow keep (22.5 m) with lancet windows, a lost wall, a gable fragment and the east stub."
+}
