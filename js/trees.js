@@ -53,6 +53,9 @@ function grow(preset, seed, height, leafUrl) {
       transformed.z += cos(uTime * 1.1 + ph * 1.3 + transformed.x) * sw * 0.7;`);
   };
   leaves.customProgramCacheKey = () => 'eztree-leaves';
+  // look v3 prints glyphs on them (foliageGlyphs): contour hatching on the bark,
+  // strokes laid in each leaf card's UVs
+  bark.userData.fgKind = 'bark'; leaves.userData.fgKind = 'leaf'; leaves.userData.fgCard = true;
   t.branchesMesh.material.dispose(); t.leavesMesh.material.dispose();
   return { bg, lg, bark, leaves };
 }

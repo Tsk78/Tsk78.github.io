@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
 import { plantForest } from './trees.js';
 import { loadPieces, plantPieces, wallSegment, pieceMesh } from './props.js';
-import { rawUniforms } from './ascii.js';
+import { rawUniforms, FG } from './ascii.js';
 import { loadBuildingMats, buildChurch, buildMarket, buildTower, buildMill, glass } from './buildings.js';
 
 // ----------------------------------------------------------------- layout
@@ -1202,22 +1202,29 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   }
   onProgress?.(0.85);
 
-  // -- grass: thousands of swaying blades (raw)
+  // -- grass: thousands of swaying blades (raw). Each blade is drawn as a
+  // glyph stroke along its own length: most are long '|' '/' '\' strokes, and
+  // a share fork into 'Y' or 'V' (a second mesh with the extra arms). The
+  // strokes face the camera and never thin below about a pixel; far blades
+  // thin out. With look v3 world glyphs on (FG.on) the mask marks them 'fg',
+  // so the composite shows them as drawn instead of re-gridding them.
   {
     const n = TEX_ON ? Math.round(quality.grass * 1.8) : quality.grass;
-    const blade = new THREE.BufferGeometry();
-    if (TEX_ON) {   // thin tapered blade in four segments, so it can curve
-      const v = [], idx = [];
-      for (let i = 0; i <= 4; i++) { const h = i / 4, w = 0.016 * (1 - h * 0.85); v.push(-w, h, 0, w, h, 0); }
-      for (let i = 0; i < 4; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
-      blade.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-      blade.setIndex(idx);
-    } else {
-      blade.setAttribute('position', new THREE.Float32BufferAttribute([-0.04, 0, 0, 0.04, 0, 0, -0.022, 0.5, 0, 0.022, 0.5, 0, 0, 1, 0], 3));
-      blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
-    }
-    const ig = new THREE.InstancedBufferGeometry().copy(blade);
-    const off = new Float32Array(n * 4), rr = new Float32Array(n * 2);
+    // a strip along a part of the glyph: x = side (-1, 1), y = t along the part, z = part (0 stem, -1 / 1 arms)
+    const strip = (segs, part, v, idx) => {
+      const a0 = v.length / 3;
+      for (let i = 0; i <= segs; i++) v.push(-1, i / segs, part, 1, i / segs, part);
+      for (let i = 0; i < segs; i++) { const a = a0 + i * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    };
+    const bladeGeo = (fork) => {
+      const v = [], idx = [], g = new THREE.BufferGeometry();
+      strip(fork ? 2 : 4, 0, v, idx);
+      if (fork) { strip(2, -1, v, idx); strip(2, 1, v, idx); }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      g.setIndex(idx);
+      return g;
+    };
+    const offs = [[], []], rnds = [[], []];
     let k = 0, tries = 0;
     while (k < n && tries < n * 6) {
       tries++;
@@ -1231,43 +1238,86 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       if (dr < 0.9 || (dr < 1.6 && rand() < 0.7)) continue;
       const ds = Math.hypot(x - NODES[0].x, z - NODES[0].z + 0.95);   // clearing around the sword in the stone
       if (ds < 4.2 || (ds < 6.5 && rand() < 0.75)) continue;
-      off.set([x, heightAt(x, z), z, TEX_ON ? 0.2 + rand() * rand() * 0.45 : 0.28 + rand() * 0.42], k * 4);
-      rr.set([rand() * 6.28, rand()], k * 2);
+      const f = rand() < 0.14 ? 1 : 0;   // forked: 'Y' or 'V'
+      offs[f].push(x, heightAt(x, z), z, TEX_ON ? 0.2 + rand() * rand() * 0.45 : 0.28 + rand() * 0.42);
+      rnds[f].push(rand() * 6.28, rand());
       k++;
     }
-    ig.instanceCount = k;
-    ig.setAttribute('iOff', new THREE.InstancedBufferAttribute(off, 4));
-    ig.setAttribute('iRnd', new THREE.InstancedBufferAttribute(rr, 2));
-    const mesh = new THREE.Mesh(ig, rawMaterial(
-      /* glsl */`attribute vec4 iOff; attribute vec2 iRnd; uniform float uTime; uniform vec3 uKnight, uKnightHead; varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
+    const VERT = /* glsl */`attribute vec4 iOff; attribute vec2 iRnd; uniform float uTime; uniform vec3 uKnight, uKnightHead; uniform vec2 uScreen;
+        varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
+        float wind; vec2 push; float cs, sn, bendK;
+        // a point of the glyph: t along part (0 stem, -1 / 1 arms)
+        vec3 gpt(float t, float part) {
+          float h, lat = 0.0;
+          #ifdef FORK
+            if (fract(iRnd.y * 17.31) < 0.45) { h = part == 0.0 ? 0.0 : t; lat = part * t * 0.2; }    // V: two arms from the root
+            else { h = part == 0.0 ? t * 0.62 : 0.62 + t * 0.38; lat = part * t * 0.11; }          // Y: arms off the stem
+          #else
+            h = t;
+          #endif
+          vec3 w = vec3(lat * cs * iOff.w, h * iOff.w, lat * sn * iOff.w) + iOff.xyz;
+          w.x += (wind * 0.22 + push.x) * h * h; w.z += (wind * 0.12 + push.y) * h * h;
+          // a natural droop away from the blade's face
+          float bend = bendK * h * h * iOff.w;
+          w.x += -sn * bend; w.z += cs * bend;
+          return w;
+        }
         void main(){
-          float h = position.y; vH = h; vR = iRnd.y;
-          float c = cos(iRnd.x), s = sin(iRnd.x);
-          vec3 p = vec3(position.x * c, position.y * iOff.w, position.x * s);
-          vec3 w = p + iOff.xyz;
-          float wind = sin(uTime * 1.6 + iOff.x * 0.35 + iOff.z * 0.25) * 0.5 + sin(uTime * 3.7 + iOff.x * 1.3) * 0.15;
+          float side = position.x, t = position.y, part = position.z;
+          cs = cos(iRnd.x); sn = sin(iRnd.x); bendK = 0.15 + 0.35 * iRnd.y;
+          wind = sin(uTime * 1.6 + iOff.x * 0.35 + iOff.z * 0.25) * 0.5 + sin(uTime * 3.7 + iOff.x * 1.3) * 0.15;
           vec2 ab = uKnightHead.xz - uKnight.xz; float ab2 = dot(ab, ab);
           float ct = ab2 > 1e-4 ? clamp(dot(iOff.xz - uKnight.xz, ab) / ab2, 0.0, 1.0) : 0.0;
           vec2 away = iOff.xz - (uKnight.xz + ab * ct); float kd = length(away);
-          vec2 push = kd < 1.2 ? normalize(away + 1e-4) * (1.2 - kd) * 0.9 : vec2(0.0);
-          w.x += (wind * 0.22 + push.x) * h * h; w.z += (wind * 0.12 + push.y) * h * h;
-          // a natural droop away from the blade's face
-          float bend = (0.15 + 0.35 * iRnd.y) * h * h * iOff.w;
-          w.x += -s * bend; w.z += c * bend;
-          vW = w; vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      FOG_GLSL + /* glsl */` varying float vH; varying float vR; varying float vDepth; varying vec3 vW;
-        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(0.035), 1.0); return; }
-          vec3 base = vec3(0.008, 0.012, 0.004);
+          push = kd < 1.2 ? normalize(away + 1e-4) * (1.2 - kd) * 0.9 : vec2(0.0);
+          vec3 w = gpt(t, part);
+          vec3 tg = gpt(min(t + 0.08, 1.0), part) - gpt(max(t - 0.08, 0.0), part);
+          tg = length(tg) > 1e-5 ? normalize(tg) : vec3(0.0, 1.0, 0.0);
+          float d = -(viewMatrix * vec4(w, 1.0)).z;
+          // far blades thin out (the field stays a texture, not a solid carpet)
+          // (decided per blade, from its root, so a blade is never half dropped)
+          float d0 = -(viewMatrix * vec4(iOff.xyz, 1.0)).z;
+          float keep = clamp(1.25 - d0 / 16.0, 0.2, 1.0);
+          if (fract(iRnd.y * 53.7 + iRnd.x) > keep || d0 < 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+          // the stroke faces the camera; its width tapers to the tip but never
+          // drops under about a pixel, so thin blades don't break into dots
+          float px = 2.0 * d / (projectionMatrix[1][1] * uScreen.y);
+          float hw = max(0.0045 * (1.0 - 0.6 * t), 0.5 * px);
+          vec3 sv = normalize(cross(tg, normalize(cameraPosition - w)) + 1e-5);
+          w += sv * side * hw;
+          vH = part == 0.0 ? t : 0.5 + 0.5 * t; vR = iRnd.y; vW = w; vF = 0.0;
+          #ifdef FORK
+            vF = 1.0;
+          #endif
+          vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
+    const FRAG = FOG_GLSL + /* glsl */` uniform float uFgOn; varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
+        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(uFgOn > 0.5 ? 0.22 : 0.035), 1.0); return; }
+          vec3 base = vec3(0.006, 0.01, 0.004);
+          // natural greens: deep green, grey-green, a little straw; a few pale highlights
           vec3 tip = mix(vec3(0.07, 0.115, 0.03), vec3(0.17, 0.16, 0.07), smoothstep(0.82, 0.99, vR));
           tip = mix(tip, vec3(0.05, 0.1, 0.035), step(fract(vR * 7.31), 0.3));
+          tip = mix(tip, vec3(0.11, 0.14, 0.1), step(0.55, fract(vR * 3.17)) * 0.6);
+          tip = mix(tip, vec3(0.3, 0.34, 0.26), (step(0.93, fract(vR * 11.3)) + vF * 0.35) * uFgOn);
           vec3 c = mix(base, tip, smoothstep(0.0, 0.9, vH));
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
-          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight;
-          gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`,
-      { side: THREE.DoubleSide }));
-    mesh.userData.raw = true; mesh.frustumCulled = false;
-    scene.add(mesh);
-    env.grass = mesh;
+          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight * (1.0 + 0.25 * uFgOn);
+          c *= mix(1.0, 0.5, smoothstep(5.0, 22.0, vDepth) * uFgOn);   // the far field sinks back so near strokes read   // thin strokes need a little more light
+          gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`;
+    for (const f of [0, 1]) {
+      const cnt = offs[f].length / 4;
+      if (!cnt) continue;
+      const ig = new THREE.InstancedBufferGeometry().copy(bladeGeo(f));
+      ig.instanceCount = cnt;
+      ig.setAttribute('iOff', new THREE.InstancedBufferAttribute(new Float32Array(offs[f]), 4));
+      ig.setAttribute('iRnd', new THREE.InstancedBufferAttribute(new Float32Array(rnds[f]), 2));
+      const mat = rawMaterial((f ? '#define FORK\n' : '') + VERT, FRAG, { side: THREE.DoubleSide });
+      mat.uniforms.uFgOn = FG.on;
+      const mesh = new THREE.Mesh(ig, mat);
+      mesh.userData.raw = true; mesh.frustumCulled = false;
+      scene.add(mesh);
+      if (!f) env.grass = mesh;
+      else if (env.grass) env.grass.userData.forks = mesh;
+    }
   }
 
   // -- petals: fall from the blossoms and drift down the river (raw)
