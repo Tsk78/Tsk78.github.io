@@ -5,7 +5,8 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 // treatment; everything else is posterised with an ordered dither under a
 // fine grid of glyphs picked from each cell's brightness (uAll, ?dither=).
 //
-// Mask values: 0 raw, 0.012 ground (green = road), 0.035 foliage (grass, leaves, blossom), 0.1 sky, 0.2 clear, 0.3 / 0.33 surface: knight / landmark (look v2: glyphs drawn by the material, see surfaceGlyphs), 0.5 knight (finer grid), 0.7 water (glyphs from ripple
+// Mask values: 0 raw, 0.012 ground (green = road), 0.035 foliage (grass, leaves, blossom), 0.1 sky, 0.2 clear,
+// 0.22 ground, grass, leaves and bark that print their own glyphs (look v3, see foliageGlyphs; drawn like clear), 0.3 / 0.33 surface: knight / landmark (look v2: glyphs drawn by the material, see surfaceGlyphs), 0.5 knight (finer grid), 0.7 water (glyphs from ripple
 // and flow data), 0.85 landmark (never fades to blank), 1 plain ASCII.
 //
 // Two renders per frame:
@@ -187,6 +188,121 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
   };
   const key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
   mat.customProgramCacheKey = () => key + '|sg';
+  mat.needsUpdate = true;
+}
+
+// ---------------------------------------------------------- ground and foliage glyphs
+// The ground, leaves and bark print their own glyphs too (on when worldGlyphs
+// runs: look v3 with world glyphs), each with its own vocabulary, so nothing
+// outside the hero falls to black:
+//   ground: dim shaded earth with sparse ticks (. , ; / ~) in world space; the
+//           road is lighter, with denser pebble glyphs (: - = o) and a faint
+//           drawn edge, so it still reads as a path
+//   leaf:   the leaf card's real colour, darkened, with thin light strokes
+//           (/ \ | i ~) laid in the card's own UVs
+//   bark:   dark brown with sepia contour hatching: a chain of elongated cells
+//           (Voronoi borders) running along each branch
+// The mask marks these 'fg' (0.22, drawn like 'clear'), so the composite
+// leaves them as they are. The grass draws its own glyph blades (world.js).
+export const FG = {
+  on: { value: 0 }, cell: { value: 0.16 }, base: { value: 0.5 }, ink: { value: 1.0 }, gain: { value: 3.0 },
+  leafBase: { value: 0.6 }, barkBase: { value: 0.32 }, bark: { value: new THREE.Color(0.62, 0.4, 0.24) },
+};
+export function foliageGlyphs(mat, kind, mesh = null) {
+  if (!mat || mat.userData.fg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
+  SG.atlas.value = glyphAtlas(); SG.thin.value = glyphAtlas(true);
+  // leaves: glyph cells sized in metres when the UVs allow it, else a few per card
+  const mpu = kind === 'leaf' && !mat.userData.fgCard && mesh ? uvDensity(mesh) : 0;
+  mat.userData.fg = kind; mat.userData.fgMpu = { value: mpu };
+  const K = { ground: 0, leaf: 1, bark: 2 }[kind] ?? 0;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, { uFgOn: FG.on, tSgT: SG.thin, uSgN: SG.atlasN, uSgPx: SG.px, uSgBone: SG.bone,
+      uFgCell: FG.cell, uFgBase: FG.base, uFgInk: FG.ink, uFgGain: FG.gain, uFgLeafBase: FG.leafBase, uFgBarkBase: FG.barkBase, uFgBark: FG.bark, uFgMpu: mat.userData.fgMpu });
+    sh.vertexShader = 'varying vec3 vFgW; varying vec2 vFgUv;\n' + sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
+      { vec4 fgw = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          fgw = instanceMatrix * fgw;
+        #endif
+        vFgW = (modelMatrix * fgw).xyz; vFgUv = uv; }`);
+    sh.fragmentShader = `#define FG_KIND ${K}
+      uniform float uFgOn, uSgN, uSgPx, uFgCell, uFgBase, uFgInk, uFgGain, uFgLeafBase, uFgBarkBase, uFgMpu; uniform vec3 uSgBone, uFgBark; uniform sampler2D tSgT;
+      varying vec3 vFgW; varying vec2 vFgUv;
+      float fgHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      // one thin atlas glyph in a cell grid g (cell units); gradients from g itself
+      float fgGlyph(float gi, vec2 g) {
+        vec2 sf = fract(g);
+        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);
+        return textureGrad(tSgT, auv, vec2(dFdx(g.x) / uSgN, -dFdx(g.y)), vec2(dFdy(g.x) / uSgN, -dFdy(g.y))).r;
+      }
+` + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
+      if (uFgOn > 0.5) {
+        vec3 lit = gl_FragColor.rgb;
+        float lum = dot(lit, vec3(0.299, 0.587, 0.114));
+        float lk = lum * uFgGain;
+        float lt = sqrt(lk / (1.0 + lk));                 // 0..1, lifted so shade still carries glyphs
+        vec3 hue = lit / max(max(lit.r, max(lit.g, lit.b)), 1e-4);
+      #if FG_KIND == 0
+        // ground: cells on the world plane, doubling in size with distance so a
+        // glyph stays about uSgPx device pixels wide (geometric mean of the two
+        // screen axes: the ground is seen at a grazing angle)
+        float mpp = sqrt(length(dFdx(vFgW)) * length(dFdy(vFgW)));
+        float lod = exp2(max(0.0, ceil(log2(uSgPx * mpp / uFgCell))));
+        vec2 g = vFgW.xz / (vec2(uFgCell, uFgCell * 1.25) * lod);
+        vec2 id = floor(g);
+        float h = fgHash(id + lod * 7.0), h2 = fract(h * 91.7 + 0.37);
+        float road = smoothstep(0.3, 0.7, vPath);
+        float k = floor(h * 6.0);
+        // grass ground: . , ; / ~ |   road: . : - = o ~
+        float gi = road > 0.5 ? (k < 1.0 ? 1.0 : k < 2.0 ? 3.0 : k < 3.0 ? 5.0 : k < 4.0 ? 6.0 : k < 5.0 ? 14.0 : 17.0)
+                              : (k < 2.0 ? 1.0 : k < 3.0 ? 2.0 : k < 4.0 ? 4.0 : k < 5.0 ? 19.0 : 17.0);
+        float ga = fgGlyph(gi, g) * step(h2, mix(0.45 + 0.35 * lt, 0.85, road)) * smoothstep(0.04, 0.16, lt);
+        vec3 base = mix(vec3(lum), lit, 0.6) * uFgBase;
+        vec3 ink = mix(uSgBone, hue, mix(0.55, 0.3, road)) * (0.12 + 0.95 * lt * lt + 0.1 * road) * uFgInk;
+        // the road's edge: a faint drawn line where the path fades into grass
+        float pe = 1.0 - smoothstep(0.6, 1.8, abs(vPath - 0.5) / max(fwidth(vPath), 1e-5));
+        gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * ga + uSgBone * pe * (0.05 + 0.25 * lt) * step(0.002, vPath);
+      #elif FG_KIND == 1
+        // leaf: the leaf's colour, darkened, with thin light strokes in its own UVs
+        vec2 uv0 = uFgMpu > 0.0 ? vFgUv * uFgMpu / 0.09 : vFgUv * vec2(3.0, 2.0);
+        float mpp = max(length(dFdx(uv0)), length(dFdy(uv0)));
+        float lod = exp2(max(0.0, ceil(log2(mpp * uSgPx))));
+        vec2 g = uv0 / lod;
+        float h = fgHash(floor(g) + lod * 3.0), h2 = fract(h * 91.7 + 0.37);
+        float k = floor(h * 5.0);
+        float gi = lt < 0.45 ? (k < 2.0 ? 2.0 : k < 4.0 ? 19.0 : 20.0) : (k < 1.0 ? 19.0 : k < 2.0 ? 20.0 : k < 3.0 ? 18.0 : k < 4.0 ? 23.0 : 17.0);
+        float ga = fgGlyph(gi, g) * step(h2, 0.5 + 0.4 * lt) * smoothstep(0.06, 0.2, lt);
+        vec3 ink = mix(hue, uSgBone, 0.35) * (0.12 + 1.1 * lt * lt) * uFgInk;
+        gl_FragColor.rgb = lit * uFgLeafBase * (1.0 - 0.5 * ga) + ink * ga;
+      #else
+        // bark: dark wood under sepia contour hatching. The UVs run around the
+        // branch (u) and along each section (v), so a stretched Voronoi of
+        // cells drawn by their borders gives a chain of loops along the limb
+        vec2 p = vFgUv * vec2(7.0, 1.6);
+        vec2 ip = floor(p), fp = fract(p);
+        float d1 = 8.0, d2 = 8.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 o = vec2(float(i), float(j));
+          vec2 c = ip + o; c.x = mod(c.x, 7.0);            // wraps round the branch
+          vec2 q = o + vec2(fgHash(c), fgHash(c + 17.3)) * 0.8 + 0.1 - fp;
+          q.x *= 1.7;                                     // cells long along the limb
+          float d = dot(q, q);
+          if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+        float e = sqrt(d2) - sqrt(d1);
+        float fw = max(fwidth(e), 1e-4);
+        float line = 1.0 - smoothstep(0.6, 1.6, e / fw);
+        // when the cells shrink under a pixel, the lines fade to an even tone
+        float far = smoothstep(0.12, 0.35, max(fwidth(p.x), fwidth(p.y)));
+        line = mix(line, 0.3, far);
+        vec3 ink = uFgBark * (0.12 + 0.9 * lt) * uFgInk;
+        gl_FragColor.rgb = lit * uFgBarkBase + ink * line;
+      #endif
+      }`);
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  mat.customProgramCacheKey = () => key + '|fg' + K + (mpu > 0 ? 'm' : '');
   mat.needsUpdate = true;
 }
 
@@ -474,11 +590,14 @@ export class AsciiPass extends Pass {
     const grey = (v) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(v, v, v, THREE.LinearSRGBColorSpace), fog: false });
     this.black = this.black || grey(0);
     this.leafMark = this.leafMark || new THREE.Color().setRGB(0.035, 0.035, 0.035, THREE.LinearSRGBColorSpace);
-    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1), clear: grey(0.2), surface: grey(0.3), surfaceL: grey(0.33) };
-    this.groundMask = this.groundMask || new THREE.ShaderMaterial({
+    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1), clear: grey(0.2), surface: grey(0.3), surfaceL: grey(0.33), fg: grey(0.22) };
+    const gm = (r) => new THREE.ShaderMaterial({
       vertexShader: 'attribute float aPath; varying float vP; void main(){ vP = aPath; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying float vP; void main(){ gl_FragColor = vec4(0.012, clamp(vP, 0.0, 1.0), 0.0, 1.0); }',
+      fragmentShader: `varying float vP; void main(){ gl_FragColor = vec4(${r}, clamp(vP, 0.0, 1.0), 0.0, 1.0); }`,
     });
+    this.groundMask = this.groundMask || gm('0.012');
+    this.groundMaskFg = this.groundMaskFg || gm('0.22');   // the ground prints its own glyphs (foliageGlyphs)
+    this.fgLeafMark = this.fgLeafMark || new THREE.Color().setRGB(0.22, 0.22, 0.22, THREE.LinearSRGBColorSpace);
     this.leafMasks = this.leafMasks || new Map();
     this.hidden = [];
     let count = 0;
@@ -487,9 +606,11 @@ export class AsciiPass extends Pass {
       count++;
       const u = o.userData;
       if (u.noMask) { this.hidden.push(o); return; }
-      if (u.ground) { u.maskMat = this.groundMask; this.swaps.push(o); return; }
+      const fg = FG.on.value > 0.5 && [].concat(o.material).some((m) => m && m.userData.fg);
+      if (u.ground) { u.maskMat = fg ? this.groundMaskFg : this.groundMask; this.swaps.push(o); return; }
       const sg = SG.on.value > 0.5 && [].concat(o.material).some((m) => m && m.userData.sg);
-      const kind = u.clear ? 'clear' : sg ? (u.fine ? 'surface' : 'surfaceL') : u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
+      const card = (m) => m && m.alphaTest > 0 && m.map;
+      const kind = u.clear ? 'clear' : fg && !card(o.material) ? 'fg' : sg ? (u.fine ? 'surface' : 'surfaceL') : u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
       if (!kind) {
         if (!(o.material.uniforms && o.material.uniforms.uMask)) {
           // alpha-cut cards (leaves) keep their cut-out, or the surface behind
@@ -498,7 +619,8 @@ export class AsciiPass extends Pass {
           // (leaf cards write the 'foliage' mask value, 0.035, so look v2 can keep their outlines quiet)
           if (m.alphaTest > 0 && m.map) {
             if (!this.leafMasks.has(m)) {
-              const lm = new THREE.MeshBasicMaterial({ color: this.leafMark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false });
+              // (cards that print their own glyphs are marked 'fg' instead)
+              const lm = new THREE.MeshBasicMaterial({ color: fg && m.userData.fg ? this.fgLeafMark : this.leafMark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false });
               // the texture only cuts the card out; its colour must not scale the mask value
               lm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D(map, vMapUv).a;'); };
               this.leafMasks.set(m, lm);

@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ShaftsShader, loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
 import { CONFIG } from './config.js';
-import { AsciiPass, SG, surfaceGlyphs, rawUniforms } from './ascii.js';
+import { AsciiPass, SG, FG, surfaceGlyphs, foliageGlyphs, rawUniforms } from './ascii.js';
 import { MistPass } from './mist.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
 import { Knight3D, walkHeight, makeSword, RIM } from './knight.js';
@@ -82,10 +82,14 @@ const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse
 // buildings arrive later.
 const worldGlyphs = () => {
   if (!SG.on.value || SG.v.value < 2.5 || params.get('sgall') === '0') return;
+  FG.on.value = params.get('fg') === '0' ? 0 : 1;   // ground, grass, leaves and bark print their own glyphs (?fg=0: the old foliage look)
+  for (const k of ['base', 'ink', 'gain', 'cell']) if (params.has('fg' + k)) FG[k].value = +params.get('fg' + k);
   scene.traverse((m) => {
     const u = m.userData;
+    if (FG.on.value && m.isMesh && u.ground) { foliageGlyphs(m.material, 'ground'); return; }
     if (!m.isMesh || u.raw || u.ground || u.water || u.clear || u.fine || u.noMask || u.glyphFx) return;
     for (const x of [].concat(m.material)) {
+      if (x && FG.on.value && !x.transparent && (x.userData.fgKind || (x.alphaTest > 0 && x.map))) { foliageGlyphs(x, x.userData.fgKind || 'leaf', m); continue; }
       if (!x || !x.isMeshStandardMaterial || x.transparent || (x.alphaTest > 0 && x.map)) continue;
       surfaceGlyphs(x, +(params.get('sgl') || CONFIG.look2.glyph.landmark), +(params.get('sgd') || 0.7), m);
     }
@@ -1038,7 +1042,7 @@ function adaptQuality(raw) {
     ao.enabled = false;
     resize();
   } else {
-    if (world.env.grass) world.env.grass.geometry.instanceCount = Math.floor(world.env.grass.geometry.instanceCount / 2);
+    for (const g of [world.env.grass, world.env.grass?.userData.forks]) if (g) g.geometry.instanceCount = Math.floor(g.geometry.instanceCount / 2);
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     grade.enabled = false;
   }
