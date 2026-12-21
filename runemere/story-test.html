@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Runemere story harness</title>
+<meta name="description" content="Test harness for the Runemere story and interaction modules, on a stand-in Three.js scene.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#04040a">
+<link rel="alternate" type="text/html" href="codex.html" title="Plain text version">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;600&family=EB+Garamond:ital@0;1&family=JetBrains+Mono&display=swap">
+<link rel="stylesheet" href="css/story.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04040a; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .harness { position: fixed; right: 18px; top: 64px; z-index: 35; font: 13px/1.4 'JetBrains Mono', monospace; color: #9c96a6; max-width: 280px; }
+  .harness summary { cursor: pointer; padding: 6px 10px; background: rgba(4,4,10,.6); border: 1px solid #3a3744; list-style: none; text-align: right; }
+  .harness[open] summary { color: #e9e3d6; }
+  .harness .box { margin-top: 4px; padding: 10px; background: rgba(15,15,20,.95); border: 1px solid #3a3744; display: grid; gap: 6px; }
+  .harness button, .harness a { font: inherit; color: #e9e3d6; background: none; border: 1px solid #3a3744; padding: 5px 8px; cursor: pointer; text-align: left; text-decoration: none; }
+  .harness button:hover, .harness a:hover { border-color: #f2b23a; }
+  .harness ol { margin: 0; padding-left: 16px; max-height: 160px; overflow: auto; font-size: 11px; }
+  @media (max-width: 720px) { .harness { top: auto; bottom: 72px; right: 12px; } }
+  .rm-panel-open .harness { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.min.js" } }</script>
+</head>
+<!--
+   RUNEMERE story harness. A few boxes stand in for the landmarks.
+   Query flags: ?world=0 (no 3D, DOM only)  ?intro=dom (DOM intro over the scene)
+                ?reduced=1  ?fresh=1 (forget progress)  ?placeholders=hide
+-->
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<noscript><p style="color:#e9e3d6;font:18px Georgia;padding:24px">This page needs JavaScript. <a style="color:#f2b23a" href="codex.html">Read the plain portfolio</a>.</p></noscript>
+
+<details class="harness">
+  <summary>Harness</summary>
+  <div class="box">
+    <button type="button" data-h="intro">Replay intro (first visit)</button>
+    <button type="button" data-h="reduced">Reload with reduced motion</button>
+    <button type="button" data-h="noworld">Reload without 3D</button>
+    <button type="button" data-h="bell">Ring the Drowned Bell</button>
+    <button type="button" data-h="koi">Click 7 koi</button>
+    <button type="button" data-h="beacon">Light the beacon (just light)</button>
+    <a href="codex.html">Open codex.html</a>
+    <p style="margin:4px 0 0">Events</p>
+    <ol id="h-log" aria-live="off"></ol>
+  </div>
+</details>
+
+<script type="module">
+import * as THREE from 'three';
+import { createStory } from './js/story/index.js';
+
+const q = new URLSearchParams(location.search);
+if (q.get('fresh') === '1') { try { localStorage.removeItem('runemere.progress.v1'); } catch {} history.replaceState(null, '', location.pathname + location.hash); }
+const useWorld = q.get('world') !== '0';
+const logEl = document.getElementById('h-log');
+const log = (...a) => { const li = document.createElement('li'); li.textContent = a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); logEl.prepend(li); while (logEl.children.length > 40) logEl.lastChild.remove(); };
+window.__log = [];
+
+// ---- stand-in scene ---------------------------------------------------------
+// map space (x east, y north, z up) -> three (x, y up, -z north)
+const M = (x, y, z) => new THREE.Vector3(x - 240, z, -(y - 180));
+const KEYS = {
+  K0: [[55, 42, 12], [70, 60, 6]], K1: [[78, 70, 9], [250, 170, 0]], K2: [[128, 152, 9], [112, 182, 4]],
+  K3: [[195, 236, 10], [172, 266, 5]], K5: [[310, 262, 20], [330, 291, 30]], K6: [[395, 205, 30], [428, 124, 40]], K7: [[445, 100, 40], [428, 124, 56]],
+};
+const STOP_KEY = { A: 'K1', B: 'K2', C: 'K3', D: 'K5', E: 'K6', F: 'K7' };
+
+let renderer, scene, camera, folio, boxes = {}, lights = {}, look = new THREE.Vector3(), inset = { right: 0, bottom: 0 };
+let flight = null, yaw = 0, pitch = 0, crane = null;
+
+function buildScene() {
+  const canvas = document.getElementById('gl');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#04040a');
+  scene.fog = new THREE.Fog('#04040a', 120, 520);
+  camera = new THREE.PerspectiveCamera(50, 1, 0.5, 2000);
+  scene.add(new THREE.AmbientLight('#8090b0', 0.35));
+  const moon = new THREE.DirectionalLight('#b8c8ff', 0.5); moon.position.set(200, 120, 60); scene.add(moon);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(480, 360), new THREE.MeshLambertMaterial({ color: '#141218' }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const mere = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: '#2f8f8a', transparent: true, opacity: 0.55 }));
+  mere.rotation.x = -Math.PI / 2; mere.scale.set(95, 60, 1); mere.position.copy(M(250, 170, 0.05)); scene.add(mere);
+  const grid = new THREE.GridHelper(480, 48, '#2a2834', '#1a1820'); grid.position.y = 0.02; scene.add(grid);
+  const size = { A: [8, 8.6, 1.6], B: [10, 9, 7], C: [20, 8, 8], D: [8, 40, 8], E: [28, 4, 28], F: [10, 29, 10] };
+  for (const s of story0.stops) {
+    const [w, h, d] = size[s.id];
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: '#b8c0c8', emissive: '#5a1a10', emissiveIntensity: 0.6, roughness: 0.9 }));
+    m.position.copy(M(...s.map)).add(new THREE.Vector3(0, h / 2, 0));
+    m.userData.stop = s.id; scene.add(m); boxes[s.id] = m;
+    const l = new THREE.PointLight('#ff9a3c', 0, 60); l.position.copy(m.position).add(new THREE.Vector3(0, h / 2 + 2, 0)); scene.add(l); lights[s.id] = l;
+  }
+  folio = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 8), new THREE.MeshBasicMaterial({ color: '#c8262c' }));
+  folio.position.copy(M(74, 67, 11.7)); scene.add(folio);
+  addEventListener('resize', resize); resize();
+  // click a box to go there, click Folio to follow
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  canvas.addEventListener('click', (e) => {
+    ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(ptr, camera);
+    const hit = ray.intersectObjects([folio, ...Object.values(boxes)])[0];
+    if (!hit) { if (story.panels.isOpen) story.closeContent(); return; }
+    if (hit.object === folio) story.next(); else story.goTo(hit.object.userData.stop, { source: 'click' });
+  });
+}
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  applyInset(); camera.updateProjectionMatrix();
+}
+function applyInset() {
+  if (inset.right) camera.setViewOffset(innerWidth, innerHeight, inset.right / 2, 0, innerWidth, innerHeight);
+  else if (inset.bottom) camera.setViewOffset(innerWidth, innerHeight, 0, inset.bottom / 2, innerWidth, innerHeight);
+  else camera.clearViewOffset();
+}
+const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function setKey(pos, lookAt) { camera.position.copy(pos); look.copy(lookAt); yaw = pitch = 0; }
+function fly(pos, lookAt, ms) {
+  return new Promise((resolve) => {
+    if (!ms) { setKey(pos, lookAt); resolve(); return; }
+    flight?.resolve();
+    flight = { p0: camera.position.clone(), l0: look.clone(), p1: pos, l1: lookAt, t0: performance.now(), ms, resolve };
+  });
+}
+
+// ---- the world adapter (what r0 implements for real) ---------------------
+const world = !useWorld ? {} : {
+  get camera() { return camera; },
+  canvas: document.getElementById('gl'),
+  positionOf: (id) => boxes[id] ? boxes[id].position.clone().add(new THREE.Vector3(0, boxes[id].geometry.parameters.height / 2 + 2, 0)) : null,
+  folioPosition: () => folio.position.clone().add(new THREE.Vector3(0, 1.6, 0)),
+  travelTo(id, { instant }) {
+    const s = story0.stop(id); if (!s) return;
+    const [p, l] = KEYS[STOP_KEY[id]];
+    folio.position.copy(M(...s.map)).add(new THREE.Vector3(6, 0.7, 4));
+    log('travelTo', id, instant ? '(cut)' : '');
+    return fly(M(...p), M(...l), instant ? 0 : 1600);
+  },
+  stopTravel() { if (flight) { flight.resolve(); flight = null; } },
+  introBeat(shot, info) {
+    log('beat', shot.id, shot.name, info.skipped ? 'skipped' : '');
+    const c = shot.camera;
+    camera.fov = c.fov || 50; camera.updateProjectionMatrix();
+    if (info.skipped) { const [p, l] = KEYS.K1; setKey(M(...p), M(...l)); folio.position.copy(M(...shot.folio)).add(new THREE.Vector3(0, 0.7, 0)); return; }
+    setKey(M(...c.pos), M(...c.look));
+    if (shot.folio) folio.position.copy(M(...shot.folio)).add(new THREE.Vector3(0, 0.7, 0));
+    if (shot.name === 'lantern') { lights.A.intensity = 40; boxes.A.material.emissive.set('#ff9a3c'); }
+  },
+  introFrame(shot, local) {
+    const c = shot.camera, k = ease(local);
+    if (c.to) camera.position.lerpVectors(M(...c.pos), M(...c.to), k);
+    if (c.lookTo) look.lerpVectors(M(...c.look), M(...c.lookTo), k);
+    if (c.fovTo) { camera.fov = c.fov + (c.fovTo - c.fov) * k; camera.updateProjectionMatrix(); }
+  },
+  introDone: (info) => log('introDone', info.variant, info.skipped ? 'skipped' : ''),
+  setPanelInset(r) { inset = r; applyInset(); camera.updateProjectionMatrix(); },
+  light(id, { t }) {
+    log('light', id, 't=' + t.toFixed(2));
+    boxes[id].material.emissive.set('#ff9a3c'); boxes[id].material.emissiveIntensity = 0.5; lights[id].intensity = 60;
+  },
+  timeOfDay(t) { scene.background.lerpColors(new THREE.Color('#04040a'), new THREE.Color('#2a1a24'), t); },
+  landmarkStates(states) { for (const [id, st] of Object.entries(states)) boxes[id].userData.state = st; },
+  look(dx, dy) { yaw = Math.max(-1, Math.min(1, yaw + dx * 0.08)); pitch = Math.max(-0.35, Math.min(0.35, pitch + dy * 0.05)); },
+  zoom(dir) { camera.fov = Math.max(30, Math.min(55, camera.fov + dir * 3)); camera.updateProjectionMatrix(); },
+  beacon({ reducedMotion }) {
+    log('beacon');
+    scene.background.set('#3a2228');
+    const [p, l] = [[440, 110, 90], [70, 60, 0]];
+    return fly(M(...p), M(...l), reducedMotion ? 0 : 2500);
+  },
+  egg(info) { log('egg', info.id, info.isNew ? 'new' : 'again'); },
+  filterWorks(projects) { log('filterWorks', projects ? projects.join(',') : 'none'); },
+  stone(i, g) { log('stone', i, g.name); },
+  chronicle(d) { const [p] = KEYS.K5; camera.position.y = M(...p).y + d.progress * 24; },
+  idleNudge(id) { log('idleNudge', id); },
+  sound(on) { log('sound', on); },
+  freeRoam() { log('freeRoam'); },
+  reset() { for (const id in boxes) { boxes[id].material.emissive.set('#5a1a10'); lights[id].intensity = 0; } },
+};
+if (q.get('intro') === 'dom') { delete world.introBeat; delete world.introFrame; }
+
+// content first (stops are needed to build the boxes), then the story
+const { loadContent } = await import('./js/story/content.js');
+const story0 = await loadContent('content.json');
+if (useWorld) {
+  try { buildScene(); setKey(M(...KEYS.K0[0]), M(...KEYS.K0[1])); }
+  catch (err) { console.warn('WebGL unavailable, DOM only', err); }
+}
+if (q.get('reduced') === '1') { try { const k = 'runemere.progress.v1'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.settings = { ...(s.settings || {}), reducedMotion: true }; localStorage.setItem(k, JSON.stringify(s)); } catch {} }
+
+const story = await createStory({ content: 'content.json', world: renderer ? world : {}, placeholders: q.get('placeholders') || 'show' });
+window.story = story;
+document.body.appendChild(document.querySelector('.harness')); // keep the harness last in tab order
+story.on('*', (type, d) => { window.__log.push([type, d && typeof d === 'object' ? Object.keys(d) : d]); if (!['announce'].includes(type)) log('evt', type); });
+
+function frame(now) {
+  if (renderer) {
+    if (flight) {
+      const k = Math.min(1, (now - flight.t0) / flight.ms), e = ease(k);
+      camera.position.lerpVectors(flight.p0, flight.p1, e); look.lerpVectors(flight.l0, flight.l1, e);
+      if (k >= 1) { const r = flight.resolve; flight = null; r(); }
+    }
+    const dir = look.clone().sub(camera.position);
+    dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw * 0.6);
+    camera.lookAt(camera.position.clone().add(dir).add(new THREE.Vector3(0, pitch * dir.length(), 0)));
+    folio.rotation.y = now / 800;
+    renderer.render(scene, camera);
+    story.update(camera);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+document.querySelector('.harness').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-h]'); if (!b) return;
+  const h = b.dataset.h;
+  if (h === 'intro') { location.href = location.pathname + '?fresh=1' + (q.get('world') === '0' ? '&world=0' : ''); }
+  if (h === 'reduced') location.href = location.pathname + '?reduced=1';
+  if (h === 'noworld') location.href = location.pathname + '?world=0';
+  if (h === 'bell') story.eggs.ringBell();
+  if (h === 'koi') for (let i = 0; i < 7; i++) story.eggs.touchKoi(i);
+  if (h === 'beacon') story.lightBeacon('light');
+});
+</script>
+</body>
+</html>

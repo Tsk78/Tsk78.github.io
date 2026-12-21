@@ -1,0 +1,554 @@
+{
+  "version": 1,
+  "site": {
+    "name": "Suraj Kumar",
+    "handle": "Tsk78",
+    "initials": "SK",
+    "role": "CS & Design at SUTD",
+    "oneLiner": "Senior prompt engineer. Junior everything else.",
+    "city": "Singapore",
+    "timeZone": "[TIME ZONE]",
+    "email": "[EMAIL]",
+    "url": "https://tsk78.github.io/runemere/",
+    "cv": "[CV.pdf]",
+    "availability": "[Open to TYPE roles from MONTH]",
+    "socials": [
+      {
+        "id": "github",
+        "label": "GitHub",
+        "handle": "Tsk78",
+        "url": "https://github.com/Tsk78"
+      },
+      {
+        "id": "linkedin",
+        "label": "LinkedIn",
+        "handle": "surajthesun",
+        "url": "https://www.linkedin.com/in/surajthesun"
+      },
+      {
+        "id": "social",
+        "label": "Mastodon / X / Bluesky",
+        "handle": "",
+        "url": "[MASTODON/X/BLUESKY]"
+      },
+      {
+        "id": "portfolio",
+        "label": "Dribbble / ArtStation",
+        "handle": "",
+        "url": "[DRIBBBLE/ARTSTATION]"
+      }
+    ],
+    "heraldry": {
+      "field": "#c8262c",
+      "charge": "#e9e3d6",
+      "border": "#f2b23a"
+    }
+  },
+  "about": {
+    "portrait": {
+      "src": "[portrait.jpg]",
+      "alt": "Portrait of Suraj Kumar"
+    },
+    "bio": [
+      "Senior prompt engineer. Junior everything else.",
+      "I'm studying Computer Science and Design at SUTD. Every workshop on Guild Row is something I've built: walk to one, or pick a project from the list."
+    ],
+    "values": [
+      "[VALUE 1]",
+      "[VALUE 2]",
+      "[VALUE 3]"
+    ],
+    "now": "[NOW: what I am working on this month]",
+    "interests": []
+  },
+  "projects": [
+    {
+      "slug": "keyglance",
+      "order": 1,
+      "title": "Keyglance",
+      "pitch": "A keyboard-layout cheat-sheet that floats over every window, one hotkey away.",
+      "description": [
+        "A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away.",
+        "It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co."
+      ],
+      "role": "Solo",
+      "year": "[YEAR]",
+      "team": "1",
+      "tools": [
+        "Swift",
+        "Raycast",
+        "macOS"
+      ],
+      "links": {
+        "live": "",
+        "source": "https://github.com/Tsk78/keyglance",
+        "caseStudy": ""
+      },
+      "workshopTheme": "clockmaker",
+      "emblem": "⌨",
+      "media": null
+    },
+    {
+      "slug": "wifi-fall-detection",
+      "order": 2,
+      "title": "Wi-Fi fall detection",
+      "pitch": "Sensing movement in a room through the Wi-Fi signals already in it.",
+      "description": [
+        "A hackathon prototype that senses movement through Wi-Fi.",
+        "A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. It includes tools to log and label data."
+      ],
+      "role": "[ROLE]",
+      "year": "[YEAR]",
+      "team": "[n]",
+      "tools": [
+        "ESP32",
+        "Wi-Fi CSI",
+        "C",
+        "Python"
+      ],
+      "links": {
+        "live": "",
+        "source": "https://github.com/Tsk78/MVP",
+        "caseStudy": ""
+      },
+      "workshopTheme": "smithy",
+      "emblem": "≋",
+      "media": null
+    },
+    {
+      "slug": "mandai-wilddex",
+      "order": 3,
+      "title": "Mandai WildDex",
+      "pitch": "An offline wildlife-spotting app for the SCS × AWS Kiro hackathon 2026.",
+      "description": [
+        "Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal.",
+        "It runs fully on the device, honours reduced motion, and installs to the home screen."
+      ],
+      "role": "[ROLE]",
+      "year": "2026",
+      "team": "[n]",
+      "tools": [
+        "TypeScript",
+        "PWA",
+        "Hackathon"
+      ],
+      "links": {
+        "live": "https://4-fingers.vercel.app",
+        "source": "",
+        "caseStudy": ""
+      },
+      "workshopTheme": "cartographer",
+      "emblem": "✿",
+      "media": null
+    },
+    {
+      "slug": "telebot",
+      "order": 4,
+      "title": "TELEBOT",
+      "pitch": "A Telegram bot that finds the events in your group chats you would actually go to.",
+      "description": [
+        "Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze.",
+        "Accepting sends a calendar file and reminders before every deadline."
+      ],
+      "role": "[ROLE]",
+      "year": "[YEAR]",
+      "team": "[n]",
+      "tools": [
+        "Python",
+        "Telegram",
+        "Claude"
+      ],
+      "links": {
+        "live": "",
+        "source": "https://github.com/Tsk78/TELEBOT",
+        "caseStudy": ""
+      },
+      "workshopTheme": "alchemist",
+      "emblem": "✉",
+      "media": null
+    },
+    {
+      "slug": "mylifeos",
+      "order": 5,
+      "title": "MyLifeOS",
+      "pitch": "A private life dashboard for the Mac.",
+      "description": [
+        "A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach.",
+        "Everything you enter stays on your Mac."
+      ],
+      "role": "[ROLE]",
+      "year": "[YEAR]",
+      "team": "[n]",
+      "tools": [
+        "macOS",
+        "App"
+      ],
+      "links": {
+        "live": "https://github.com/Tsk78/MyLifeOS-releases/releases",
+        "source": "",
+        "caseStudy": ""
+      },
+      "liveLabel": "Download for Mac",
+      "workshopTheme": "printer",
+      "emblem": "☼",
+      "media": null
+    },
+    {
+      "slug": "ascii-valley",
+      "order": 6,
+      "title": "The ASCII valley",
+      "pitch": "The walkable 3D portfolio this world grew out of.",
+      "description": [
+        "A 3D ASCII world of my projects: a knight walks a night valley with a castle, roads, a river and cherry trees, and each building is a project.",
+        "Every frame is rendered twice, once lit and once as a mask, so solid objects are redrawn as coloured glyphs picked by brightness while grass, blossoms and petals keep their real pixels. About 120k instanced grass blades sway and part around the knight, and petals float downstream."
+      ],
+      "role": "Solo",
+      "year": "2026",
+      "team": "1",
+      "tools": [
+        "Three.js",
+        "GLSL",
+        "JavaScript"
+      ],
+      "links": {
+        "live": "https://tsk78.github.io/",
+        "source": "https://github.com/Tsk78/Tsk78.github.io",
+        "caseStudy": ""
+      },
+      "workshopTheme": "glassblower",
+      "emblem": "@",
+      "media": {
+        "poster": "../assets/og.jpg",
+        "video": "",
+        "alt": "A knight in a moonlit ASCII valley with a castle, a river and cherry trees."
+      }
+    },
+    {
+      "slug": "tjc-wayfinder",
+      "order": 7,
+      "title": "TJC WayFinder",
+      "pitch": "A campus wayfinding front end.",
+      "description": [
+        "A campus wayfinding front end."
+      ],
+      "role": "[ROLE]",
+      "year": "[YEAR]",
+      "team": "[n]",
+      "tools": [
+        "Web"
+      ],
+      "links": {
+        "live": "https://tjc-wayfinder.vercel.app",
+        "source": "",
+        "caseStudy": ""
+      },
+      "workshopTheme": "weaver",
+      "emblem": "⌖",
+      "media": null
+    },
+    {
+      "slug": "unibridge",
+      "order": 8,
+      "title": "UniBridge",
+      "pitch": "A Vue web app.",
+      "description": [
+        "A Vue web app."
+      ],
+      "role": "[ROLE]",
+      "year": "[YEAR]",
+      "team": "[n]",
+      "tools": [
+        "Vue"
+      ],
+      "links": {
+        "live": "",
+        "source": "https://github.com/Tsk78/UniBridge",
+        "caseStudy": ""
+      },
+      "workshopTheme": "luthier",
+      "emblem": "⌒",
+      "media": null
+    }
+  ],
+  "chronicle": {
+    "entries": [
+      {
+        "role": "[ROLE]",
+        "org": "[ORG]",
+        "start": "[YYYY]",
+        "end": "[YYYY]",
+        "place": "[PLACE]",
+        "vignette": "gear",
+        "bullets": [
+          "[CHRONICLE entry]"
+        ]
+      }
+    ],
+    "education": [
+      {
+        "role": "Computer Science and Design",
+        "org": "Singapore University of Technology and Design (SUTD)",
+        "start": "[YYYY]",
+        "end": "[YYYY]",
+        "place": "Singapore",
+        "vignette": "book",
+        "bullets": []
+      }
+    ]
+  },
+  "skills": {
+    "groups": [
+      {
+        "rune": "ᚠ",
+        "name": "Languages",
+        "items": [
+          {
+            "name": "TypeScript",
+            "projects": [
+              "mandai-wilddex"
+            ]
+          },
+          {
+            "name": "JavaScript",
+            "projects": [
+              "ascii-valley"
+            ]
+          },
+          {
+            "name": "Python",
+            "projects": [
+              "wifi-fall-detection",
+              "telebot"
+            ]
+          },
+          {
+            "name": "Swift",
+            "projects": [
+              "keyglance"
+            ]
+          },
+          {
+            "name": "C",
+            "projects": [
+              "wifi-fall-detection"
+            ]
+          }
+        ]
+      },
+      {
+        "rune": "ᚢ",
+        "name": "Apple platforms",
+        "items": [
+          {
+            "name": "macOS apps",
+            "projects": [
+              "keyglance",
+              "mylifeos"
+            ]
+          },
+          {
+            "name": "Raycast extensions",
+            "projects": [
+              "keyglance"
+            ]
+          }
+        ]
+      },
+      {
+        "rune": "ᚦ",
+        "name": "Web",
+        "items": [
+          {
+            "name": "Progressive web apps",
+            "projects": [
+              "mandai-wilddex"
+            ]
+          },
+          {
+            "name": "Vue",
+            "projects": [
+              "unibridge"
+            ]
+          },
+          {
+            "name": "Front-end UI",
+            "projects": [
+              "tjc-wayfinder",
+              "mandai-wilddex"
+            ]
+          }
+        ]
+      },
+      {
+        "rune": "ᚨ",
+        "name": "3D and graphics",
+        "items": [
+          {
+            "name": "Three.js",
+            "projects": [
+              "ascii-valley"
+            ]
+          },
+          {
+            "name": "GLSL shaders",
+            "projects": [
+              "ascii-valley"
+            ]
+          }
+        ]
+      },
+      {
+        "rune": "ᚱ",
+        "name": "Hardware and signals",
+        "items": [
+          {
+            "name": "ESP32",
+            "projects": [
+              "wifi-fall-detection"
+            ]
+          },
+          {
+            "name": "Wi-Fi CSI",
+            "projects": [
+              "wifi-fall-detection"
+            ]
+          }
+        ]
+      },
+      {
+        "rune": "ᚲ",
+        "name": "AI and automation",
+        "items": [
+          {
+            "name": "Claude API",
+            "projects": [
+              "telebot"
+            ]
+          },
+          {
+            "name": "Telegram bots",
+            "projects": [
+              "telebot"
+            ]
+          },
+          {
+            "name": "Prompt engineering",
+            "projects": []
+          }
+        ]
+      },
+      {
+        "rune": "ᚷ",
+        "name": "Design",
+        "items": [
+          {
+            "name": "[SKILL]",
+            "projects": []
+          }
+        ]
+      },
+      {
+        "rune": "ᚹ",
+        "name": "[SKILL GROUP 8]",
+        "items": []
+      },
+      {
+        "rune": "ᚺ",
+        "name": "[SKILL GROUP 9]",
+        "items": []
+      }
+    ]
+  },
+  "unfinished": [
+    {
+      "title": "Runemere",
+      "note": "This valley. Still being written."
+    }
+  ],
+  "stops": [
+    {
+      "id": "A",
+      "key": "1",
+      "name": "Waystone Arch",
+      "section": "home",
+      "label": "Home",
+      "map": [
+        70,
+        60,
+        11
+      ],
+      "camera": "K0",
+      "announce": "Arrived at the Waystone Arch."
+    },
+    {
+      "id": "B",
+      "key": "2",
+      "name": "Hearthstead",
+      "section": "about",
+      "label": "About",
+      "map": [
+        112,
+        182,
+        4
+      ],
+      "camera": "K2",
+      "announce": "Arrived at Hearthstead, the Wright's home."
+    },
+    {
+      "id": "C",
+      "key": "3",
+      "name": "Guild Row",
+      "section": "works",
+      "label": "Works",
+      "map": [
+        175,
+        262,
+        5
+      ],
+      "camera": "K3",
+      "announce": "Arrived at Guild Row, the workshops. {projects} projects."
+    },
+    {
+      "id": "D",
+      "key": "4",
+      "name": "Chronicle Tower",
+      "section": "chronicle",
+      "label": "Chronicle",
+      "map": [
+        330,
+        291,
+        13
+      ],
+      "camera": "K5",
+      "announce": "Arrived at the Chronicle Tower."
+    },
+    {
+      "id": "E",
+      "key": "5",
+      "name": "The Moonring",
+      "section": "skills",
+      "label": "Skills",
+      "map": [
+        410,
+        232,
+        22
+      ],
+      "camera": "K6",
+      "announce": "Arrived at the Moonring. {groups} groups of skills."
+    },
+    {
+      "id": "F",
+      "key": "6",
+      "name": "Beacon Keep",
+      "section": "contact",
+      "label": "Contact",
+      "map": [
+        428,
+        124,
+        33
+      ],
+      "camera": "K7",
+      "announce": "Arrived at Beacon Keep. Light the beacon to call the Wright."
+    }
+  ]
+}
