@@ -32,6 +32,8 @@ downstream. Each building is a project: walk up to it to open its card.
   Night and Dawn
 - Drag, or `Q` / `E`, turns the camera; `V` (or the `Near`/`Map` button) swaps the
   low chase camera for the high map view
+- Near a building with its card closed, a floating "Read" prompt appears over
+  the knight: click or tap it, or press `Enter`, to open the card
 - `Projects` menu or keys `1`–`6` jump to a project, `Esc` closes a card
 - `Colour` / `Amber` switches the glyph palette
 - Any click or key skips the intro
