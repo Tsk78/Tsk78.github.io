@@ -202,6 +202,12 @@ const COMPOSITE = {
     }
     // look v2: glyphs on black. Shadows are crushed to nothing, lit areas get a
     // sparse brightness glyph, and depth edges get an oriented stroke.
+    // palette (look v2): bone white for everything except strong colour, which
+    // survives as an accent (lanterns, windows, the vermilion cape)
+    vec3 accent(vec3 hue) {
+      float sat = 1.0 - min(hue.r, min(hue.g, hue.b));
+      return mix(uBone, hue, 0.06 + 0.84 * smoothstep(0.55, 0.85, sat));
+    }
     vec3 looked(vec3 raw, vec2 px, float sky, float fol, float gnd) {
       vec2 cs = max(uCell * uAllCell, vec2(3.0, 5.0));
       gCs = cs;
@@ -222,7 +228,7 @@ const COMPOSITE = {
       if (uLook > 1.5) return vec3(ed.x, ed.y / uAtlasN, texture2D(tDepth, vUv).x * 0.3);   // ?look=v2dbg: edge strength, glyph
       if (ed.x > 0.0) {
         // grass and leaves keep their own colour and stay quieter than built shapes
-        vec3 col = fol > 0.5 ? mix(uBone, hue, 0.7) * (0.08 + 1.1 * lv) : mix(uBone, hue, 0.2) * (0.42 + 1.2 * lv);
+        vec3 col = fol > 0.5 ? mix(uBone, hue, 0.7) * (0.08 + 1.1 * lv) : accent(hue) * (0.42 + 1.2 * lv);
         return col * glyph(ed.y, f) * ed.x;
       }
       float road = 0.0;
@@ -236,7 +242,7 @@ const COMPOSITE = {
         if (road > 0.5 && min(min(pl, pr), min(pd, pu)) < 0.5) {
           float gx = pr - pl, gy = pu - pd;
           float gr = abs(gx) > abs(gy) * 1.8 ? EDGE0 : (abs(gy) > abs(gx) * 1.8 ? EDGE0 + 4.0 : (gx * gy > 0.0 ? EDGE0 + 2.0 : EDGE0 + 1.0));
-          return mix(uBone, hue, 0.35) * (0.22 + 0.9 * lv) * glyph(gr, f);
+          return accent(hue) * (0.22 + 0.9 * lv) * glyph(gr, f);
         }
       }
       float t = (lv - uBlack) / (1.0 - uBlack);
@@ -247,11 +253,11 @@ const COMPOSITE = {
         float b = (lv - uBlack * 0.45) / (uBlack * 0.55);
         vec2 cl = floor(px / cs);
         if (gnd < 0.5 || b <= 0.0 || (road < 0.5 && mod(cl.x + cl.y, 2.0) > 0.5)) return vec3(0.0);
-        return (hue * 0.55 + cc) * (0.1 + 0.25 * b + 0.12 * road) * glyph(road > 0.5 ? 2.0 : 1.0, f);
+        return (accent(hue) * 0.55 + vec3(lum)) * (0.1 + 0.25 * b + 0.12 * road) * glyph(road > 0.5 ? 2.0 : 1.0, f);
       }
       // fill stays sparse: mid tones land on . , : ; and only highlights get dense glyphs
       float gi = clamp(floor(pow(t, 1.4) * (uCount - 1.0) + 0.5), 1.0, uCount - 1.0);
-      vec3 ink = hue * (0.12 + 0.8 * t) + cc * 0.25;
+      vec3 ink = (fol > 0.5 ? hue : accent(hue)) * (0.12 + 0.8 * t) + vec3(lum) * 0.25;
       return ink * glyph(gi, f);
     }
     // everything that isn't a special ASCII surface: posterised, ordered-dithered
@@ -336,12 +342,13 @@ const COMPOSITE = {
         else if (flo > 0.3) { gi = uCount + 3.0; lit = 0.6; }      // ~
         else if (flo > 0.16) { gi = 5.0; lit = 0.5; }              // -
         else {
-          float lv = pow(clamp((br - 0.22) * 1.3, 0.0, 1.0), 0.85);
+          // v2: calm water is mostly dark teal; only reflections carry glyphs
+          float lv = uLook > 0.5 ? pow(clamp((br - 0.38) * 1.7, 0.0, 1.0), 1.1) : pow(clamp((br - 0.22) * 1.3, 0.0, 1.0), 0.85);
           gi = floor(lv * (uCount - 1.0) + 0.5); lit = 0.25 + 0.9 * lv;
         }
         vec3 col = uWaterCol * (lit * (0.55 + 0.7 * clamp(br, 0.0, 1.4)));
         col = mix(col, uMonoCol * lit * 1.2, uMono);
-        ascii = col * glyph(gi, f) + uWaterDeep * (0.6 + br);
+        ascii = col * glyph(gi, f) + uWaterDeep * (0.6 + br) * (uLook > 0.5 ? 0.7 : 1.0);
         ascii = mix(ascii, uFog, fogf);
       } else {
         vec3 cc = cd.rgb;

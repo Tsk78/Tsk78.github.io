@@ -89,8 +89,13 @@ export class DayNight {
     SHARED.uMoonDir.value.set(-moonDir.x * 0.55, 0.62, -0.78).normalize();
     SHARED.uPathGlow.value = 0.15 + 0.85 * night;
     const wu = this.ascii.mat.uniforms;
-    wu.uWaterCol.value.setRGB(0.62 + 0.1 * day, 0.76 + 0.14 * day, 1.0);
-    wu.uWaterDeep.value.setRGB(0.006 + 0.03 * day, 0.014 + 0.06 * day, 0.04 + 0.1 * day);
+    if (wu.uLook.value > 0.5) {   // look v2 palette: teal water
+      wu.uWaterCol.value.setRGB(0.24 + 0.1 * day, 0.9 + 0.08 * day, 0.8 + 0.1 * day);
+      wu.uWaterDeep.value.setRGB(0.0, 0.02 + 0.04 * day, 0.025 + 0.05 * day);
+    } else {
+      wu.uWaterCol.value.setRGB(0.62 + 0.1 * day, 0.76 + 0.14 * day, 1.0);
+      wu.uWaterDeep.value.setRGB(0.006 + 0.03 * day, 0.014 + 0.06 * day, 0.04 + 0.1 * day);
+    }
     SHARED.uSunCol.value.copy(rising ? PAL.sunDawn : PAL.sunLow).lerp(PAL.sunHigh, smooth(sunEl, 0, 0.5)).multiplyScalar(smooth(sunEl, -0.08, 0.05));
     const fog = lerpC(PAL.horNight, hor, 0.85, this.tmp.a).multiplyScalar(0.55 + 0.25 * day);
     SHARED.uFogColor.value.copy(fog);

@@ -7,6 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ShaftsShader, loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
 import { CONFIG } from './config.js';
 import { AsciiPass, SG, surfaceGlyphs } from './ascii.js';
+import { MistPass } from './mist.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
 import { Knight3D, walkHeight, makeSword, RIM } from './knight.js';
 import { Ambience } from './audio.js';
@@ -49,7 +50,7 @@ renderer.toneMappingExposure = 1.45;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.camera.chaseFov, innerWidth / innerHeight, 0.1, 900);
 const cam = { yaw: 0, map: false, dragYaw: 0 };   // see followTargets
-const fovFor = () => (cam.map ? (innerWidth < innerHeight ? 44 : CONFIG.camera.fov) : (innerWidth < innerHeight ? 62 : CONFIG.camera.chaseFov));
+const fovFor = () => (cam.map ? (innerWidth < innerHeight ? 44 : CONFIG.camera.fov) : V2 ? (innerWidth < innerHeight ? CONFIG.look2.cam.fovP : CONFIG.look2.cam.fov) : (innerWidth < innerHeight ? 62 : CONFIG.camera.chaseFov));
 
 const composer = new EffectComposer(renderer);
 const ascii = new AsciiPass(scene, camera, { cell: CONFIG.cell, samples: CONFIG.mobile ? 0 : 4 });
@@ -57,6 +58,7 @@ ascii.ascii = !params.has('raw');
 if (params.has('dither')) ascii.mat.uniforms.uAll.value = +params.get('dither');
 if (params.has('dcell')) ascii.mat.uniforms.uAllCell.value = +params.get('dcell');   // 0 = old look (raw pixels outside the ASCII surfaces)
 if (params.get('look') === 'v2') ascii.mat.uniforms.uLook.value = 1;
+const V2 = params.get('look') === 'v2';
 if (params.get('look') === 'v2dbg') ascii.mat.uniforms.uLook.value = 2;
 if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on his own finer grid, rim light on him
   ascii.cellCss = +(params.get('cell') || CONFIG.look2.cell);
@@ -69,6 +71,9 @@ if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on 
 const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => surfaceGlyphs(x, cell, density)); }); };   // new look (black negative space, edge glyphs); compare with the default
 for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
 composer.addPass(ascii);
+// look v2: low mist from the depth buffer (off with ?mist=0)
+const mist = V2 && params.get('mist') !== '0' ? new MistPass(camera, ascii.maskRT.depthTexture) : null;
+if (mist) composer.addPass(mist);
 // contact shadows in every corner (off with ?flat and on slow devices)
 const ao = new SceneAOPass(scene, camera, innerWidth, innerHeight);
 ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.5, thickness: 1.2, scale: 1.5, samples: CONFIG.mobile ? 8 : 12 });
@@ -159,8 +164,9 @@ function followTargets(outPos, outLook) {
   }
   const f = fwdOf(cam.yaw, tmpF);
   const portrait = innerWidth < innerHeight;
-  const dist = portrait ? 7.4 : 6.2, up = portrait ? 2.9 : 2.4;
-  outLook.set(k.x, k.y + 1.45, k.z).addScaledVector(f, 2.4);
+  const lc = V2 && CONFIG.look2.cam;   // look v2: lower, tighter, longer lens
+  const dist = lc ? (portrait ? lc.distP : lc.dist) : (portrait ? 7.4 : 6.2), up = lc ? (portrait ? lc.upP : lc.up) : (portrait ? 2.9 : 2.4);
+  outLook.set(k.x, k.y + (lc ? lc.lookY : 1.45), k.z).addScaledVector(f, lc ? lc.ahead : 2.4);
   // pull in rather than end up inside a building or under a hill
   let d = dist;
   for (; d > 2.2; d -= 0.4) {
