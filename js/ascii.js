@@ -24,6 +24,7 @@ export const rawUniforms = {   // shared by all raw materials
   // look v2 glyph particles (rain, petals, fireflies): drawn after the composite
   // from the pass's fxScene, as atlas glyphs, depth-tested by hand
   uGlyphs: { value: 0 }, tGlyphA: { value: null }, uGAN: { value: 1 }, tSceneDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) },
+  uCellPx: { value: new THREE.Vector2(8, 12) },   // the composite's glyph cell in px (the pond prints its reflection on the same grid)
 };
 
 const ATLAS_TEX = {};
@@ -416,6 +417,7 @@ const COMPOSITE = {
       if (mpx < 0.25 && uLook > 0.5) { gl_FragColor = vec4(looked(raw, px, step(0.05, mpx), step(0.02, mpx) * step(mpx, 0.05), step(0.004, mpx) * step(mpx, 0.02)), 1.0); return; }
       if (mpx < 0.25) { gl_FragColor = vec4(uAll > 0.0 ? dithered(raw, px, step(0.05, mpx)) : raw, 1.0); return; }
 
+      if (water && uLook > 0.5) { gl_FragColor = vec4(raw, 1.0); return; }   // look v2: the water draws its own glyphs (js/world.js)
       vec3 ascii;
       if (water) {
         // r drop/ripple size, g flow streak, b reflected brightness, a fog
@@ -553,6 +555,7 @@ export class AsciiPass extends Pass {
     const pr = w / Math.max(1, window.innerWidth);
     const cw = this.cellCss * pr;
     this.mat.uniforms.uCell.value.set(Math.round(cw), Math.round(cw * 1.6));
+    rawUniforms.uCellPx.value.copy(this.mat.uniforms.uCell.value);
     const kw = (this.knightCss || this.cellCss * 0.7) * pr;
     this.mat.uniforms.uKCell.value.set(Math.max(3, Math.round(kw)), Math.max(5, Math.round(kw * 1.6)));
   }
