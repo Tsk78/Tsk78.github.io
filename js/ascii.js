@@ -50,7 +50,7 @@ function glyphAtlas() {
 const COMPOSITE = {
   uniforms: {
     tColor: { value: null }, tMask: { value: null }, tGlyph: { value: null },
-    uRes: { value: new THREE.Vector2(1, 1) }, uCell: { value: new THREE.Vector2(8, 12) },
+    uRes: { value: new THREE.Vector2(1, 1) }, uCell: { value: new THREE.Vector2(8, 12) }, uKCell: { value: new THREE.Vector2(4, 6) },
     uCount: { value: GLYPHS.length }, uMono: { value: 0 }, uMonoCol: { value: new THREE.Color(1.0, 0.62, 0.12) },
     uGain: { value: 3.4 }, uAtlasN: { value: ATLAS.length },
     uWaterCol: { value: new THREE.Color(0.62, 0.76, 1.0) }, uWaterDeep: { value: new THREE.Color(0.006, 0.014, 0.04) },
@@ -67,7 +67,7 @@ const COMPOSITE = {
   fragmentShader: /* glsl */`
     #include <packing>
     uniform sampler2D tColor, tMask, tGlyph, tDepth;
-    uniform vec2 uRes, uCell; uniform float uCount, uAtlasN, uMono, uGain, uAll, uAllCell, uLevels; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
+    uniform vec2 uRes, uCell, uKCell; uniform float uCount, uAtlasN, uMono, uGain, uAll, uAllCell, uLevels; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
     uniform float uLook, uRaw, uNear, uFar, uBlack, uEdgeT, uSky; uniform vec3 uBone;
     varying vec2 vUv;
     const float EDGE0 = ${GLYPHS.length + EXTRA.length}.0;   // atlas index of '|'
@@ -205,7 +205,7 @@ const COMPOSITE = {
       float mpx = texture2D(tMask, vUv).r;
       bool knight = mpx > 0.4 && mpx < 0.6;
       bool water = mpx >= 0.6 && mpx < 0.78;
-      vec2 cs = knight ? uCell * (uLook > 0.5 ? 0.7 : 0.5) : uCell;
+      vec2 cs = knight ? (uLook > 0.5 ? uKCell : uCell * 0.5) : uCell;
       gCs = cs;
       vec2 cell = floor(px / cs);
       vec2 c0 = (cell + 0.5) * cs / uRes;
@@ -359,6 +359,8 @@ export class AsciiPass extends Pass {
     const pr = w / Math.max(1, window.innerWidth);
     const cw = this.cellCss * pr;
     this.mat.uniforms.uCell.value.set(Math.round(cw), Math.round(cw * 1.6));
+    const kw = (this.knightCss || this.cellCss * 0.7) * pr;
+    this.mat.uniforms.uKCell.value.set(Math.max(3, Math.round(kw)), Math.max(5, Math.round(kw * 1.6)));
   }
 
   render(renderer, writeBuffer) {

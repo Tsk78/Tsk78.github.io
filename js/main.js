@@ -8,7 +8,7 @@ import { ShaftsShader, loadPremium, realify, collectLit, GradeShader, SceneAOPas
 import { CONFIG } from './config.js';
 import { AsciiPass } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
-import { Knight3D, walkHeight, makeSword } from './knight.js';
+import { Knight3D, walkHeight, makeSword, RIM } from './knight.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
@@ -57,7 +57,12 @@ ascii.ascii = !params.has('raw');
 if (params.has('dither')) ascii.mat.uniforms.uAll.value = +params.get('dither');
 if (params.has('dcell')) ascii.mat.uniforms.uAllCell.value = +params.get('dcell');   // 0 = old look (raw pixels outside the ASCII surfaces)
 if (params.get('look') === 'v2') ascii.mat.uniforms.uLook.value = 1;
-if (params.get('look') === 'v2dbg') ascii.mat.uniforms.uLook.value = 2;   // new look (black negative space, edge glyphs); compare with the default
+if (params.get('look') === 'v2dbg') ascii.mat.uniforms.uLook.value = 2;
+if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on his own finer grid, rim light on him
+  ascii.cellCss = +(params.get('cell') || CONFIG.look2.cell);
+  ascii.knightCss = +(params.get('kcell') || CONFIG.look2.knightCell);
+  RIM.value = +(params.get('rim') ?? CONFIG.look2.rim);
+}   // new look (black negative space, edge glyphs); compare with the default
 for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
 composer.addPass(ascii);
 // contact shadows in every corner (off with ?flat and on slow devices)

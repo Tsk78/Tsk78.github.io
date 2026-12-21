@@ -11,6 +11,27 @@ import { PoseLayer, reach } from './poses.js';
 // hand, Coxa thigh, Canela shin, Pe foot. _E = left, _D = right. Every bone's
 // local +Y points toward its child.
 
+// rim light (look v2): a view-facing fresnel term added as emission on every
+// knight surface, so his silhouette separates from the dark world behind him.
+// One shared uniform: RIM.value = 0 turns it off (the old look).
+export const RIM = { value: 0 };
+const RIM_COL = { value: new THREE.Color(1.0, 0.9, 0.72) };
+function addRim(mat) {
+  if (!mat || mat.userData.rim || !mat.isMeshStandardMaterial) return;
+  mat.userData.rim = true;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uRim = RIM; sh.uniforms.uRimCol = RIM_COL;
+    sh.fragmentShader = 'uniform float uRim; uniform vec3 uRimCol;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      { float fr = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        totalEmissiveRadiance += uRimCol * uRim * pow(fr, 4.0); }`);
+  };
+  mat.customProgramCacheKey = () => 'rim';
+  mat.needsUpdate = true;
+}
+
 export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar' };
 const WALK = 1.7, RUN = 3.9, FAST = 5.2;           // m/s (at 1x the walk clip covers 1.76 m/s on this knight, measured; the run 3.3)
 const HEIGHT = 1.86;
@@ -170,6 +191,7 @@ export class Knight3D {
     root.updateMatrixWorld(true);
 
     if (USE_GLB) this.useModelParts(); else this.buildArmour();
+    for (const g of [this.root, this.extras]) g.traverse((m) => { if (m.isMesh && m.userData.fine) [].concat(m.material).forEach(addRim); });
 
     this.pos = new THREE.Vector2(NODES[0].x, NODES[0].z);
     this.yaw = 0; this.path = []; this.speed = 0;

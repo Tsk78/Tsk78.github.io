@@ -4,6 +4,9 @@ const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, i
 export const CONFIG = {
   mobile,
   cell: mobile ? 5 : 5.5,               // ASCII cell width in CSS px (height = 1.6x)
+  // look v2: bigger glyphs so strokes read as characters, with the knight on a
+  // finer grid of his own (CSS px) and a fresnel rim light on him
+  look2: { cell: mobile ? 7 : 9, knightCell: mobile ? 4 : 4.5, rim: 2.2 },
   pixelRatio: Math.min(devicePixelRatio || 1, mobile ? 1 : 2),
   quality: mobile
     ? { grass: 45000, blossom: 240, petals: 260, shadow: 1024, terrainSeg: 140 }
