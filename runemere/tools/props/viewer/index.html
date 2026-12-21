@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Props glyph check</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script type="module">
+// One prop from props.json through the site's glyph pipeline (js/ascii.js).
+// ?prop=name  ?raw (plain PBR)  ?lit=1 (lanterns/runes on)
+// window.show(name) re-frames another prop without reloading.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { AsciiPass, SG, surfaceGlyphs } from './js/ascii.js';
+const P = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(P.has('raw') ? 0x39404c : 0x000000);
+const camera = new THREE.PerspectiveCamera(39.6, innerWidth / innerHeight, 0.05, 400);
+const LK = +(P.get('light') || 2.5);
+scene.add(new THREE.HemisphereLight(0x8090a8, 0x201810, 0.9 * LK));
+const sun = new THREE.DirectionalLight(0xffb878, 3.0 * LK); sun.position.set(-8, 9, 10); scene.add(sun);
+const fill = new THREE.DirectionalLight(0x9fb0d0, 0.6 * LK); fill.position.set(6, 8, -12); scene.add(fill);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x2a2a26, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const composer = new EffectComposer(renderer);
+let ascii = null;
+if (P.has('raw')) composer.addPass(new RenderPass(scene, camera));
+else {
+  ascii = new AsciiPass(scene, camera, { cell: 9, samples: 4 });
+  ascii.mat.uniforms.uLook.value = 1; ascii.cellCss = +(P.get('cell') || 9); ascii.knightCss = 4.5;
+  SG.on.value = 1; SG.px.value = +(P.get('sgpx') || 8); SG.v.value = 3;
+  composer.addPass(ascii);
+}
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.5, 1.1));
+composer.addPass(new OutputPass());
+const man = await (await fetch('./props/props.json')).json();
+const kits = {};
+const loader = new GLTFLoader();
+for (const f of Object.keys(man.files)) kits[f] = (await loader.loadAsync('./props/' + f)).scene;
+const lit = P.get('lit') !== '0';
+for (const k of Object.values(kits)) k.traverse((m) => {
+  if (!m.isMesh) return;
+  m.material.emissiveIntensity = lit ? 2.5 : 0.0;
+  m.userData.landmark = true;
+  if (!P.has('raw')) surfaceGlyphs(m.material, +(P.get('sgl') || 0.03), +(P.get('sgd') || 0.7), m.material.alphaTest > 0 ? null : m);
+});
+let cur = null;
+window.show = (name) => {
+  const e = man.props.find((p) => p.name === name);
+  const src = kits[e.file].getObjectByName(e.node);
+  if (cur) scene.remove(cur);
+  cur = src.clone(true); cur.position.set(0, 0, 0); scene.add(cur);
+  const b = new THREE.Box3().setFromObject(cur); const c = b.getCenter(new THREE.Vector3());
+  const r = Math.max(b.getSize(new THREE.Vector3()).length() / 2, 0.15);
+  const d = r / Math.tan(THREE.MathUtils.degToRad(39.6 / 2) * 0.92);
+  const az = THREE.MathUtils.degToRad(-32), el = THREE.MathUtils.degToRad(16);
+  // same view as the Cycles tiles (Blender -Y front = three +Z)
+  camera.position.set(c.x + Math.sin(az) * Math.cos(el) * d, c.y + Math.sin(el) * d, c.z + Math.cos(az) * Math.cos(el) * d);
+  camera.lookAt(c); camera.near = d * 0.05; camera.far = d * 10; camera.updateProjectionMatrix();
+  ground.visible = P.has('raw') && b.min.y > -0.5;   // in the glyph look its horizon only adds a stray stroke
+  if (ascii) {
+    ascii.collect();
+    // alpha-cut cards (foliage kit): the landmark mask keeps their cut-out
+    cur.traverse((m) => {
+      if (!m.isMesh || !(m.material.alphaTest > 0)) return;
+      const g = new THREE.Color().setRGB(0.85, 0.85, 0.85, THREE.LinearSRGBColorSpace);
+      m.userData.maskMat = new THREE.MeshBasicMaterial({ color: g, map: m.material.map, alphaTest: m.material.alphaTest, side: m.material.side, fog: false });
+    });
+  }
+  renderer.compile(scene, camera);
+  window.__stats = { name, tris: e.tris };
+};
+window.__props = man.props.map((p) => p.name);
+window.show(P.get('prop') || man.props[0].name);
+let frames = 0;
+renderer.setAnimationLoop(() => { composer.render(); frames++; if (frames === 3) window.__ready = true; });
+</script>
+</body>
+</html>
