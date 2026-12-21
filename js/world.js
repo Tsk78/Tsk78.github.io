@@ -286,6 +286,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const ground = new THREE.Mesh(tg, groundMat);
   ground.receiveShadow = true;
   ground.name = 'ground';
+  ground.userData.ground = true;   // the ASCII mask marks the ground and its roads
   scene.add(ground);
   onProgress?.(0.1);
 

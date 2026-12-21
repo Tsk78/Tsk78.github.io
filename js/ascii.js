@@ -5,7 +5,7 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 // treatment; everything else is posterised with an ordered dither under a
 // fine grid of glyphs picked from each cell's brightness (uAll, ?dither=).
 //
-// Mask values: 0 raw, 0.035 foliage (grass, leaves, blossom), 0.1 sky, 0.2 clear, 0.5 knight (finer grid), 0.7 water (glyphs from ripple
+// Mask values: 0 raw, 0.012 ground (green = road), 0.035 foliage (grass, leaves, blossom), 0.1 sky, 0.2 clear, 0.5 knight (finer grid), 0.7 water (glyphs from ripple
 // and flow data), 0.85 landmark (never fades to blank), 1 plain ASCII.
 //
 // Two renders per frame:
@@ -122,7 +122,7 @@ const COMPOSITE = {
     }
     // look v2: glyphs on black. Shadows are crushed to nothing, lit areas get a
     // sparse brightness glyph, and depth edges get an oriented stroke.
-    vec3 looked(vec3 raw, vec2 px, float sky, float fol) {
+    vec3 looked(vec3 raw, vec2 px, float sky, float fol, float gnd) {
       vec2 cs = max(uCell * uAllCell, vec2(3.0, 5.0));
       gCs = cs;
       vec2 f = fract(px / cs);
@@ -138,15 +138,37 @@ const COMPOSITE = {
         vec3 q = floor(g * uLevels + bayer(px * 0.5)) / uLevels;
         return q * q * uSky;
       }
-      vec2 ed = edgeAt(c0, cs, fol > 0.5 ? 2.2 : 1.0);
+      vec2 ed = edgeAt(c0, cs, fol > 0.5 ? 3.0 : 1.0);
       if (uLook > 1.5) return vec3(ed.x, ed.y / uAtlasN, texture2D(tDepth, vUv).x * 0.3);   // ?look=v2dbg: edge strength, glyph
       if (ed.x > 0.0) {
         // grass and leaves keep their own colour and stay quieter than built shapes
-        vec3 col = fol > 0.5 ? mix(uBone, hue, 0.65) * (0.22 + 0.9 * lv) : mix(uBone, hue, 0.2) * (0.42 + 1.2 * lv);
+        vec3 col = fol > 0.5 ? mix(uBone, hue, 0.7) * (0.08 + 1.1 * lv) : mix(uBone, hue, 0.2) * (0.42 + 1.2 * lv);
         return col * glyph(ed.y, f) * ed.x;
       }
+      float road = 0.0;
+      if (gnd > 0.5) {
+        // the ground's mask carries the road (green channel): stroke the road's
+        // edges, so paths read as drawn lanes even from the map view
+        vec2 dx = vec2(cs.x, 0.0) / uRes, dy = vec2(0.0, cs.y) / uRes;
+        road = texture2D(tMask, c0).g;
+        float pl = texture2D(tMask, c0 - dx).g, pr = texture2D(tMask, c0 + dx).g;
+        float pd = texture2D(tMask, c0 - dy).g, pu = texture2D(tMask, c0 + dy).g;
+        if (road > 0.5 && min(min(pl, pr), min(pd, pu)) < 0.5) {
+          float gx = pr - pl, gy = pu - pd;
+          float gr = abs(gx) > abs(gy) * 1.8 ? EDGE0 : (abs(gy) > abs(gx) * 1.8 ? EDGE0 + 4.0 : (gx * gy > 0.0 ? EDGE0 + 2.0 : EDGE0 + 1.0));
+          return mix(uBone, hue, 0.35) * (0.22 + 0.9 * lv) * glyph(gr, f);
+        }
+      }
       float t = (lv - uBlack) / (1.0 - uBlack);
-      if (t <= 0.0) return vec3(0.0);
+      if (t <= 0.0) {
+        // ground just under the cut keeps a faint dot texture instead of going
+        // flat black (every cell on the road, every other cell off it);
+        // walls and everything else stay black
+        float b = (lv - uBlack * 0.45) / (uBlack * 0.55);
+        vec2 cl = floor(px / cs);
+        if (gnd < 0.5 || b <= 0.0 || (road < 0.5 && mod(cl.x + cl.y, 2.0) > 0.5)) return vec3(0.0);
+        return (hue * 0.55 + cc) * (0.1 + 0.25 * b + 0.12 * road) * glyph(road > 0.5 ? 2.0 : 1.0, f);
+      }
       // fill stays sparse: mid tones land on . , : ; and only highlights get dense glyphs
       float gi = clamp(floor(pow(t, 1.4) * (uCount - 1.0) + 0.5), 1.0, uCount - 1.0);
       vec3 ink = hue * (0.12 + 0.8 * t) + cc * 0.25;
@@ -155,7 +177,7 @@ const COMPOSITE = {
     // everything that isn't a special ASCII surface: posterised, ordered-dithered
     // colour under a fine grid of glyphs picked from the cell's brightness
     vec3 dithered(vec3 raw, vec2 px, float sky) {
-      if (uLook > 0.5) return looked(raw, px, sky, 0.0);
+      if (uLook > 0.5) return looked(raw, px, sky, 0.0, 0.0);
       vec3 g = sqrt(max(raw, 0.0));                    // dither in a perceptual-ish space
       vec3 q = floor(g * uLevels + bayer(px * 0.5)) / uLevels;
       vec3 dith = q * q;
@@ -183,7 +205,7 @@ const COMPOSITE = {
       float mpx = texture2D(tMask, vUv).r;
       bool knight = mpx > 0.4 && mpx < 0.6;
       bool water = mpx >= 0.6 && mpx < 0.78;
-      vec2 cs = knight ? uCell * 0.5 : uCell;
+      vec2 cs = knight ? uCell * (uLook > 0.5 ? 0.7 : 0.5) : uCell;
       gCs = cs;
       vec2 cell = floor(px / cs);
       vec2 c0 = (cell + 0.5) * cs / uRes;
@@ -202,7 +224,7 @@ const COMPOSITE = {
       if (uRaw > 0.5) { gl_FragColor = vec4(raw, 1.0); return; }
       if (uMono > 0.5) raw = uMonoCol * dot(raw, vec3(0.3, 0.55, 0.15)) * 1.6;
       if (mpx > 0.15 && mpx < 0.25) { gl_FragColor = vec4(raw, 1.0); return; }      // clear: real colour
-      if (mpx < 0.25 && uLook > 0.5) { gl_FragColor = vec4(looked(raw, px, step(0.05, mpx), step(0.02, mpx) * step(mpx, 0.05)), 1.0); return; }
+      if (mpx < 0.25 && uLook > 0.5) { gl_FragColor = vec4(looked(raw, px, step(0.05, mpx), step(0.02, mpx) * step(mpx, 0.05), step(0.004, mpx) * step(mpx, 0.02)), 1.0); return; }
       if (mpx < 0.25) { gl_FragColor = vec4(uAll > 0.0 ? dithered(raw, px, step(0.05, mpx)) : raw, 1.0); return; }
 
       vec3 ascii;
@@ -237,9 +259,15 @@ const COMPOSITE = {
         vec3 colGlyph = mix(hue * (0.35 + 1.9 * lv) + cc * 0.6, uMonoCol * (0.25 + 1.7 * lv), uMono);
         ascii = colGlyph * glyph(gi, f) + cc * 0.035;
         if (uLook > 0.5) {
-          ascii = colGlyph * glyph(gi, f);                 // no colour wash under the glyphs
-          vec2 ed = edgeAt(c0, cs, 1.0);
-          if (ed.x > 0.0) ascii = mix(ascii, mix(uBone, hue, 0.2) * (0.45 + 1.2 * lv) * glyph(ed.y, f), ed.x);
+          // no floor and no colour wash: shadowed armour goes black like
+          // everything else, lit plates keep sparse glyphs, and the outline
+          // carries the silhouette
+          float lv0 = pow(clamp((lum * uGain - 0.06) / 0.94, 0.0, 1.0), 0.75);
+          float t = (lv0 - uBlack * 0.8) / (1.0 - uBlack * 0.8);
+          float gk = clamp(floor(pow(max(t, 0.0), 1.2) * (uCount - 1.0) + 0.5), 1.0, uCount - 1.0);
+          ascii = t > 0.0 ? mix(hue * (0.3 + 1.6 * t) + cc * 0.5, uMonoCol * (0.25 + 1.7 * t), uMono) * glyph(gk, f) : vec3(0.0);
+          vec2 ed = edgeAt(c0, cs, knight ? 0.6 : 1.0);
+          if (ed.x > 0.0) ascii = mix(ascii, mix(uBone, hue, 0.15) * ((knight ? 1.0 : 0.6) + 1.2 * lv0) * glyph(ed.y, f), ed.x);   // the knight's outline reads even at night
         }
       }
       gl_FragColor = vec4(ascii, 1.0);
@@ -278,11 +306,19 @@ export class AsciiPass extends Pass {
     this.black = this.black || grey(0);
     this.leafMark = this.leafMark || new THREE.Color().setRGB(0.035, 0.035, 0.035, THREE.LinearSRGBColorSpace);
     this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1), clear: grey(0.2) };
+    this.groundMask = this.groundMask || new THREE.ShaderMaterial({
+      vertexShader: 'attribute float aPath; varying float vP; void main(){ vP = aPath; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying float vP; void main(){ gl_FragColor = vec4(0.012, clamp(vP, 0.0, 1.0), 0.0, 1.0); }',
+    });
+    this.leafMasks = this.leafMasks || new Map();
     this.hidden = [];
+    let count = 0;
     this.scene.traverse((o) => {
       if (!o.isMesh && !o.isPoints) return;
+      count++;
       const u = o.userData;
       if (u.noMask) { this.hidden.push(o); return; }
+      if (u.ground) { u.maskMat = this.groundMask; this.swaps.push(o); return; }
       const kind = u.clear ? 'clear' : u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
       if (!kind) {
         if (!(o.material.uniforms && o.material.uniforms.uMask)) {
@@ -290,7 +326,15 @@ export class AsciiPass extends Pass {
           // them would lose its mask through the gaps
           const m = o.material;
           // (leaf cards write the 'foliage' mask value, 0.035, so look v2 can keep their outlines quiet)
-          u.maskMat = m.alphaTest > 0 && m.map ? new THREE.MeshBasicMaterial({ color: this.leafMark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false }) : this.black;
+          if (m.alphaTest > 0 && m.map) {
+            if (!this.leafMasks.has(m)) {
+              const lm = new THREE.MeshBasicMaterial({ color: this.leafMark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false });
+              // the texture only cuts the card out; its colour must not scale the mask value
+              lm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D(map, vMapUv).a;'); };
+              this.leafMasks.set(m, lm);
+            }
+            u.maskMat = this.leafMasks.get(m);
+          } else u.maskMat = this.black;
           this.swaps.push(o);
         }
         return;
@@ -298,6 +342,15 @@ export class AsciiPass extends Pass {
       u.maskMat = this.maskMats[kind];
       this.swaps.push(o);
     });
+    this.count = count;
+  }
+
+  // props stream in after boot; anything added since the last collect() would
+  // draw into the mask with its own colours, so check now and then
+  recollectIfChanged() {
+    let n = 0;
+    this.scene.traverse((o) => { if (o.isMesh || o.isPoints) n++; });
+    if (n !== this.count) this.collect();
   }
 
   setSize(w, h) {
@@ -309,6 +362,8 @@ export class AsciiPass extends Pass {
   }
 
   render(renderer, writeBuffer) {
+    const now = performance.now();
+    if (this.ascii && this.count !== undefined && now - (this.lastCheck || 0) > 500) { this.lastCheck = now; this.recollectIfChanged(); }
     const bg = this.scene.background;
     renderer.setRenderTarget(this.colorRT);
     renderer.clear();
