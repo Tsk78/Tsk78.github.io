@@ -287,7 +287,7 @@ html.look-v2 .menu { background: rgba(0, 0, 0, 0.86); border-color: rgba(232, 22
 @media (max-width: 700px) {
   html.look-v2 .brand p { display: none; }
   html.look-v2 .hud { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); right: 50%; transform: translateX(50%); width: calc(100% - 24px); flex-wrap: wrap; justify-content: center; align-content: flex-end; }
-  html.look-v2 .hud > button { padding: 8px 7px; letter-spacing: 0.18em; }
+  html.look-v2 .hud > button { padding: 8px 7px; min-height: 34px; letter-spacing: 0.18em; }
 }
 /* a soft black scrim behind the line keeps it readable over busy glyphs */
 html.look-v2 body::before {

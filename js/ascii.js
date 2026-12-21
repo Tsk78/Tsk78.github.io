@@ -16,7 +16,8 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 const GLYPHS = ' .,:;-=+*xX%#@';      // brightness ramp
 const EXTRA = 'oO0~';                 // water: drops and ripples
 const EDGES = '|/\\_-';               // look v2: outline strokes, drawn as lines (not font glyphs)
-const ATLAS = GLYPHS + EXTRA + EDGES;
+const LETTERS = 'isoc08&';             // look v2: letters and digits mixed into the hero's surface glyphs
+const ATLAS = GLYPHS + EXTRA + EDGES + LETTERS;
 
 export const rawUniforms = {   // shared by all raw materials
   uMask: { value: 0 },
@@ -46,6 +47,8 @@ function glyphAtlas() {
     const ox = (e0 + k) * s;
     g.beginPath(); g.moveTo(ox + (x0 === 0.5 ? s / 2 : x0), y0); g.lineTo(ox + (x1 === 0.5 ? s / 2 : x1), y1); g.stroke();
   });
+  const l0 = e0 + EDGES.length;
+  for (let i = l0; i < n; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
   const t = new THREE.CanvasTexture(c);
   // mipmapped so thin strokes average down instead of being skipped in small
   // cells (look v2 samples with explicit gradients; the old look stays on level 0)
@@ -105,10 +108,19 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1) {
         // font glyphs with the atlas's line strokes (18 |, 19 /, 20 \\, 22 -)
         // for a hatched, drawn look: '.:-' / '+=/\\' / '|X#%'
         float tier = lv < 0.33 ? 0.0 : lv < 0.58 ? 1.0 : 2.0;
-        float k = floor(h * 4.0);
-        float gi = tier == 0.0 ? (k < 1.0 ? 1.0 : k < 3.0 ? 3.0 : 22.0)
-                 : tier == 1.0 ? (k < 1.0 ? 7.0 : k < 2.0 ? 6.0 : k < 3.0 ? 19.0 : 20.0)
-                 : (k < 2.0 ? 18.0 : k < 3.0 ? 10.0 : 12.0);
+        float gi;
+        if (uSgDen > 0.999) {
+          // the hero mixes letters and digits in, like a printed figure: '.:i-' / '+=/soc' / '|X08&#'
+          const float H0[4] = float[4](1.0, 3.0, 23.0, 22.0);
+          const float H1[6] = float[6](7.0, 6.0, 19.0, 24.0, 25.0, 26.0);
+          const float H2[6] = float[6](18.0, 10.0, 27.0, 28.0, 29.0, 12.0);
+          gi = tier == 0.0 ? H0[int(h * 3.999)] : tier == 1.0 ? H1[int(h * 5.999)] : H2[int(h * 5.999)];
+        } else {
+          float k = floor(h * 4.0);
+          gi = tier == 0.0 ? (k < 1.0 ? 1.0 : k < 3.0 ? 3.0 : 22.0)
+             : tier == 1.0 ? (k < 1.0 ? 7.0 : k < 2.0 ? 6.0 : k < 3.0 ? 19.0 : 20.0)
+             : (k < 2.0 ? 18.0 : k < 3.0 ? 10.0 : 12.0);
+        }
         vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);
         float ga = textureGrad(tSg, auv, vec2(dFdx(g.x) / uSgN, -dFdx(g.y)), vec2(dFdy(g.x) / uSgN, -dFdy(g.y))).r;
         ga *= smoothstep(uSgBlack, uSgBlack + 0.12, lv);
