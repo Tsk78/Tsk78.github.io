@@ -80,17 +80,21 @@ export class GlyphBursts {
         void main() {
           vUv = uv; vC = iC;
           vec4 c = viewMatrix * vec4(iP.xyz, 1.0);
+          // near the lens a glyph keeps a modest size on screen and fades, so a
+          // burst right in front of a close camera doesn't white out the frame
+          float sz = iP.w * clamp(-c.z / 5.0, 0.3, 1.0);
+          vC.rgb *= smoothstep(0.6, 2.0, -c.z);
           vec2 ax, ay;
           if (iV.w < -0.5) {
             // spark: a '|' stretched along its motion on screen
             vec3 vv = (viewMatrix * vec4(iV.xyz, 0.0)).xyz;
             vec2 d = length(vv.xy) > 1e-3 ? normalize(vv.xy) : vec2(0.0, 1.0);
             float len = clamp(length(iV.xyz) * 0.05, 1.0, 4.0);
-            ay = d * iP.w * len; ax = vec2(-d.y, d.x) * iP.w * 0.7;
+            ay = d * sz * len; ax = vec2(-d.y, d.x) * sz * 0.7;
           } else {
             // confetti: spins in the screen plane and tumbles (squashed by cos)
             float a = iV.w, s = cos(a * 1.7);
-            ax = vec2(cos(a), sin(a)) * iP.w * 0.62 * s; ay = vec2(-sin(a), cos(a)) * iP.w;
+            ax = vec2(cos(a), sin(a)) * sz * 0.62 * s; ay = vec2(-sin(a), cos(a)) * sz;
           }
           c.xy += ax * position.x + ay * position.y;
           gl_Position = projectionMatrix * c;
@@ -111,11 +115,11 @@ export class GlyphBursts {
   }
 
   // pos: centre; up: launch bias; n: count; mix: share of sparks
-  burst(pos, { n = 90, speed = 4.5, up = 3.5, spread = 0.35, sparks = 0.35, size = 0.22, life = 1.9, palette = ['gold', 'gold', 'white'] } = {}) {
+  burst(pos, { n = 90, speed = 4.5, up = 3.5, spread = 0.35, sparks = 0.35, size = 0.22, life = 1.9, gain = 1, palette = ['gold', 'gold', 'white'] } = {}) {
     for (let i = 0; i < n && this.P.length < MAX; i++) {
       const spark = Math.random() < sparks;
       const a = Math.random() * Math.PI * 2, e = Math.random() * 0.9 + 0.1, v = speed * (0.4 + Math.random() * 0.8) * (spark ? 1.5 : 1);
-      const col = PAL[spark ? 'spark' : palette[Math.floor(Math.random() * palette.length)]];
+      const col = PAL[spark ? 'spark' : palette[Math.floor(Math.random() * palette.length)]].map((v) => v * gain);
       this.P.push({
         x: pos.x + (Math.random() - 0.5) * spread, y: pos.y + (Math.random() - 0.5) * spread, z: pos.z + (Math.random() - 0.5) * spread,
         vx: Math.cos(a) * v * (1 - e * 0.6), vy: up * (0.5 + Math.random()) + v * e, vz: Math.sin(a) * v * (1 - e * 0.6),
@@ -165,7 +169,7 @@ export function lanternHalos(points, lamp) {
       void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vF = uLamp * (0.9 + 0.06 * sin(uTime * 7.0 + aPh * 2.0) + 0.04 * sin(uTime * 13.0 + aPh));
         // the halo stays a few pixels across however far the lantern is
-        gl_PointSize = uPx * clamp(240.0 / -mv.z, 10.0, 56.0);
+        gl_PointSize = uPx * clamp(240.0 / -mv.z, 10.0, 40.0);
         mv.xyz *= 1.0 - 0.3 / max(length(mv.xyz), 0.6);   // just in front of its own flame and cage, for the depth test
         gl_Position = projectionMatrix * mv; }`,
     fragmentShader: DEPTH_GLSL + /* glsl */`varying float vF;

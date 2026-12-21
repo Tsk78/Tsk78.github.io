@@ -612,7 +612,7 @@ function swordToHand() {
   burst.visible = true; burst.position.set(STONE_POS.x, STONE_POS.y + 0.6, STONE_POS.z); burst.scale.setScalar(0.2);
   burstLight.position.copy(burst.position).y += 0.8; burstLight.intensity = 30; shake = 0.25;
   // the blade comes free in a spray of gold and white digits and yellow sparks
-  if (V2) bursts.burst(HILT().setY(STONE_POS.y + 0.6), { n: 140, speed: 5, up: 4, sparks: 0.4 });
+  if (V2) bursts.burst(HILT().setY(STONE_POS.y + 0.6), { n: 110, speed: 4, up: 3.5, sparks: 0.45, size: 0.09, gain: 0.7 });
 }
 function swordToBack() { knight.handSword.visible = false; knight.backSword.visible = true; }
 function showHud() {

@@ -12,7 +12,7 @@ export const CONFIG = {
     cam: { fov: 30, fovP: 40, dist: 8.2, distP: 10.5, up: 1.55, upP: 2.0, lookY: 1.25, ahead: 1.2 },
     // bloom: the threshold sits just above the brightest bone-white glyphs, so
     // lanterns, sparks, glints and fireflies glow and the ink stays crisp
-    bloom: { threshold: 1.1, radius: 0.6, strength: 1.0 } },   // glyph: surface glyph width in metres
+    bloom: { threshold: 1.1, radius: 0.6, strength: 0.85 } },   // glyph: surface glyph width in metres
   pixelRatio: Math.min(devicePixelRatio || 1, mobile ? 1 : 2),
   quality: mobile
     ? { grass: 45000, blossom: 240, petals: 260, shadow: 1024, terrainSeg: 140 }

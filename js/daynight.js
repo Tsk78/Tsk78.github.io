@@ -151,7 +151,8 @@ export class DayNight {
     SHARED.uNight.value = smooth(night, 0.35, 0.95);
     const lampOn = smooth(night, 0.25, 0.7);
     this.env.lamp.value = lampOn;
-    this.env.flameMat.emissiveIntensity = 0.4 + 2.8 * lampOn;
+    // (look v2 shows the flame in its real colour, so it needs less to glow)
+    this.env.flameMat.emissiveIntensity = wu.uLook.value > 0.5 ? 0.3 + 1.9 * lampOn : 0.4 + 2.8 * lampOn;
     if (this.hero) this.hero.intensity = (ENV.night ? 4 : 12) * (0.2 + 0.8 * night);
     const v2 = wu.uLook.value > 0.5;
     // (look v2 keeps more of its glyph gain and exposure by day, so daylight reads as brighter ink)

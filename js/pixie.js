@@ -84,12 +84,12 @@ export class Pixie {
     // body: glowing head, slim torso and a petal skirt (unlit, brighter than
     // white so the bloom picks them up)
     const glow = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace), fog: false });
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), glow(3.0, 2.75, 2.3));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), glow(2.2, 2.0, 1.7));
     head.position.y = 0.075;
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), glow(2.6, 1.55, 0.55));
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), glow(2.0, 1.2, 0.45));
     hair.position.y = 0.082; hair.rotation.x = -0.35;
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.05, 4, 10), glow(2.7, 2.3, 1.6));
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.075, 12, 1, true), glow(2.2, 1.9, 1.1));
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.05, 4, 10), glow(1.9, 1.6, 1.15));
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.075, 12, 1, true), glow(1.6, 1.4, 0.8));
     skirt.material.side = THREE.DoubleSide;
     skirt.position.y = -0.045;
     for (const m of [head, hair, torso, skirt]) { m.userData.clear = true; this.body.add(m); }
@@ -117,7 +117,7 @@ export class Pixie {
 
     // halo, always facing the camera: small and warm, a lantern's glow rather than a pink cloud
     this.halo = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5),
-      new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,246,226,0.75)', 'rgba(255,196,110,0.22)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,246,226,0.55)', 'rgba(255,196,110,0.16)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     this.halo.userData.noMask = true;
     this.group.add(this.halo);
 
