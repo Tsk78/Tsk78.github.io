@@ -1236,6 +1236,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   return {
     graph, obstacles, stops, clickables, ground, buildingAt, weather, textured: TEX_ON,
+    canopies: blossomPts,   // blossom spheres { c, r }: the camera keeps its view out of them
     more: moreProps,
     env: Object.assign(env, { hemi, key: moon, lamp: flameMat.userData.lamp, flameMat, ground }),
     update(dt, t) { SHARED.uTime.value = t; updaters.forEach((u) => u(dt, t)); },

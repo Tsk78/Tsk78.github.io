@@ -74,6 +74,23 @@ if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on 
 }
 // cell: glyph width in metres on that surface
 const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => surfaceGlyphs(x, cell, density, m)); }); };   // new look (black negative space, edge glyphs); compare with the default
+// v3: every other solid thing in the world (walls, lantern posts, fences,
+// rocks, trunks) prints glyphs over its shaded surface too, instead of falling
+// to black with outline strokes (?sgall=0 for the outline look). Ground,
+// water, leaf cards, grass and the glyph effects keep their own looks; the
+// knight's materials are already done. Run before each ascii.collect(), as
+// buildings arrive later.
+const worldGlyphs = () => {
+  if (!SG.on.value || SG.v.value < 2.5 || params.get('sgall') === '0') return;
+  scene.traverse((m) => {
+    const u = m.userData;
+    if (!m.isMesh || u.raw || u.ground || u.water || u.clear || u.fine || u.noMask || u.glyphFx) return;
+    for (const x of [].concat(m.material)) {
+      if (!x || !x.isMeshStandardMaterial || x.transparent || (x.alphaTest > 0 && x.map)) continue;
+      surfaceGlyphs(x, +(params.get('sgl') || CONFIG.look2.glyph.landmark), +(params.get('sgd') || 0.7), m);
+    }
+  });
+};
 for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
 composer.addPass(ascii);
 // look v2: low mist from the depth buffer (off with ?mist=0)
@@ -179,6 +196,7 @@ function followTargets(outPos, outLook) {
     const x = k.x - f.x * d, z = k.z - f.z * d;
     if (!world.obstacles.some((o) => o.r > 1.5 && (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.4) ** 2)) break;
   }
+  chase.dist = dist; chase.up = up;
   outPos.set(k.x - f.x * d, k.y + up * (0.7 + 0.3 * d / dist), k.z - f.z * d);
   outPos.y = Math.max(outPos.y, heightAt(outPos.x, outPos.z) + 0.8);
 }
@@ -219,7 +237,7 @@ function keepCameraClear(pos) {
   for (let i = 0; i < 5; i++) {
     const sx = i === 0 ? 0 : (i % 2 ? R : -R), sy = i === 0 ? 0 : (i < 3 ? R : -R);
     _o.copy(_head).addScaledVector(_right, sx * 0.5).addScaledVector(_up, sy * 0.5);
-    camRay.set(_o, _dir); camRay.near = 0; camRay.far = best;
+    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = best;   // (ignore what he is brushing against)
     const hit = camRay.intersectObjects(colliders, false)[0];
     if (hit) best = Math.min(best, hit.distance);
   }
@@ -229,6 +247,57 @@ function keepCameraClear(pos) {
     if (y < heightAt(x, z) + 0.35) { best = t; break; }
   }
   if (best < len) pos.copy(_head).addScaledVector(_dir, Math.max(0.45, best - 0.35));
+}
+
+// How far from the knight's head towards p the view is clear (rays against
+// the colliders and a terrain sweep, like keepCameraClear but for one ray).
+function clearAlong(p) {
+  const k = knight.group.position;
+  _head.set(k.x, k.y + 1.5, k.z);
+  _dir.subVectors(p, _head);
+  const len = _dir.length(); if (len < 0.3) return len;
+  _dir.divideScalar(len);
+  camRay.set(_head, _dir); camRay.near = 0.4; camRay.far = len;   // (ignore what he is brushing against)
+  const hit = camRay.intersectObjects(colliders, false)[0];
+  let best = hit ? hit.distance : len;
+  for (let t = 0.5; t < best; t += 0.25) if (_head.y + _dir.y * t < heightAt(_head.x + _dir.x * t, _head.z + _dir.z * t) + 0.35) { best = t; break; }
+  return best;
+}
+// When a building, wall or tree right behind the knight would pull the camera
+// into his back, look for another spot at the full chase distance first:
+// swung round to either side, and higher up (looking down on him). Works on
+// the target, so the move is smoothed. followTargets leaves the full distance
+// and height in chase.
+const _cand = new THREE.Vector3(), chase = { dist: 8, up: 1.5 };
+// does the segment from the knight's head to p pass through a blossom canopy?
+const _seg = new THREE.Vector3(), _cp = new THREE.Vector3();
+function throughCanopy(p) {
+  if (!world.canopies) return false;
+  _seg.subVectors(p, _head); const L2 = _seg.lengthSq() || 1;
+  const t0 = Math.min(1, 1.5 / Math.sqrt(L2));      // (he may be standing under a tree)
+  for (const { c, r } of world.canopies) {
+    const t = Math.max(t0, Math.min(1, _cp.subVectors(c, _head).dot(_seg) / L2));
+    if (_cp.copy(_head).addScaledVector(_seg, t).distanceToSquared(c) < (r + 0.3) ** 2) return true;
+  }
+  return false;
+}
+const inBuilding = (x, z) => world.obstacles.some((o) => o.r > 1.5 && (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.4) ** 2);
+function findClearTarget(target) {
+  if (!knight || !colliders.length) return;
+  const k = knight.group.position;
+  const rx = target.x - k.x, rz = target.z - k.z, rl = Math.hypot(rx, rz) || 1;
+  if (rl > chase.dist * 0.8 && clearAlong(target) >= target.distanceTo(_head) * 0.9 && !throughCanopy(target)) return;   // already fine
+  const ux = rx / rl, uz = rz / rl, D = chase.dist;
+  for (const yaw of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.8, -1.8]) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const lift of [0, 1.4, 3.0]) {
+      const r = D * (lift > 2 ? 0.85 : 1);
+      _cand.set(k.x + (ux * c - uz * s) * r, k.y + chase.up + lift, k.z + (ux * s + uz * c) * r);
+      _cand.y = Math.max(_cand.y, heightAt(_cand.x, _cand.z) + 0.8);
+      if (inBuilding(_cand.x, _cand.z)) continue;
+      if (clearAlong(_cand) >= _cand.distanceTo(_head) * 0.92 && !throughCanopy(_cand)) { target.copy(_cand); return; }
+    }
+  }
 }
 
 // ------------------------------------------------------------ navigation
@@ -811,6 +880,7 @@ async function boot() {
   introFx = createIntroFx(scene, SHARED);
   pixie = window.__pixie = new Pixie(scene, camera);
   headBone = knight.bone('Cabeca');
+  worldGlyphs();
   ascii.collect();
   collectColliders();
   collectLit(scene);
@@ -853,6 +923,7 @@ async function loadTheRest() {
   try {
     await Promise.all([world.more ? world.more() : null, buildingMatsReady]);
   } catch (e) { console.warn('extras', e); }
+  worldGlyphs();
   ascii.collect();
   collectColliders();
   collectLit(scene);
@@ -907,6 +978,7 @@ function frame(now) {
   // camera
   if (state.mode !== 'intro') updateCamYaw(dt);
   if (state.mode === 'intro') introCamera(tmpP, tmpL); else followTargets(tmpP, tmpL);
+  if (state.mode !== 'intro' && !cam.map) findClearTarget(tmpP);
   const k = state.mode === 'intro' ? 1 : Math.min(1, dt * 3.2);
   camPos.lerp(tmpP, k); camLook.lerp(tmpL, k);
   if (state.mode !== 'intro') keepCameraClear(camPos);
