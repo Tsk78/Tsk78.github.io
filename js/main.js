@@ -91,11 +91,13 @@ const worldGlyphs = () => {
     }
   });
 };
-for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
+for (const k of ['black', 'edget', 'sky', 'gain', 'base']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain', base: 'uBase' }[k]].value = +params.get(k);
+if (params.has('edgemem')) ascii.edgePass = params.get('edgemem') !== '0';   // ?edgemem=0: per-pixel edges without the steadying edge pass
 composer.addPass(ascii);
 // look v2: low mist from the depth buffer (off with ?mist=0)
 const mist = V2 && params.get('mist') !== '0' ? new MistPass(camera, ascii.maskRT.depthTexture) : null;
 if (mist) composer.addPass(mist);
+if (mist) for (const k of ['veil', 'haze']) if (params.has(k)) { const v = params.get(k).split(',').map(Number); if (k === 'veil') mist.uniforms.uVeil.value = v[0]; else mist.uniforms.uCol.value.setRGB(v[0], v[1] ?? v[0], v[2] ?? v[0]); }
 // contact shadows in every corner (off with ?flat and on slow devices)
 const ao = new SceneAOPass(scene, camera, innerWidth, innerHeight);
 ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.5, thickness: 1.2, scale: 1.5, samples: CONFIG.mobile ? 8 : 12 });
