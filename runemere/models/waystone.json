@@ -1,0 +1,28 @@
+{
+  "id": "waystone",
+  "name": "Waystone Arch",
+  "file": "waystone.glb",
+  "version": 1,
+  "source": "baked low-poly arch (one material: colour, normal, AO and emission maps)",
+  "scale": 1,
+  "yaw": 0,
+  "offset": [0, -0.05, 0],
+  "snap": "table",
+  "footprint": { "w": 8.1, "d": 2.2 },
+  "colliders": [
+    { "type": "box", "center": [-2.6, 4.0, 0], "size": [2.6, 8.0, 2.1] },
+    { "type": "box", "center": [2.6, 4.0, 0], "size": [2.6, 8.0, 2.1] }
+  ],
+  "walk": [],
+  "anchors": {
+    "interact": [ { "id": "arch", "pos": [0, 0, 2.5], "radius": 9, "label": "Waystone Arch" } ],
+    "light": [ { "id": "lantern", "pos": [-2.6, 2.86, 1.54], "color": "#ff9a3c", "range": 18, "intensity": 6, "role": "ember" } ],
+    "camera": [
+      { "id": "hero", "pos": [-6.2, 1.35, 14.5], "target": [0.2, 4.6, 0], "fov": 37 },
+      { "id": "runes", "pos": [1.4, 6.5, 4.6], "target": [0.2, 8.0, 0.7], "fov": 25 }
+    ],
+    "guide": [ { "id": "plinth", "pos": [1.6, 1.0, 1.3] } ]
+  },
+  "glyph": { "cell": 0.03, "density": 0.7, "emissive": 3, "raw": [], "skip": false },
+  "tris": 1760
+}

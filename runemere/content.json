@@ -1,43 +1,25 @@
 {
-  "version": 1,
   "site": {
     "name": "Suraj Kumar",
     "handle": "Tsk78",
-    "initials": "SK",
     "role": "CS & Design at SUTD",
-    "oneLiner": "Senior prompt engineer. Junior everything else.",
     "city": "Singapore",
-    "timeZone": "[TIME ZONE]",
+    "initials": "SK",
+    "positioning": "Computer Science and Design student at SUTD, building tools for the Mac, the web, small hardware and the browser's 3D.",
     "email": "[EMAIL]",
-    "url": "https://tsk78.github.io/runemere/",
-    "cv": "[CV.pdf]",
-    "availability": "[Open to TYPE roles from MONTH]",
     "socials": [
       {
-        "id": "github",
         "label": "GitHub",
-        "handle": "Tsk78",
         "url": "https://github.com/Tsk78"
       },
       {
-        "id": "linkedin",
         "label": "LinkedIn",
-        "handle": "surajthesun",
         "url": "https://www.linkedin.com/in/surajthesun"
-      },
-      {
-        "id": "social",
-        "label": "Mastodon / X / Bluesky",
-        "handle": "",
-        "url": "[MASTODON/X/BLUESKY]"
-      },
-      {
-        "id": "portfolio",
-        "label": "Dribbble / ArtStation",
-        "handle": "",
-        "url": "[DRIBBBLE/ARTSTATION]"
       }
     ],
+    "availability": "[AVAILABILITY]",
+    "timezone": "Asia/Singapore (UTC+8)",
+    "url": "https://tsk78.github.io/runemere/",
     "heraldry": {
       "field": "#c8262c",
       "charge": "#e9e3d6",
@@ -45,34 +27,23 @@
     }
   },
   "about": {
-    "portrait": {
-      "src": "[portrait.jpg]",
-      "alt": "Portrait of Suraj Kumar"
-    },
-    "bio": [
-      "Senior prompt engineer. Junior everything else.",
-      "I'm studying Computer Science and Design at SUTD. Every workshop on Guild Row is something I've built: walk to one, or pick a project from the list."
-    ],
+    "bio": "Senior prompt engineer. Junior everything else. I'm studying Computer Science and Design at SUTD. Every landmark around this lake holds something I've built: walk to one, or open it from the list.",
+    "portrait": "[portrait.jpg]",
     "values": [
       "[VALUE 1]",
       "[VALUE 2]",
       "[VALUE 3]"
     ],
-    "now": "[NOW: what I am working on this month]",
-    "interests": []
+    "now": "[NOW]"
   },
   "projects": [
     {
       "slug": "keyglance",
       "order": 1,
       "title": "Keyglance",
-      "pitch": "A keyboard-layout cheat-sheet that floats over every window, one hotkey away.",
-      "description": [
-        "A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away.",
-        "It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co."
-      ],
+      "pitch": "A floating cheat-sheet of your keyboard layout, one hotkey away.",
       "role": "Solo",
-      "year": "[YEAR]",
+      "year": "[YYYY]",
       "team": "1",
       "tools": [
         "Swift",
@@ -80,25 +51,21 @@
         "macOS"
       ],
       "links": {
-        "live": "",
-        "source": "https://github.com/Tsk78/keyglance",
-        "caseStudy": ""
+        "source": "https://github.com/Tsk78/keyglance"
       },
-      "workshopTheme": "clockmaker",
-      "emblem": "⌨",
-      "media": null
+      "workshopTheme": "printer",
+      "emblem": "[emblem]",
+      "media": {},
+      "alt": "",
+      "description": "A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away. It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co."
     },
     {
       "slug": "wifi-fall-detection",
       "order": 2,
       "title": "Wi-Fi fall detection",
-      "pitch": "Sensing movement in a room through the Wi-Fi signals already in it.",
-      "description": [
-        "A hackathon prototype that senses movement through Wi-Fi.",
-        "A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. It includes tools to log and label data."
-      ],
-      "role": "[ROLE]",
-      "year": "[YEAR]",
+      "pitch": "Sensing movement through Wi-Fi with an ESP32 and a grid of phones.",
+      "role": "[ROLE ON PROJECT]",
+      "year": "[YYYY]",
       "team": "[n]",
       "tools": [
         "ESP32",
@@ -107,24 +74,20 @@
         "Python"
       ],
       "links": {
-        "live": "",
-        "source": "https://github.com/Tsk78/MVP",
-        "caseStudy": ""
+        "source": "https://github.com/Tsk78/MVP"
       },
       "workshopTheme": "smithy",
-      "emblem": "≋",
-      "media": null
+      "emblem": "[emblem]",
+      "media": {},
+      "alt": "",
+      "description": "A hackathon prototype that senses movement through Wi-Fi. A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. Includes tools to log and label data."
     },
     {
       "slug": "mandai-wilddex",
       "order": 3,
       "title": "Mandai WildDex",
-      "pitch": "An offline wildlife-spotting app for the SCS × AWS Kiro hackathon 2026.",
-      "description": [
-        "Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal.",
-        "It runs fully on the device, honours reduced motion, and installs to the home screen."
-      ],
-      "role": "[ROLE]",
+      "pitch": "An offline wildlife-spotting web app with a map, a camera scan, quests and a journal.",
+      "role": "[ROLE ON PROJECT]",
       "year": "2026",
       "team": "[n]",
       "tools": [
@@ -133,169 +96,105 @@
         "Hackathon"
       ],
       "links": {
-        "live": "https://4-fingers.vercel.app",
-        "source": "",
-        "caseStudy": ""
+        "live": "https://4-fingers.vercel.app"
       },
       "workshopTheme": "cartographer",
-      "emblem": "✿",
-      "media": null
+      "emblem": "[emblem]",
+      "media": {},
+      "alt": "",
+      "description": "Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal. It runs fully on the device, honours reduced motion, and installs to the home screen."
     },
     {
       "slug": "telebot",
       "order": 4,
       "title": "TELEBOT",
-      "pitch": "A Telegram bot that finds the events in your group chats you would actually go to.",
-      "description": [
-        "Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze.",
-        "Accepting sends a calendar file and reminders before every deadline."
-      ],
-      "role": "[ROLE]",
-      "year": "[YEAR]",
-      "team": "[n]",
+      "pitch": "Picks the events you care about out of busy Telegram group chats.",
+      "role": "Solo",
+      "year": "[YYYY]",
+      "team": "1",
       "tools": [
         "Python",
         "Telegram",
         "Claude"
       ],
       "links": {
-        "live": "",
-        "source": "https://github.com/Tsk78/TELEBOT",
-        "caseStudy": ""
+        "source": "https://github.com/Tsk78/TELEBOT"
       },
       "workshopTheme": "alchemist",
-      "emblem": "✉",
-      "media": null
+      "emblem": "[emblem]",
+      "media": {},
+      "alt": "",
+      "description": "Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline."
     },
     {
       "slug": "mylifeos",
       "order": 5,
       "title": "MyLifeOS",
-      "pitch": "A private life dashboard for the Mac.",
-      "description": [
-        "A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach.",
-        "Everything you enter stays on your Mac."
-      ],
-      "role": "[ROLE]",
-      "year": "[YEAR]",
-      "team": "[n]",
+      "pitch": "A personal life dashboard for the Mac that keeps everything on the Mac.",
+      "role": "Solo",
+      "year": "[YYYY]",
+      "team": "1",
       "tools": [
         "macOS",
         "App"
       ],
       "links": {
-        "live": "https://github.com/Tsk78/MyLifeOS-releases/releases",
-        "source": "",
-        "caseStudy": ""
+        "live": "https://github.com/Tsk78/MyLifeOS-releases/releases"
       },
-      "liveLabel": "Download for Mac",
-      "workshopTheme": "printer",
-      "emblem": "☼",
-      "media": null
+      "workshopTheme": "clockmaker",
+      "emblem": "[emblem]",
+      "media": {},
+      "alt": "",
+      "description": "A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach. Everything you enter stays on your Mac."
     },
     {
-      "slug": "ascii-valley",
+      "slug": "runemere",
       "order": 6,
-      "title": "The ASCII valley",
-      "pitch": "The walkable 3D portfolio this world grew out of.",
-      "description": [
-        "A 3D ASCII world of my projects: a knight walks a night valley with a castle, roads, a river and cherry trees, and each building is a project.",
-        "Every frame is rendered twice, once lit and once as a mask, so solid objects are redrawn as coloured glyphs picked by brightness while grass, blossoms and petals keep their real pixels. About 120k instanced grass blades sway and part around the knight, and petals float downstream."
-      ],
+      "title": "Runemere",
+      "pitch": "This valley: a portfolio drawn in glyphs, walkable in the browser.",
       "role": "Solo",
       "year": "2026",
       "team": "1",
       "tools": [
         "Three.js",
         "GLSL",
+        "Blender",
         "JavaScript"
       ],
       "links": {
-        "live": "https://tsk78.github.io/",
-        "source": "https://github.com/Tsk78/Tsk78.github.io",
-        "caseStudy": ""
+        "source": "https://github.com/Tsk78/Tsk78.github.io"
       },
       "workshopTheme": "glassblower",
-      "emblem": "@",
-      "media": {
-        "poster": "../assets/og.jpg",
-        "video": "",
-        "alt": "A knight in a moonlit ASCII valley with a castle, a river and cherry trees."
-      }
-    },
-    {
-      "slug": "tjc-wayfinder",
-      "order": 7,
-      "title": "TJC WayFinder",
-      "pitch": "A campus wayfinding front end.",
-      "description": [
-        "A campus wayfinding front end."
-      ],
-      "role": "[ROLE]",
-      "year": "[YEAR]",
-      "team": "[n]",
-      "tools": [
-        "Web"
-      ],
-      "links": {
-        "live": "https://tjc-wayfinder.vercel.app",
-        "source": "",
-        "caseStudy": ""
-      },
-      "workshopTheme": "weaver",
-      "emblem": "⌖",
-      "media": null
-    },
-    {
-      "slug": "unibridge",
-      "order": 8,
-      "title": "UniBridge",
-      "pitch": "A Vue web app.",
-      "description": [
-        "A Vue web app."
-      ],
-      "role": "[ROLE]",
-      "year": "[YEAR]",
-      "team": "[n]",
-      "tools": [
-        "Vue"
-      ],
-      "links": {
-        "live": "",
-        "source": "https://github.com/Tsk78/UniBridge",
-        "caseStudy": ""
-      },
-      "workshopTheme": "luthier",
-      "emblem": "⌒",
-      "media": null
+      "emblem": "[emblem]",
+      "media": {},
+      "alt": "",
+      "description": "A 3D world rendered as glyphs on black: every surface prints its own characters, water is a river of counting digits, and each portfolio section is a landmark around a lake. No build step, plain ES modules and three.js, with the full content also in plain HTML."
     }
   ],
-  "chronicle": {
-    "entries": [
-      {
-        "role": "[ROLE]",
-        "org": "[ORG]",
-        "start": "[YYYY]",
-        "end": "[YYYY]",
-        "place": "[PLACE]",
-        "vignette": "gear",
-        "bullets": [
-          "[CHRONICLE entry]"
-        ]
-      }
-    ],
-    "education": [
-      {
-        "role": "Computer Science and Design",
-        "org": "Singapore University of Technology and Design (SUTD)",
-        "start": "[YYYY]",
-        "end": "[YYYY]",
-        "place": "Singapore",
-        "vignette": "book",
-        "bullets": []
-      }
-    ]
-  },
+  "chronicle": [
+    {
+      "role": "Student, Computer Science and Design",
+      "org": "Singapore University of Technology and Design (SUTD)",
+      "start": "[YYYY]",
+      "end": "present",
+      "place": "Singapore",
+      "windowVignette": "book",
+      "bullets": [
+        "[ACHIEVEMENT]"
+      ]
+    },
+    {
+      "role": "[ROLE]",
+      "org": "[ORG]",
+      "start": "[YYYY]",
+      "end": "[YYYY]",
+      "place": "[PLACE]",
+      "windowVignette": "gear",
+      "bullets": [
+        "[ACHIEVEMENT]"
+      ]
+    }
+  ],
   "skills": {
     "groups": [
       {
@@ -303,34 +202,34 @@
         "name": "Languages",
         "items": [
           {
-            "name": "TypeScript",
-            "projects": [
-              "mandai-wilddex"
-            ]
-          },
-          {
-            "name": "JavaScript",
-            "projects": [
-              "ascii-valley"
-            ]
-          },
-          {
-            "name": "Python",
-            "projects": [
-              "wifi-fall-detection",
-              "telebot"
-            ]
-          },
-          {
             "name": "Swift",
             "projects": [
               "keyglance"
             ]
           },
           {
+            "name": "TypeScript",
+            "projects": [
+              "mandai-wilddex"
+            ]
+          },
+          {
+            "name": "Python",
+            "projects": [
+              "telebot",
+              "wifi-fall-detection"
+            ]
+          },
+          {
             "name": "C",
             "projects": [
               "wifi-fall-detection"
+            ]
+          },
+          {
+            "name": "JavaScript",
+            "projects": [
+              "runemere"
             ]
           }
         ]
@@ -342,7 +241,6 @@
           {
             "name": "macOS apps",
             "projects": [
-              "keyglance",
               "mylifeos"
             ]
           },
@@ -363,19 +261,6 @@
             "projects": [
               "mandai-wilddex"
             ]
-          },
-          {
-            "name": "Vue",
-            "projects": [
-              "unibridge"
-            ]
-          },
-          {
-            "name": "Front-end UI",
-            "projects": [
-              "tjc-wayfinder",
-              "mandai-wilddex"
-            ]
           }
         ]
       },
@@ -386,20 +271,26 @@
           {
             "name": "Three.js",
             "projects": [
-              "ascii-valley"
+              "runemere"
             ]
           },
           {
             "name": "GLSL shaders",
             "projects": [
-              "ascii-valley"
+              "runemere"
+            ]
+          },
+          {
+            "name": "Blender",
+            "projects": [
+              "runemere"
             ]
           }
         ]
       },
       {
         "rune": "ᚱ",
-        "name": "Hardware and signals",
+        "name": "Hardware",
         "items": [
           {
             "name": "ESP32",
@@ -408,7 +299,7 @@
             ]
           },
           {
-            "name": "Wi-Fi CSI",
+            "name": "Wi-Fi CSI sensing",
             "projects": [
               "wifi-fall-detection"
             ]
@@ -420,7 +311,7 @@
         "name": "AI and automation",
         "items": [
           {
-            "name": "Claude API",
+            "name": "LLM tooling (Claude)",
             "projects": [
               "telebot"
             ]
@@ -430,10 +321,6 @@
             "projects": [
               "telebot"
             ]
-          },
-          {
-            "name": "Prompt engineering",
-            "projects": []
           }
         ]
       },
@@ -442,23 +329,35 @@
         "name": "Design",
         "items": [
           {
-            "name": "[SKILL]",
-            "projects": []
+            "name": "[SKILL]"
           }
         ]
       },
       {
         "rune": "ᚹ",
-        "name": "[SKILL GROUP 8]",
-        "items": []
+        "name": "Spoken languages",
+        "items": [
+          {
+            "name": "[LANGUAGE]"
+          }
+        ]
       },
       {
         "rune": "ᚺ",
-        "name": "[SKILL GROUP 9]",
-        "items": []
+        "name": "Practices",
+        "items": [
+          {
+            "name": "Hackathons",
+            "projects": [
+              "mandai-wilddex",
+              "wifi-fall-detection"
+            ]
+          }
+        ]
       }
     ]
   },
+  "cv": "[CV.pdf]",
   "unfinished": [
     {
       "title": "Runemere",

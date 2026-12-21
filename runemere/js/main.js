@@ -1,0 +1,495 @@
+// Runemere: boot, renderer and the glyph post chain, the frame loop, input,
+// landmark arrival and reading, and the RM hook API for story (r6) and life
+// (r7) modules. Contracts: runemere/README.md.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { AsciiPass, SG, surfaceGlyphs, rawUniforms } from '../../js/ascii.js';
+import { MistPass } from '../../js/mist.js';
+import * as GEO from './geo.js';
+import { Terrain } from './terrain.js';
+import { Landmarks, STOP_IDS } from './landmarks.js';
+import { Player } from './player.js';
+import { CameraRig } from './camera.js';
+import { Sky } from './sky.js';
+import { makeGrass } from './grass.js';
+import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
+import { UI } from './ui.js';
+
+const params = new URLSearchParams(location.search);
+const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const portrait = () => innerWidth < innerHeight;
+const t0 = performance.now();
+const ldLine = document.getElementById('ld-line');
+const progress = (k) => { if (ldLine) ldLine.textContent = '. . : : ; ; o O 0 8 @'.slice(0, Math.max(3, Math.round(k * 21))); };
+
+// ------------------------------------------------------------------ events
+const listeners = new Map();
+const on = (e, fn) => { if (!listeners.has(e)) listeners.set(e, new Set()); listeners.get(e).add(fn); };
+const off = (e, fn) => { listeners.get(e)?.delete(fn); };
+const emit = (e, data) => { for (const fn of listeners.get(e) || []) { try { fn(data); } catch (err) { console.error('[runemere] listener', e, err); } } };
+
+// content first: the page already shows it as HTML; the world reads the same file
+const content = await fetch('content.json').then((r) => r.json()).catch(() => null);
+const ui = new UI(content || { site: { name: 'Suraj Kumar', role: 'CS & Design at SUTD', city: 'Singapore' } });
+
+// ---------------------------------------------------------------- renderer
+let renderer;
+try {
+  const c = document.createElement('canvas');
+  if (!c.getContext('webgl2')) throw new Error('no WebGL2');
+  renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  console.warn('[runemere] no 3D, showing the plain portfolio', err);
+  document.body.classList.add('no-world'); document.body.classList.remove('booting');
+  document.getElementById('loader').hidden = true;
+  await new Promise(() => {});
+}
+const DPR = Math.min(devicePixelRatio || 1, mobile ? 1 : 1.5);
+renderer.setPixelRatio(DPR);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = +(params.get('exposure') || 1.45);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 1400);
+
+// ------------------------------------------------------- the glyph pipeline
+const composer = new EffectComposer(renderer);
+const ascii = new AsciiPass(scene, camera, { cell: 9, samples: mobile ? 0 : 4 });
+ascii.ascii = !params.has('raw');
+ascii.mat.uniforms.uLook.value = 1;                     // glyphs on black, depth-edge strokes
+ascii.cellCss = +(params.get('cell') || (mobile ? 7 : 9));
+ascii.knightCss = +(params.get('kcell') || (mobile ? 4 : 4.5));
+SG.on.value = params.get('sg') === '0' ? 0 : 1;         // glyphs printed on solid surfaces
+SG.px.value = +(params.get('sgpx') || 8) * DPR;
+for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink']) if (params.has('sg' + k)) SG[k].value = +params.get('sg' + k);
+for (const [k, u] of Object.entries({ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' })) if (params.has(k)) ascii.mat.uniforms[u].value = +params.get(k);
+composer.addPass(ascii);
+const mist = params.get('mist') !== '0' ? new MistPass(camera, ascii.maskRT.depthTexture) : null;
+if (mist) { mist.uniforms.uFall.value = 0.14; mist.uniforms.uDen.value = 0.014; composer.addPass(mist); }
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), mobile ? 0.6 : 0.9, 0.55, 1.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+// vignette 0.35 and film grain 0.04 (§1.3); no chromatic aberration
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 0.35 }, uGrain: { value: 0.04 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */`uniform sampler2D tDiffuse; uniform float uTime, uVig, uGrain; uniform vec2 uRes; varying vec2 vUv;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 q = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+      c *= 1.0 - uVig * smoothstep(0.35, 1.05, length(q));
+      c += (h(vUv * uRes + fract(uTime) * 61.0) - 0.5) * uGrain * (0.4 + c);
+      gl_FragColor = vec4(max(c, 0.0), 1.0);
+    }`,
+});
+composer.addPass(grade);
+
+const resize = () => {
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  grade.uniforms.uRes.value.set(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+};
+addEventListener('resize', resize);
+GU.uCamPx.value = 9 * DPR;
+glyphAtlas(); refreshAtlasWhenFontsLoad();
+
+// glyphs on every solid material under `root` (cell: glyph width in metres)
+function glyphs(root, { cell = 0.035, density = 0.7 } = {}) {
+  if (!SG.on.value) return;
+  root.traverse((m) => {
+    if (!m.isMesh || m.userData.raw) return;
+    for (const x of [].concat(m.material)) {
+      if (!x || !x.isMeshStandardMaterial || x.transparent || (x.alphaTest > 0 && x.map)) continue;
+      surfaceGlyphs(x, cell, density, m);
+    }
+  });
+}
+progress(0.1);
+
+// ------------------------------------------------------------------- world
+window.__boot = {};
+let tb = performance.now();
+const terrain = new Terrain({ mobile });
+window.__boot.field = Math.round(performance.now() - tb); tb = performance.now();
+scene.add(terrain.buildGround(params));
+// the ground prints its own glyphs (they stick to it, like the clip's grass
+// and stone); ?ground=screen gives it the composite's screen-space glyphs instead
+if (params.get('ground') !== 'screen' && SG.on.value) {
+  terrain.ground.userData.ground = false;
+  surfaceGlyphs(terrain.ground.material, +(params.get('gcell') || 0.16), +(params.get('gden') || 0.55), terrain.ground);
+}
+window.__boot.ground = Math.round(performance.now() - tb); tb = performance.now();
+scene.add(terrain.buildWater());
+window.__boot.water = Math.round(performance.now() - tb);
+progress(0.3);
+
+const loader = new GLTFLoader();
+const landmarks = new Landmarks({
+  scene, terrain, loader, glyphs, blockoutOnly: params.get('blockout') === '1',
+  onSlot: (ev, slot) => { if (ev === 'modelLoaded') { setupLights(slot); emit('modelLoaded', slot); } },
+});
+terrain.landmarks = landmarks;
+
+const sky = new Sky(scene, { mobile });
+const T0 = params.has('t') ? +params.get('t') : 0;
+sky.apply(T0); sky.to = T0;
+
+// each landmark's warm light (§1.3): an ember until the landmark is read
+const lightRoot = new THREE.Group(); lightRoot.name = 'landmark-lights'; scene.add(lightRoot);
+const AMBER = new THREE.Color(0xff9a3c), EMBER = new THREE.Color(0x5a1a10);
+function setupLights(slot) {
+  for (const l of slot.lights) { lightRoot.remove(l.light, l.flame); }
+  slot.lights = [];
+  for (const a of slot.anchors.light) {
+    // only stops and the koi bridge carry real lights (budget: <= 6-8 point lights)
+    if (!slot.stop && slot.id !== 'koi') continue;
+    const light = new THREE.PointLight(a.color || 0xff9a3c, 0, a.range || 20, 1.6);
+    light.position.copy(a.pos);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
+    flame.position.copy(a.pos);
+    lightRoot.add(light, flame);
+    slot.lights.push({ light, flame, anchor: a, base: a.intensity || 6, ember: a.role === 'ember' });
+  }
+}
+landmarks.list.forEach(setupLights);
+progress(0.4);
+
+// the reader
+const player = new Player({ terrain, landmarks });
+scene.add(player.object);
+const START = GEO.toWorld(57, 45);
+player.teleport(START.x, START.z, Math.atan2(70 - 57, -(60 - 45)));   // facing the arch (NE)
+
+// grass: kept off paths, water, rock and landmark footprints
+let grass = null;
+if (params.get('grass') !== '0') {
+  const blockers = landmarks.list.filter((s) => s.id !== 'ink').map((s) => ({ x: s.plan.x, y: s.plan.y, r: { A: 5, B: 9, C: 0, D: 7, E: 4, F: 10, koi: 6, weir: 7, isle: 0, jetty: 2, pell: 3 }[s.id] ?? 4 }));
+  GEO.PLOTS.forEach((p) => blockers.push({ x: p.x, y: p.y, r: 5.5 }));
+  tb = performance.now();
+  const field = terrain.fieldTexture(blockers);
+  window.__boot.grassField = Math.round(performance.now() - tb);
+  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 14000 : 42000)), tile: mobile ? 56 : 84 });
+  ascii.fxScene.add(grass.mesh);
+}
+
+const rig = new CameraRig(camera, { terrain, portrait });
+rig.yaw = player.yaw + Math.PI;
+progress(0.5);
+
+// ------------------------------------------------------------- the RM API
+const updates = new Set();
+const modules = [];
+let contentHandler = null;
+const RM = {
+  THREE, scene, camera, renderer, composer, fxScene: ascii.fxScene,
+  params, mobile, reducedMotion,
+  geo: GEO,
+  coords: {
+    toWorld: (x, y, z) => { const v = GEO.toWorld(x, y, 0); v.y = z === undefined ? terrain.heightAt(v.x, v.z) : z; return v; },
+    toPlan: GEO.toPlan, facingToYaw: GEO.facingToYaw,
+  },
+  terrain: {
+    heightAt: (X, Z) => terrain.heightAt(X, Z), walkHeightAt: (X, Z) => terrain.walkHeightAt(X, Z),
+    waterAt: (X, Z) => terrain.waterAt(X, Z), normalAt: (X, Z, o) => terrain.normalAt(X, Z, o),
+    canStand: (X, Z) => terrain.canStand(X, Z), raycast: (nx, ny) => raycastNdc(nx, ny),
+    get ground() { return terrain.ground; }, get water() { return terrain.water; },
+  },
+  player: {
+    get object() { return player.object; }, get position() { return player.position; },
+    get yaw() { return player.yaw; }, get speed() { return player.speed; },
+    moveTo: (X, Z) => player.moveTo(X, Z), stop: () => player.stop(), teleport: (X, Z, yaw) => player.teleport(X, Z, yaw),
+    get locked() { return player.locked; }, set locked(v) { player.locked = !!v; },
+    setVisible: (v) => player.setVisible(v),
+  },
+  time: {
+    get t() { return sky.t; }, set: (t, s = reducedMotion ? 1 : 6) => { sky.set(t, s); emit('timeChange', { t }); },
+    get night() { return sky.night; }, get moonDir() { return sky.moonDir; }, get sunDir() { return sky.sunDir; },
+  },
+  landmarks: {
+    get list() { return landmarks.list; }, get: (id) => landmarks.get(id),
+    light: (id) => lightLandmark(landmarks.get(id)), get litCount() { return landmarks.litCount; },
+  },
+  content,
+  openContent: (section, id) => openContent(section, id),
+  closeContent: () => closeContent(),
+  setContentHandler: (fn) => { contentHandler = fn; },
+  cameraRig: {
+    goToKey: (k, o) => rig.goToKey(k, o), release: (d) => rig.release(d), setOverride: (fn) => rig.setOverride(fn),
+    get mode() { return rig.mode; },
+  },
+  intro: { running: false, skip: () => skipIntro() },
+  addUpdate: (fn) => { updates.add(fn); return () => updates.delete(fn); },
+  on, off, emit,
+  glyph: { surfaceGlyphs, SG, get atlas() { return glyphAtlas(); }, index: gIndex, rawMaterial, sceneDepth: rawUniforms.tSceneDepth, apply: glyphs },
+  ui: { toast: (t) => ui.toast(t), speak: (t, ms) => ui.speak(t, ms) },
+};
+window.Runemere = RM;
+export { RM };
+
+// ------------------------------------------------------------------ reading
+function lightLandmark(slot) {
+  if (!slot || slot.lit) return;
+  slot.lit = true; slot.litAt = performance.now();
+  if (slot.stop) ui.markLit(slot.stop);
+  RM.time.set(landmarks.litCount / 5);
+  emit('landmarkLit', slot);
+}
+function openContent(section, id) {
+  if (!section) return;
+  emit('openContent', { section, id });
+  for (const m of modules) if (m.openContent && m.openContent(section, id, RM) === true) return;
+  if (contentHandler && contentHandler(section, id, RM) === true) return;
+  ui.show(section, id);
+  const slot = landmarks.list.find((s) => s.section === section);
+  if (slot) lightLandmark(slot);
+}
+function closeContent() { if (!ui.open) return; ui.hide(); emit('closeContent', {}); }
+ui.onClose = closeContent;
+
+// --------------------------------------------------------- the intro (§2.2)
+// The built-in intro: the K0 crane up the arch, then the reader's view. A
+// story module can replace it (its `intro`). Skippable from the first frame.
+let introDone = false, introSkip = null;
+async function playIntro() {
+  RM.intro.running = true; emit('introStart');
+  const story = modules.find((m) => m.intro);
+  player.locked = true;
+  try {
+    if (story) await Promise.race([story.intro(RM), new Promise((r) => { introSkip = r; })]);
+    else if (params.get('intro') !== '0' && !reducedMotion) {
+      rig.mode = 'intro';
+      const k0 = rig.keyPose('K0'), lift = k0.p.clone(); lift.y = Math.max(lift.y, terrain.heightAt(lift.x, lift.z) + 2);
+      const top = lift.clone(); top.y += 10;
+      const dur = 4.2;
+      await new Promise((resolve) => {
+        introSkip = resolve;
+        const tStart = performance.now();
+        const step = () => {
+          const k = Math.min(1, (performance.now() - tStart) / 1000 / dur);
+          if (introDone) return resolve();
+          const e = k * k * (3 - 2 * k);
+          rig.apply({ p: lift.clone().lerp(top, e), at: k0.at, fov: k0.fov });
+          if (k >= 1) resolve(); else requestAnimationFrame(step);
+        };
+        step();
+      });
+    }
+  } catch (e) { console.error('[runemere] intro', e); }
+  introDone = true; RM.intro.running = false;
+  player.locked = false;
+  rig.mode = 'follow'; rig.release(reducedMotion ? 0.01 : 1.6);
+  document.getElementById('loader').classList.add('done');
+  emit('introEnd');
+}
+function skipIntro() { introDone = true; if (introSkip) introSkip(); }
+document.getElementById('ld-skip').addEventListener('click', skipIntro);
+
+// ---------------------------------------------------------------- arrival
+// the reader walked into a landmark's trigger: tell the modules, show the prompt
+let here = null;
+function checkLandmarks() {
+  const p = player.position;
+  let best = null, bd = 1e9;
+  for (const s of landmarks.list) {
+    if (!s.trigger) continue;
+    const d = Math.hypot(p.x - s.trigger.pos.x, p.z - s.trigger.pos.z);
+    const inside = d < s.trigger.radius * (s.inside ? 1.15 : 1);   // a little hysteresis
+    if (inside !== s.inside) {
+      s.inside = inside;
+      const ev = inside ? 'enterLandmark' : 'leaveLandmark';
+      emit(ev, s);
+      for (const m of modules) { const f = inside ? m.onEnterLandmark : m.onLeaveLandmark; if (f) try { f(s, RM); } catch (e) { console.error(e); } }
+    }
+    if (inside && s.section && d < bd) { bd = d; best = s; }
+  }
+  if (best !== here) { here = best; ui.prompt(here && !ui.open ? here : null, () => here && openContent(here.section)); }
+}
+
+// ------------------------------------------------------------------- input
+const keys = new Set();
+function raycastNdc(nx, ny) {
+  const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  return terrain.raycastRay(r.ray.origin, r.ray.direction);
+}
+const canvas = renderer.domElement;
+let down = null;
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0, t: performance.now() }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', (e) => {
+  if (!down || e.pointerId !== down.id) return;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  down.moved += Math.hypot(dx, dy); down.x = e.clientX; down.y = e.clientY;
+  if (down.moved > 6) rig.orbit(dx, dy);
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!down || e.pointerId !== down.id) return;
+  const click = down.moved < 8 && performance.now() - down.t < 600; down = null;
+  if (!click) return;
+  if (RM.intro.running) { skipIntro(); return; }
+  if (ui.open) { closeContent(); return; }
+  const nx = (e.clientX / innerWidth) * 2 - 1, ny = -(e.clientY / innerHeight) * 2 + 1;
+  const hit = raycastNdc(nx, ny);
+  const data = { point: hit, ndc: { x: nx, y: ny }, event: e, handled: false };
+  emit('click', data);
+  if (data.handled || !hit || player.locked) return;
+  // a click on (or right by) a landmark walks to its trigger
+  const slot = landmarks.list.find((s) => s.trigger && s.stop && Math.hypot(hit.x - s.position.x, hit.z - s.position.z) < Math.max(8, s.trigger.radius * 0.6));
+  const goal = slot ? standPoint(slot) : hit;
+  player.moveTo(goal.x, goal.z, true);
+});
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); rig.zoom(e.deltaY); }, { passive: false });
+
+addEventListener('keydown', (e) => {
+  if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (document.body.classList.contains('plain')) { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') ui.setPlain(false); return; }
+  const k = e.key.toLowerCase();
+  if (RM.intro.running && ['escape', 'enter', ' '].includes(k)) { skipIntro(); return; }
+  if (k === 'escape') { if (ui.open) closeContent(); else if (rig.mode === 'key') rig.release(); return; }
+  if (k === 'enter' && here && !ui.open && e.target === document.body) { openContent(here.section); return; }
+  if (k === 'p') { ui.setPlain(true); return; }
+  if (/^[1-6]$/.test(k)) { travelTo(STOP_IDS[+k - 1]); return; }
+  if (k === 'n') { travelTo(nextStop(1)); return; }
+  if (k === 'b') { travelTo(nextStop(-1)); return; }
+  if (k === 'c') { const ks = Object.keys(GEO.CAM_KEYS); const i = ks.indexOf(rig.heldKey); rig.goToKey(ks[(i + 1) % ks.length]); return; }
+  if (k === 't' && params.has('debug')) { RM.time.set((Math.round(sky.to * 5) + 1) % 6 / 5, 2); return; }
+  if (k === 'q') rig.orbit(-40, 0); if (k === 'e') rig.orbit(40, 0);
+  keys.add(k);
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { e.preventDefault(); if (rig.mode === 'key') rig.release(); }
+});
+addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+function readKeys() {
+  const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+  const r = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  // camera-relative: forward is away from the camera
+  const fx = -Math.sin(rig.yaw), fz = -Math.cos(rig.yaw);
+  player.input.x = fx * f + -fz * r; player.input.z = fz * f + fx * r;
+  player.input.run = keys.has('shift');
+}
+document.querySelectorAll('.nav-world [data-stop]').forEach((b) => b.addEventListener('click', () => travelTo(b.dataset.stop)));
+ui.onPlain = (onPlain) => { if (!onPlain) canvas.focus?.(); };
+
+// --------------------------------------------------------------- travel
+// a standable spot in front of a stop, facing it
+const STAND = { A: [64, 51], B: [124, 174], C: [178, 262], D: [320, 280], E: [400, 222], F: [412, 118] };
+function standPoint(slot) {
+  const base = STAND[slot.id] ? GEO.toWorld(...STAND[slot.id]) : (slot.trigger ? slot.trigger.pos.clone() : slot.position.clone());
+  for (let r = 0; r < 14; r += 1.5) for (let a = 0; a < 6.28; a += 0.8) {
+    const x = base.x + Math.cos(a) * r, z = base.z + Math.sin(a) * r;
+    if (terrain.canStand(x, z)) return new THREE.Vector3(x, terrain.walkHeightAt(x, z), z);
+  }
+  return base;
+}
+function nextStop(dir) {
+  const cur = here && here.stop ? STOP_IDS.indexOf(here.stop) : STOP_IDS.findIndex((id) => !landmarks.get(id).lit) - (dir > 0 ? 1 : 0);
+  return STOP_IDS[(Math.max(-1, cur) + dir + STOP_IDS.length) % STOP_IDS.length];
+}
+function travelTo(id) {
+  const slot = landmarks.get(id);
+  if (!slot) return;
+  if (ui.open) closeContent();
+  if (RM.intro.running) skipIntro();
+  const p = standPoint(slot);
+  const yaw = Math.atan2(slot.position.x - p.x, slot.position.z - p.z);
+  player.teleport(p.x, p.z, yaw);
+  rig.snapBehind(player.position, yaw);
+  rig.mode = 'follow';
+  emit('travel', slot);
+}
+
+// --------------------------------------------------------------- the loop
+const clock = new THREE.Clock();
+let frames = 0, hud = null;
+if (params.has('hud')) { hud = document.createElement('pre'); hud.style.cssText = 'position:fixed;left:8px;bottom:40px;z-index:30;color:#9c96a6;font:11px monospace;margin:0;pointer-events:none'; document.body.append(hud); }
+const focusV = new THREE.Vector3();
+function frame() {
+  const dt = Math.min(0.1, clock.getDelta());
+  const now = performance.now() / 1000;
+  GU.uTime.value = now % 10000; grade.uniforms.uTime.value = now;
+  if (!RM.intro.running) readKeys(); else { player.input.x = 0; player.input.z = 0; }
+  player.update(dt);
+  focusV.copy(player.position);
+  rig.update(dt, focusV, player.yaw, player.moving);
+  sky.update(dt, focusV);
+  if (grass) { grass.update(focusV); grass.uniforms.uBright.value = 0.55 + sky.hemi.intensity * 0.45; }
+  if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = 0.5; mist.uniforms.uAmt.value = sky.mist; }
+  // landmark lights: embers until read, then lit (ignite over 1.2 s, flicker)
+  for (const s of landmarks.list) for (const L of s.lights) {
+    const lit = !L.ember || s.lit;
+    const k = lit ? (s.litAt ? Math.min(1, (performance.now() - s.litAt) / 1200) : 1) : 0;
+    const fl = 0.88 + 0.12 * Math.sin(now * 9 + L.light.position.x) * Math.sin(now * 5.3 + L.light.position.z);
+    const pulse = !lit && s.stop && nextUnread() === s ? 0.5 + 0.5 * Math.sin(now * Math.PI) : 0;   // the next unread stop pulses at 0.5 Hz
+    L.light.color.copy(EMBER).lerp(AMBER, k);
+    L.light.intensity = (0.6 + pulse * 2 + k * L.base * 6) * fl;
+    L.flame.material.color.copy(EMBER).lerp(AMBER, k).multiplyScalar((0.6 + pulse * 1.5 + k * 4) * fl);
+  }
+  checkLandmarks();
+  for (const fn of updates) { try { fn(dt, RM); } catch (e) { console.error('[runemere] update', e); updates.delete(fn); } }
+  for (const m of modules) if (m.update) { try { m.update(dt, RM); } catch (e) { console.error('[runemere] module update', e); m.update = null; } }
+  emit('frame', dt);
+  composer.render(dt);
+  frames++;
+  if (frames === 2) window.__firstFrameMs = performance.now() - t0;
+  if (hud && frames % 15 === 0) hud.textContent = `${(1 / Math.max(dt, 1e-3)).toFixed(0)} fps  calls ${renderer.info.render.calls}  tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k  t ${sky.t.toFixed(2)}\nplan ${GEO.toPlan(player.position).x.toFixed(0)}, ${GEO.toPlan(player.position).y.toFixed(0)}, z ${player.position.y.toFixed(1)}`;
+}
+let nextUnreadCache = null, nextUnreadAt = 0;
+function nextUnread() {
+  if (performance.now() - nextUnreadAt > 500) { nextUnreadAt = performance.now(); nextUnreadCache = STOP_IDS.map((id) => landmarks.get(id)).find((s) => !s.lit) || null; }
+  return nextUnreadCache;
+}
+// stop rendering while the tab is hidden
+document.addEventListener('visibilitychange', () => { if (document.hidden) renderer.setAnimationLoop(null); else { clock.getDelta(); renderer.setAnimationLoop(frame); } });
+
+// ---------------------------------------------------------------- boot
+// first frame now (terrain, water and sky need no downloads), then stream
+ascii.collect();
+rig.apply(rig.keyPose('K0'));
+renderer.setAnimationLoop(frame);
+document.body.classList.remove('booting');
+emit('ready', RM);
+progress(0.6);
+
+// zone 0: the reader and the arch; then everything else on idle (§8.5)
+const zone0 = Promise.allSettled([
+  player.load(loader, '../assets/knight/knight.glb').then(() => { glyphs(player.object, { cell: 0.03, density: 1 }); }),
+  landmarks.loadModels('models/', ['A']),
+]).then(() => progress(0.9));
+
+// story and life modules (optional): loaded once the world is up
+async function loadModule(name) {
+  if (params.get(name) === '0') return;
+  try {
+    const mod = await import(`./${name}/index.js`);
+    if (typeof mod.default !== 'function') return;
+    const api = (await mod.default(RM)) || {};
+    api.name = name;
+    modules.push(api);
+  } catch (e) {
+    if (!/Failed to fetch|Importing a module script failed|error loading dynamically imported module/i.test(String(e && e.message))) console.error(`[runemere] ${name} module`, e);
+  }
+}
+const intro = (async () => {
+  await loadModule('story');
+  await loadModule('life');
+  emit('modulesReady', RM);
+  await playIntro();
+})();
+await zone0;
+ascii.collect();
+const rest = landmarks.list.filter((s) => s.id !== 'A').map((s) => s.id);
+(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => ascii.collect()), { timeout: 2500 });
+await intro;
+progress(1);
+if (params.has('at')) travelTo(params.get('at').toUpperCase());
+if (params.has('cam')) rig.goToKey(params.get('cam').toUpperCase(), { duration: 0.01 });
+window.__ready = true;
+setTimeout(() => document.getElementById('hint').classList.add('gone'), 14000);
