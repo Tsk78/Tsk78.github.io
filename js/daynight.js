@@ -34,6 +34,9 @@ export class DayNight {
     this.sunMesh.userData.raw = true;
     scene.add(this.sunMesh);
     this.tmp = { a: new THREE.Color(), b: new THREE.Color() };
+    // ambient floor at night and dusk (look v2 lifts it so the dark reads as
+    // blue-grey air rather than a void; ?amb= scales it)
+    this.amb = +(new URLSearchParams(location.search).get('amb') ?? 1);
   }
 
   setMode(mode) { this.mode = mode; }
@@ -112,14 +115,16 @@ export class DayNight {
     const wx = this.weather || { flash: 0, rain: 0 };
     const gloom = 1 - 0.3 * smooth(wx.rain, 0.3, 0.8);              // storms darken the valley
     const real = !!ENV.night;
-    this.env.hemi.intensity = ((0.75 + 1.1 * day) * gloom + wx.flash * 7) * (real ? 0.2 + 0.15 * day : 1);
+    const v2 = this.ascii.mat.uniforms.uLook.value > 0.5;
+    const lift = v2 ? this.amb * (1 - day) : 0;                       // night and dusk only; day is unchanged
+    this.env.hemi.intensity = ((0.75 + 1.1 * day) * gloom + wx.flash * 7) * (real ? 0.2 + 0.15 * day + 0.25 * lift : 1 + 1.2 * lift);
     if (this.env.ground) this.env.ground.material.color.setScalar(real ? 1 : 1 + 1.0 * day);
     // image-based light from the HDR sky that matches the hour
     if (real) {
       const low = dusk > 0.45 ? (rising ? 'dawn' : 'sunset') : null;
       const name = low || (day > 0.5 ? 'park' : 'night');
       if (this.scene.environment !== ENV[name]) this.scene.environment = ENV[name];
-      setEnvIntensity((0.035 + 0.95 * day + 0.25 * dusk) * gloom + wx.flash * 2);
+      setEnvIntensity((0.035 + 0.06 * lift + 0.95 * day + 0.25 * dusk) * gloom + wx.flash * 2);
     }
 
     // raw things, lamps, stars, the ASCII filter and exposure

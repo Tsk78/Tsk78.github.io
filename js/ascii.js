@@ -28,36 +28,47 @@ export const rawUniforms = {   // shared by all raw materials
 };
 
 const ATLAS_TEX = {};
-// weight 700 with bold strokes for the screen-space composite (glyphs 5-9 px
-// wide); weight 400 with hairline strokes for glyphs printed on surfaces
-function glyphAtlas(thin = false) {
-  const key = thin ? 'thin' : 'bold';
+// weight 700 with bold strokes for the old look and the glyph particles;
+// weight 400 with hairline strokes for glyphs printed on surfaces. Look v2's
+// composite passes `line`, the cell width in device pixels: weight 400 with
+// outline strokes about one device pixel wide, so they read crisp and thin
+// like type at any cell size (instead of 16 % of the cell).
+function glyphAtlas(thin = false, line = 0) {
+  const lw = line ? Math.min(0.12, Math.max(0.06, 1.0 / line)) : thin ? 0.075 : 0.16;
+  const key = line ? 'line' + lw.toFixed(3) : thin ? 'thin' : 'bold';
   if (ATLAS_TEX[key]) return ATLAS_TEX[key];
+  if (line) thin = true;
   const n = ATLAS.length, s = 64;
   const c = document.createElement('canvas');
   c.width = n * s; c.height = s;
   const g = c.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `${thin ? 400 : 700} ${s * 0.92}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
-  const e0 = GLYPHS.length + EXTRA.length;
-  for (let i = 0; i < e0; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
-  // outline strokes run edge to edge (corner to corner for the diagonals) so
-  // neighbouring cells join into one continuous line
-  const pad = s * 0.03, L = [[0.5, pad, 0.5, s - pad], [pad, s - pad, s - pad, pad], [pad, pad, s - pad, s - pad], [pad, s * 0.86, s - pad, s * 0.86], [pad, s * 0.5, s - pad, s * 0.5]];
-  g.strokeStyle = '#fff'; g.lineWidth = s * (thin ? 0.075 : 0.16); g.lineCap = 'butt';
-  L.forEach(([x0, y0, x1, y1], k) => {
-    const ox = (e0 + k) * s;
-    g.beginPath(); g.moveTo(ox + (x0 === 0.5 ? s / 2 : x0), y0); g.lineTo(ox + (x1 === 0.5 ? s / 2 : x1), y1); g.stroke();
-  });
-  const l0 = e0 + EDGES.length;
-  for (let i = l0; i < n; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
+  const font = `${thin ? 400 : 700} ${s * 0.92}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
+  const draw = () => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = font;
+    const e0 = GLYPHS.length + EXTRA.length;
+    for (let i = 0; i < e0; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
+    // outline strokes run edge to edge (corner to corner for the diagonals) so
+    // neighbouring cells join into one continuous line
+    const pad = s * 0.03, L = [[0.5, pad, 0.5, s - pad], [pad, s - pad, s - pad, pad], [pad, pad, s - pad, s - pad], [pad, s * 0.86, s - pad, s * 0.86], [pad, s * 0.5, s - pad, s * 0.5]];
+    g.strokeStyle = '#fff'; g.lineWidth = s * lw; g.lineCap = 'butt';
+    L.forEach(([x0, y0, x1, y1], k) => {
+      const ox = (e0 + k) * s;
+      g.beginPath(); g.moveTo(ox + (x0 === 0.5 ? s / 2 : x0), y0); g.lineTo(ox + (x1 === 0.5 ? s / 2 : x1), y1); g.stroke();
+    });
+    const l0 = e0 + EDGES.length;
+    for (let i = l0; i < n; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
+  };
+  draw();
   const t = new THREE.CanvasTexture(c);
   // mipmapped so thin strokes average down instead of being skipped in small
   // cells (look v2 samples with explicit gradients; the old look stays on level 0)
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
   t.anisotropy = 4;
   t.colorSpace = THREE.NoColorSpace;
+  // the web font may still be on its way: redraw once it is in
+  if (document.fonts && document.fonts.check && !document.fonts.check(font)) document.fonts.load(font).then(() => { draw(); t.needsUpdate = true; }).catch(() => {});
   ATLAS_TEX[key] = t;
   return t;
 }
@@ -214,6 +225,99 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
   mat.needsUpdate = true;
 }
 
+// Depth-edge test shared by the composite and the edge pass. Inverse view
+// depth is linear in screen space across any plane, so its second derivative
+// is zero on flat surfaces and spikes at silhouettes and creases - which is
+// exactly where an outline belongs. Samples sit on the cell's corners and edge
+// midpoints, so the diagonals match the slant of '/' and '\' in a 1:1.6 cell.
+const EDGE_GLSL = /* glsl */`
+    float invZ(vec2 uv) { return -1.0 / perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
+    struct Ring { float lap, zc, jump, h, v, d1, d2, under; };
+    Ring ring(vec2 c0, vec2 cs) {
+      vec2 eu = cs * 0.5 / uRes;
+      float z0 = invZ(c0 + eu * vec2(-1., -1.)), z1 = invZ(c0 + eu * vec2(0., -1.)), z2 = invZ(c0 + eu * vec2(1., -1.));
+      float z3 = invZ(c0 + eu * vec2(-1., 0.)), zc = invZ(c0), z5 = invZ(c0 + eu * vec2(1., 0.));
+      float z6 = invZ(c0 + eu * vec2(-1., 1.)), z7 = invZ(c0 + eu * vec2(0., 1.)), z8 = invZ(c0 + eu * vec2(1., 1.));
+      float zm = max(zc, max(max(max(z0, z1), max(z2, z3)), max(max(z5, z6), max(z7, z8))));   // nearest sample
+      float zn = min(zc, min(min(min(z0, z1), min(z2, z3)), min(min(z5, z6), min(z7, z8))));   // farthest
+      Ring r;
+      // signed: negative when this cell's centre is nearer than its ring, so
+      // only the near side of a silhouette (and convex corners) draws - one
+      // cell thick instead of two or three
+      r.lap = -(z0 + z1 + z2 + z3 + z5 + z6 + z7 + z8 - 8.0 * zc) / max(zm, 1e-5);
+      r.zc = zc;
+      r.jump = (zm - zn) / max(zm, 1e-5);   // relative depth step across the cell: large at silhouettes, small on creases
+      r.h = abs(z3 + z5 - 2.0 * zc); r.v = abs(z1 + z7 - 2.0 * zc);
+      r.d1 = abs(z0 + z8 - 2.0 * zc); r.d2 = abs(z2 + z6 - 2.0 * zc);
+      r.under = z7 > z1 ? 1.0 : 0.0;
+      return r;
+    }
+    // stroke across the direction that bends the most: 0 '|', 1 '/', 2 '\\', 3 '_' (under a nearer surface), 4 '-'
+    float orient(Ring r) {
+      float o = 0.0, best = r.h;
+      if (r.v > best) { best = r.v; o = r.under > 0.5 ? 3.0 : 4.0; }
+      if (r.d1 > best * 1.15) { best = r.d1; o = 2.0; }
+      if (r.d2 > best * 1.15) o = 1.0;
+      return o;
+    }
+    float orientScore(Ring r, float o) { return o < 0.5 ? r.h : o < 1.5 ? r.d2 : o < 2.5 ? r.d1 : r.v; }
+`;
+
+// Edge pass (look v2): one texel per glyph cell. Picks each cell's outline
+// stroke from the depth ring, with memory of the last frame so strokes stop
+// popping and crawling when the view is (nearly) still:
+//  - hysteresis: a stroke that was on stays on down to 65 % of the threshold;
+//  - the stroke keeps its direction unless another one clearly bends more;
+//  - strength eases in and out over a couple of frames;
+//  - creases inside one surface need a larger bend than silhouettes, so
+//    interior edges stay rare.
+// All of it fades out with camera motion (uMotion), when history would smear.
+const EDGE_PASS = {
+  uniforms: {
+    tDepth: { value: null }, tMask: { value: null }, tPrev: { value: null },
+    uRes: { value: new THREE.Vector2(1, 1) }, uCell: { value: new THREE.Vector2(8, 12) }, uGrid: { value: new THREE.Vector2(1, 1) },
+    uNear: { value: 0.1 }, uFar: { value: 900 }, uEdgeT: { value: 0.022 }, uMotion: { value: 1 }, uHist: { value: 0 },
+    uInterior: { value: 1.8 }, uHyst: { value: 0.65 }, uEase: { value: 0.5 },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */`
+    #include <packing>
+    uniform sampler2D tDepth, tMask, tPrev; uniform vec2 uRes, uCell, uGrid;
+    uniform float uNear, uFar, uEdgeT, uMotion, uHist, uInterior, uHyst, uEase;
+    varying vec2 vUv;
+    ${EDGE_GLSL}
+    void main() {
+      vec2 cell = floor(vUv * uGrid);
+      vec2 c0 = (cell + 0.5) * uCell / uRes;
+      float mc = texture2D(tMask, c0).r;
+      float fol = step(0.02, mc) * step(mc, 0.05);
+      Ring r = ring(c0, uCell);
+      // silhouette: the mask class changes across the cell, or depth jumps
+      float md = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec2 d = vec2(i == 0 ? -1.0 : i == 1 ? 1.0 : 0.0, i == 2 ? -1.0 : i == 3 ? 1.0 : 0.0) * uCell * 0.5 / uRes;
+        md = max(md, step(0.015, abs(texture2D(tMask, c0 + d).r - mc)));
+      }
+      float sil = max(md, smoothstep(0.05, 0.18, r.jump));
+      float k = (fol > 0.5 ? 3.0 : 1.0) * mix(uInterior, 1.0, sil);
+      vec4 prev = texture2D(tPrev, (cell + 0.5) / uGrid);
+      float keep = uHist * (1.0 - uMotion);            // how much the last frame counts
+      float on = step(0.08, prev.r) * keep;
+      float lo = mix(1.0, uHyst, on);
+      float s = smoothstep(uEdgeT * k * lo, uEdgeT * k * 2.5, r.lap);
+      s *= mix(1.0, 0.3, smoothstep(18.0, 70.0, 1.0 / max(r.zc, 1e-5)));   // far outlines recede
+      float o = orient(r), po = floor(prev.g * 4.0 + 0.5);
+      if (on > 0.0 && s > 0.0 && po != o) {
+        // keep the old direction while it still bends nearly as much
+        bool vert = o > 2.5 && po > 2.5;                  // '_' and '-' are one direction
+        if (vert || orientScore(r, po) > orientScore(r, o) * 0.7) o = po;
+      }
+      if (s <= 0.0) o = po;                             // fading out: keep its glyph
+      if (po == o) s = mix(s, prev.r, uEase * keep);
+      gl_FragColor = vec4(s, o / 4.0, r.lap, 1.0);
+    }`,
+};
+
 const COMPOSITE = {
   uniforms: {
     tColor: { value: null }, tMask: { value: null }, tGlyph: { value: null },
@@ -227,6 +331,8 @@ const COMPOSITE = {
     uLook: { value: 0 }, uRaw: { value: 0 }, tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 900 },
     uBlack: { value: 0.36 }, uEdgeT: { value: 0.022 }, uBone: { value: new THREE.Color(0.80, 0.76, 0.66) },
     uSky: { value: 0.55 },
+    tEdge: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uEdgeRT: { value: 0 },
+    uBase: { value: 0.3 }, uSharp: { value: 1 }, uStroke: { value: 1 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -235,48 +341,35 @@ const COMPOSITE = {
     #include <packing>
     uniform sampler2D tColor, tMask, tGlyph, tDepth;
     uniform vec2 uRes, uCell, uKCell; uniform float uCount, uAtlasN, uMono, uGain, uAll, uAllCell, uLevels; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
-    uniform float uLook, uRaw, uNear, uFar, uBlack, uEdgeT, uSky, uSgV; uniform vec3 uBone;
+    uniform float uLook, uRaw, uNear, uFar, uBlack, uEdgeT, uSky, uSgV, uBase; uniform vec3 uBone;
     varying vec2 vUv;
     const float EDGE0 = ${GLYPHS.length + EXTRA.length}.0;   // atlas index of '|'
-    // inverse view depth: linear in screen space across any plane, so its
-    // second derivative is zero on flat surfaces and spikes at silhouettes
-    // and creases - which is exactly where an outline belongs
-    float invZ(vec2 uv) { return -1.0 / perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar); }
-    // edge test for the cell centred on c0 (cell size cs px). Returns
-    // (strength, glyph index); strength 0 means no edge.
+    ${EDGE_GLSL}
+    // per-pixel edge test (the knight's own grid and ?dcell=); the main cell
+    // grid reads the edge pass instead (edgeCell), which is steadier
     vec2 edgeAt(vec2 c0, vec2 cs, float k) {
-      vec2 e = cs * 0.5;
-      vec2 eu = e / uRes;
-      float z0 = invZ(c0 + eu * vec2(-1., -1.)), z1 = invZ(c0 + eu * vec2(0., -1.)), z2 = invZ(c0 + eu * vec2(1., -1.));
-      float z3 = invZ(c0 + eu * vec2(-1., 0.)), zc = invZ(c0), z5 = invZ(c0 + eu * vec2(1., 0.));
-      float z6 = invZ(c0 + eu * vec2(-1., 1.)), z7 = invZ(c0 + eu * vec2(0., 1.)), z8 = invZ(c0 + eu * vec2(1., 1.));
-      float zm = max(zc, max(max(max(z0, z1), max(z2, z3)), max(max(z5, z6), max(z7, z8))));   // nearest sample
-      // signed: negative when this cell's centre is nearer than its ring, so
-      // only the near side of a silhouette (and convex corners) draws - one
-      // cell thick instead of two or three
-      float lap = -(z0 + z1 + z2 + z3 + z5 + z6 + z7 + z8 - 8.0 * zc) / max(zm, 1e-5);
-      float s = smoothstep(uEdgeT * k, uEdgeT * k * 2.5, lap);
-      s *= mix(1.0, 0.3, smoothstep(18.0, 70.0, 1.0 / max(zc, 1e-5)));   // far outlines recede
+      Ring r = ring(c0, cs);
+      float s = smoothstep(uEdgeT * k, uEdgeT * k * 2.5, r.lap);
+      s *= mix(1.0, 0.3, smoothstep(18.0, 70.0, 1.0 / max(r.zc, 1e-5)));   // far outlines recede
       if (s <= 0.0) return vec2(0.0);
-      // orientation: the edge normal runs along whichever of the four sample
-      // lines (horizontal, vertical, two diagonals) bends the most; the stroke
-      // is drawn across it. Samples sit on the cell's own corners, so the
-      // diagonals match the slant of '/' and '\\' in a 1:1.6 cell.
-      float h = abs(z3 + z5 - 2.0 * zc), v = abs(z1 + z7 - 2.0 * zc);
-      float d1 = abs(z0 + z8 - 2.0 * zc), d2 = abs(z2 + z6 - 2.0 * zc);
-      float gi = EDGE0;                                     // | (normal horizontal)
-      float best = h;
-      if (v > best) { best = v; gi = z7 > z1 ? EDGE0 + 3.0 : EDGE0 + 4.0; }   // '_' under a nearer surface, else '-'
-      if (d1 > best * 1.15) { best = d1; gi = EDGE0 + 2.0; }          // normal along / -> stroke \\
-      if (d2 > best * 1.15) { gi = EDGE0 + 1.0; }                     // normal along \\ -> stroke /
-      return vec2(s, gi);
+      return vec2(s, EDGE0 + orient(r));
     }
+    uniform sampler2D tEdge; uniform vec2 uGrid; uniform float uEdgeRT;
+    vec2 edgeCell(vec2 px) {
+      vec4 e = texture2D(tEdge, (floor(px / uCell) + 0.5) / uGrid);
+      return vec2(e.r, EDGE0 + floor(e.g * 4.0 + 0.5));
+    }
+    uniform float uSharp, uStroke;
     vec2 gCs;   // cell size in px for the glyph being drawn (sets the atlas mip level)
     float glyph(float gi, vec2 f) {
       vec2 uv = vec2((gi + f.x) / uAtlasN, 1.0 - f.y);
       if (uLook < 0.5) return textureLod(tGlyph, uv, 0.0).r;
-      // gradients from the cell size, not dFdx: fract() jumps at cell borders
-      return textureGrad(tGlyph, uv, vec2(1.0 / (gCs.x * uAtlasN), 0.0), vec2(0.0, 1.0 / gCs.y)).r;
+      // gradients from the cell size, not dFdx: fract() jumps at cell borders.
+      // uSharp < 1 reads a finer mip level so thin strokes stay crisp instead
+      // of blurring over two pixels; cells are locked to the screen grid, so
+      // this cannot shimmer
+      float k = gi >= EDGE0 && gi < EDGE0 + 4.5 ? uStroke : 1.0;   // hairline strokes cover less, so they burn a little brighter
+      return min(1.0, textureGrad(tGlyph, uv, vec2(uSharp / (gCs.x * uAtlasN), 0.0), vec2(0.0, uSharp / gCs.y)).r * k);
     }
     float bayer(vec2 p) {
       vec2 q = mod(floor(p), 4.0);
@@ -305,18 +398,17 @@ const COMPOSITE = {
       float lk = lum * uGain * 0.8;
       float lv = lk / (1.0 + lk);
       vec3 hue = cc / max(max(cc.r, max(cc.g, cc.b)), 1e-4);
-      if (sky > 0.5) {
-        // sky: a dim ordered dither (keeps the moon, stars and dusk glow)
-        vec3 g = sqrt(max(raw, 0.0));
-        vec3 q = floor(g * uLevels + bayer(px * 0.5)) / uLevels;
-        return q * q * uSky;
-      }
-      vec2 ed = edgeAt(c0, cs, fol > 0.5 ? 3.0 : 1.0);
+      if (sky > 0.5) return max(raw, 0.0) * uSky;   // sky: dimmed, smooth (no ordered dither); keeps the moon, stars and dusk glow
+      vec2 ed = uEdgeRT > 0.5 && cs == uCell ? edgeCell(px) : edgeAt(c0, cs, fol > 0.5 ? 3.0 : 1.0);
+      // unclassified things (not ground, not foliage) keep a dim shaded base
+      // under their glyphs instead of falling to flat black, so shadowed walls
+      // still read as form (uBase 0 brings the black negative space back)
+      vec3 base = gnd + fol < 0.5 ? mix(vec3(dot(raw, vec3(0.299, 0.587, 0.114))), raw, 0.6) * uBase : vec3(0.0);
       if (uLook > 1.5) return vec3(ed.x, ed.y / uAtlasN, texture2D(tDepth, vUv).x * 0.3);   // ?look=v2dbg: edge strength, glyph
       if (ed.x > 0.0) {
         // grass and leaves keep their own colour and stay quieter than built shapes
         vec3 col = fol > 0.5 ? mix(uBone, hue, 0.7) * (0.08 + 1.1 * lv) : accent(hue) * (0.42 + 1.2 * lv);
-        return col * glyph(ed.y, f) * ed.x;
+        return base + col * glyph(ed.y, f) * ed.x;
       }
       float road = 0.0;
       if (gnd > 0.5) {
@@ -339,13 +431,13 @@ const COMPOSITE = {
         // walls and everything else stay black
         float b = (lv - uBlack * 0.45) / (uBlack * 0.55);
         vec2 cl = floor(px / cs);
-        if (gnd < 0.5 || b <= 0.0 || (road < 0.5 && mod(cl.x + cl.y, 2.0) > 0.5)) return vec3(0.0);
+        if (gnd < 0.5 || b <= 0.0 || (road < 0.5 && mod(cl.x + cl.y, 2.0) > 0.5)) return base;
         return (accent(hue) * 0.55 + vec3(lum)) * (0.1 + 0.25 * b + 0.12 * road) * glyph(road > 0.5 ? 2.0 : 1.0, f);
       }
       // fill stays sparse: mid tones land on . , : ; and only highlights get dense glyphs
       float gi = clamp(floor(pow(t, 1.4) * (uCount - 1.0) + 0.5), 1.0, uCount - 1.0);
       vec3 ink = (fol > 0.5 ? hue : accent(hue)) * (0.12 + 0.8 * t) + vec3(lum) * 0.25;
-      return ink * glyph(gi, f);
+      return base + ink * glyph(gi, f);
     }
     // everything that isn't a special ASCII surface: posterised, ordered-dithered
     // colour under a fine grid of glyphs picked from the cell's brightness
@@ -400,7 +492,7 @@ const COMPOSITE = {
       if (mpx > 0.25 && mpx < 0.35) {      // surface glyphs (drawn by the material itself), plus outline strokes
         gCs = uCell;
         vec2 sc0 = (floor(px / uCell) + 0.5) * uCell / uRes;
-        vec2 ed = edgeAt(sc0, uCell, 1.0);
+        vec2 ed = uEdgeRT > 0.5 ? edgeCell(px) : edgeAt(sc0, uCell, 1.0);
         // outline only where the surface meets something else (its silhouette)
         float inside = 1.0;
         for (int i = 0; i < 4; i++) {
@@ -483,6 +575,14 @@ export class AsciiPass extends Pass {
       depthTest: false, depthWrite: false,
     });
     this.mat.uniforms.tGlyph.value = glyphAtlas();
+    // look v2 edge pass: one texel per glyph cell, ping-ponged so each frame
+    // can see the last one's strokes (see EDGE_PASS)
+    const eOpts = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+    this.edgeRT = [new THREE.WebGLRenderTarget(1, 1, eOpts), new THREE.WebGLRenderTarget(1, 1, eOpts)];
+    this.edgeMat = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(EDGE_PASS.uniforms), vertexShader: EDGE_PASS.vertexShader, fragmentShader: EDGE_PASS.fragmentShader, depthTest: false, depthWrite: false });
+    this.edgeQuad = new FullScreenQuad(this.edgeMat);
+    this.edgeMat.uniforms.uEdgeT.value = this.mat.uniforms.uEdgeT.value;
+    this.camPrev = new THREE.Matrix4(); this.camHas = false;
     rawUniforms.tGlyphA.value = glyphAtlas(); rawUniforms.uGAN.value = ATLAS.length;
     this.fxScene = new THREE.Scene();   // look v2: glyph particles, drawn over the composite
     this.quad = new FullScreenQuad(this.mat);
@@ -558,6 +658,41 @@ export class AsciiPass extends Pass {
     rawUniforms.uCellPx.value.copy(this.mat.uniforms.uCell.value);
     const kw = (this.knightCss || this.cellCss * 0.7) * pr;
     this.mat.uniforms.uKCell.value.set(Math.max(3, Math.round(kw)), Math.max(5, Math.round(kw * 1.6)));
+    const c = this.mat.uniforms.uCell.value, gw = Math.ceil(w / c.x), gh = Math.ceil(h / c.y);
+    this.edgeRT.forEach((t) => t.setSize(gw, gh));
+    this.mat.uniforms.uGrid.value.set(gw, gh);
+    const eu = this.edgeMat.uniforms;
+    eu.uGrid.value.set(gw, gh); eu.uCell.value.copy(c); eu.uRes.value.set(w, h); eu.uHist.value = 0;   // history is stale after a resize
+    // look v2: thin type and hairline outline strokes sized to the cell (#14)
+    if (this.mat.uniforms.uLook.value > 0.5 && this.lineAtlas !== false) { this.mat.uniforms.tGlyph.value = glyphAtlas(true, c.x); this.mat.uniforms.uSharp.value = 0.5; this.mat.uniforms.uStroke.value = 1.35; }
+  }
+
+  // look v2: cell outline strokes for this frame, from the depth ring and the
+  // last frame's strokes. Camera motion (position and turn, per frame) fades
+  // the history out, since cells then show different things than before.
+  renderEdges(renderer) {
+    const eu = this.edgeMat.uniforms, u = this.mat.uniforms;
+    const cw = this.camera.matrixWorld, e = cw.elements, p = this.camPrev.elements;
+    let motion = 1;
+    if (this.camHas) {
+      const dp = Math.hypot(e[12] - p[12], e[13] - p[13], e[14] - p[14]);
+      const fz = Math.min(1, Math.max(-1, e[8] * p[8] + e[9] * p[9] + e[10] * p[10]));
+      const px = Math.min(1, Math.max(-1, e[0] * p[0] + e[1] * p[1] + e[2] * p[2]));
+      const ang = Math.acos(Math.min(fz, px));
+      // in cells: a turn of one cell's angle, or a step that shifts near things by about a cell
+      const cellAng = (this.camera.fov * Math.PI / 180) * u.uCell.value.y / Math.max(1, u.uRes.value.y);
+      motion = THREE.MathUtils.clamp((ang / cellAng + dp * 1.5) - 0.15, 0, 1);
+    }
+    this.camPrev.copy(cw); this.camHas = true;
+    const [src, dst] = this.edgeRT;
+    eu.tDepth.value = this.maskRT.depthTexture; eu.tMask.value = this.maskRT.texture; eu.tPrev.value = src.texture;
+    eu.uNear.value = this.camera.near; eu.uFar.value = this.camera.far; eu.uEdgeT.value = u.uEdgeT.value;
+    eu.uMotion.value = motion;
+    renderer.setRenderTarget(dst);
+    this.edgeQuad.render(renderer);
+    eu.uHist.value = 1;
+    this.edgeRT = [dst, src];
+    u.tEdge.value = dst.texture; u.uEdgeRT.value = 1;
   }
 
   render(renderer, writeBuffer) {
@@ -587,6 +722,7 @@ export class AsciiPass extends Pass {
     }
 
     const u = this.mat.uniforms;
+    if (this.ascii && u.uLook.value > 0.5 && this.edgePass !== false) this.renderEdges(renderer); else u.uEdgeRT.value = 0;
     u.tDepth.value = this.maskRT.depthTexture; u.uNear.value = this.camera.near; u.uFar.value = this.camera.far;
     u.uRaw.value = this.ascii ? 0 : 1;
     this.mat.uniforms.tColor.value = this.colorRT.texture;
