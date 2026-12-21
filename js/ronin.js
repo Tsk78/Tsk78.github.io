@@ -20,10 +20,10 @@ import * as THREE from 'three';
 export const KIND = { straw: 1, ring: 2, plate: 3, cord: 4, cloth: 5, blade: 6 };
 
 export const RM = {
-  straw: new THREE.MeshStandardMaterial({ name: 'kasa', color: 0x6a5a3e, roughness: 0.9, emissive: 0x1a1408, side: THREE.DoubleSide }),
-  ring: new THREE.MeshStandardMaterial({ name: 'kasaRing', color: 0xd8c49a, roughness: 0.8, emissive: 0x221a0c, side: THREE.DoubleSide }),
+  straw: new THREE.MeshStandardMaterial({ name: 'kasa', color: 0x6a5a3e, roughness: 0.9, emissive: 0x1a1408 }),
+  ring: new THREE.MeshStandardMaterial({ name: 'kasaRing', color: 0xd8c49a, roughness: 0.8, emissive: 0x221a0c }),
   cord: new THREE.MeshStandardMaterial({ name: 'cord', color: 0xe0321a, roughness: 0.7, emissive: 0x5a0e04 }),
-  sash: new THREE.MeshStandardMaterial({ name: 'sash', color: 0xe2441c, roughness: 0.85, emissive: 0x3a0802, side: THREE.DoubleSide }),
+  sash: new THREE.MeshStandardMaterial({ name: 'sash', color: 0xe2441c, roughness: 0.85, emissive: 0x3a0802 }),
   lacquer: new THREE.MeshStandardMaterial({ name: 'lacquer', color: 0x1b1f2e, roughness: 0.35, metalness: 0.2, emissive: 0x05070c }),
   grip: new THREE.MeshStandardMaterial({ name: 'grip', color: 0x1a1a22, roughness: 0.8, emissive: 0x040405 }),
   tsuba: new THREE.MeshStandardMaterial({ name: 'tsuba', color: 0x6a5a3a, roughness: 0.5, metalness: 0.4, emissive: 0x120c04 }),
@@ -89,6 +89,15 @@ export function makeKasa({ R = 0.5, H = 0.2, sectors = 32, sub = 2 } = {}) {
       pos.push(r * Math.cos(t), y0, r * Math.sin(t)); nor.push(Math.cos(t) * 0.6, 0.8, Math.sin(t) * 0.6); uv.push((t - Math.PI) * r, 0);
     }
     for (let k = 0; k < n; k++) idx[1].push(base, base + 2 + k, base + 1 + k);
+  }
+  // the underside: the top surface again, a little lower, facing down (a real
+  // surface rather than DoubleSide, so it is in the ASCII mask from below);
+  // all straw, its rings left to the top
+  {
+    const nv = pos.length / 3, base = nv;
+    for (let i = 0; i < nv; i++) { pos.push(pos[i * 3], pos[i * 3 + 1] - 0.006, pos[i * 3 + 2]); nor.push(-nor[i * 3], -nor[i * 3 + 1], -nor[i * 3 + 2]); uv.push(uv[i * 2], uv[i * 2 + 1]); }
+    const top = [...idx[0], ...idx[1]];
+    for (let t = 0; t < top.length; t += 3) idx[0].push(base + top[t], base + top[t + 2], base + top[t + 1]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -252,7 +261,7 @@ export function dressRonin(k, Cape) {
   k.backSword = sheathed;          // the intro hides it while the blade is out
 
   // 4) sash: two short tails knotted at the back of the hips
-  const sash = [new Cape(2, 7, 0.1, 0.58, RM.sash), new Cape(2, 6, 0.085, 0.44, RM.sash)];
+  const sash = [new Cape(2, 7, 0.1, 0.58, RM.sash, true), new Cape(2, 6, 0.085, 0.44, RM.sash, true)];
   for (const c of sash) k.extras.add(c.mesh);
   k.sash = sash;
   k.ronin = true;

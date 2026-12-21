@@ -93,15 +93,19 @@ export function makeSword() {
 
 // ------------------------------------------------------------------ cape cloth
 class Cape {
-  constructor(cols = 6, rows = 9, width = 0.44, length = 1.02, mat = M.crimson) {
+  // twoSided: a second, reversed layer of faces instead of a DoubleSide
+  // material, so the back also shows in the ASCII pass's (single-sided) mask
+  constructor(cols = 6, rows = 9, width = 0.44, length = 1.02, mat = M.crimson, twoSided = false) {
     this.cols = cols; this.rows = rows; this.dx = width / (cols - 1); this.dy = length / (rows - 1);
     const n = cols * rows;
+    this.n = n; this.twoSided = twoSided;
     this.p = new Float32Array(n * 3); this.q = new Float32Array(n * 3);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3 * (twoSided ? 2 : 1)), 3));
     const idx = [];
     for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
       const a = r * cols + c; idx.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+      if (twoSided) idx.push(n + a, n + a + 1, n + a + cols, n + a + 1, n + a + cols + 1, n + a + cols);
     }
     g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, mat);
@@ -157,6 +161,7 @@ class Cape {
     pos.set(p);
     // ragged hem: pull alternating bottom vertices up a little
     for (let c = 0; c < cols; c += 2) { const k = ((rows - 1) * cols + c) * 3; pos[k + 1] += 0.07; }
+    if (this.twoSided) pos.copyWithin(this.n * 3, 0, this.n * 3);
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
   }
