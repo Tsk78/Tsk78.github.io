@@ -15,6 +15,7 @@ import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { Pixie } from './pixie.js';
 import { buildingMatsReady } from './buildings.js';
+import { addWaystone } from './waystone.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -719,6 +720,7 @@ async function boot() {
   if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.25)).catch((e) => console.warn('textures', e));
   step('Growing the grass');
   world = await buildWorld(scene, loader, CONFIG.quality, (p) => { bar(0.25 + p * 0.55); if (p > 0.6) step('Calling the pixie'); });
+  addWaystone(scene, loader, world);
   step('Waking the knight');
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);

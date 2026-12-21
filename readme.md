@@ -43,6 +43,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Scanned models: loading, instancing, fort walls | `js/props.js` |
 | Modelled buildings: church, market hall, towers, watermill | `js/buildings.js` |
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
+| Waystone arch by the first road (placement, collider, rune glow) | `js/waystone.js`; model pipeline in `tools/waystone/` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
 stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid).
@@ -58,6 +59,7 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
 - HDR skies (`assets/hdri/`): Poly Haven, CC0, via pmndrs/assets; stored as PNG.
 - Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, large castle door, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, wine barrel, crates, bucket, wicker basket, apples, onions, sweet potatoes, wooden lantern, stone fire pit and tree stump; recompressed with gltf-transform.
 - Building materials (`assets/tex/hq/`, 2k colour/normal/AO-roughness): Poly Haven, CC0: rustic_stone_wall_02, castle_wall_slates, old_stone_wall, medieval_wood, white_plaster_rough_01, roof_slates_02, clay_roof_tiles_02, cobblestone_floor_08, weathered_planks, thatch_roof_angled, wooden_gate.
+- Waystone arch (`assets/waystone/waystone.glb`): sculpted and baked for this site in Blender by script (`tools/waystone/`), with Poly Haven CC0 textures (rock_face, lichen_rock).
 - Spider lilies (`assets/real/spider_lily.glb`): modelled for this site in Blender by script (`tools/spider_lily.py`).
 - Trees: [ez-tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck, MIT
   (`vendor/ez-tree/LICENSE`), with its bark and leaf textures.
