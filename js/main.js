@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ShaftsShader, loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
 import { CONFIG } from './config.js';
-import { AsciiPass } from './ascii.js';
+import { AsciiPass, SG, surfaceGlyphs } from './ascii.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
 import { Knight3D, walkHeight, makeSword, RIM } from './knight.js';
 import { Ambience } from './audio.js';
@@ -62,7 +62,11 @@ if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on 
   ascii.cellCss = +(params.get('cell') || CONFIG.look2.cell);
   ascii.knightCss = +(params.get('kcell') || CONFIG.look2.knightCell);
   RIM.value = +(params.get('rim') ?? CONFIG.look2.rim);
-}   // new look (black negative space, edge glyphs); compare with the default
+  SG.on.value = params.get('sg') === '0' ? 0 : 1;   // glyphs drawn on the hero surfaces themselves
+  SG.px.value = +(params.get('sgpx') || 8) * renderer.getPixelRatio();
+}
+// cell: glyph width in metres on that surface
+const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => surfaceGlyphs(x, cell, density)); }); };   // new look (black negative space, edge glyphs); compare with the default
 for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
 composer.addPass(ascii);
 // contact shadows in every corner (off with ?flat and on slow devices)
@@ -730,6 +734,16 @@ async function boot() {
   step('Waking the knight');
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
+  // landmarks (the project buildings) get them too; their materials are shared
+  // with the other buildings, which then match
+  for (const c of world.clickables) heroGlyphs(c, +(params.get('sgl') || CONFIG.look2.glyph.landmark), +(params.get('sgd') || 0.7));
+  if (SG.on.value) {   // palette: the cape and cloth trims become the vermilion accent
+    const capeMats = new Set();
+    for (const g of [knight.group, knight.extras]) g.traverse((m) => { if (m.isMesh) for (const x of [].concat(m.material)) if (/cloth|crimson/i.test(x.name || '')) capeMats.add(x); });
+    if (knight.cape) capeMats.add(knight.cape.mesh.material);
+    for (const x of capeMats) { x.color.setHex(0xe2441c); if (x.emissive) x.emissive.setHex(0x3a0c02); }
+  }
+  heroGlyphs(knight.group, +(params.get('sgk') || CONFIG.look2.glyph.knight)); heroGlyphs(knight.extras, +(params.get('sgk') || CONFIG.look2.glyph.knight));
   const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
   knight.canStand = canStand;
   dayNight = new DayNight({ scene, renderer, env: world.env, ascii, hero });

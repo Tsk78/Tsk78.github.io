@@ -5,7 +5,7 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 // treatment; everything else is posterised with an ordered dither under a
 // fine grid of glyphs picked from each cell's brightness (uAll, ?dither=).
 //
-// Mask values: 0 raw, 0.012 ground (green = road), 0.035 foliage (grass, leaves, blossom), 0.1 sky, 0.2 clear, 0.5 knight (finer grid), 0.7 water (glyphs from ripple
+// Mask values: 0 raw, 0.012 ground (green = road), 0.035 foliage (grass, leaves, blossom), 0.1 sky, 0.2 clear, 0.3 / 0.33 surface: knight / landmark (look v2: glyphs drawn by the material, see surfaceGlyphs), 0.5 knight (finer grid), 0.7 water (glyphs from ripple
 // and flow data), 0.85 landmark (never fades to blank), 1 plain ASCII.
 //
 // Two renders per frame:
@@ -20,7 +20,9 @@ const ATLAS = GLYPHS + EXTRA + EDGES;
 
 export const rawUniforms = { uMask: { value: 0 } }; // shared by all raw materials
 
+let ATLAS_TEX = null;
 function glyphAtlas() {
+  if (ATLAS_TEX) return ATLAS_TEX;
   const n = ATLAS.length, s = 64;
   const c = document.createElement('canvas');
   c.width = n * s; c.height = s;
@@ -44,7 +46,85 @@ function glyphAtlas() {
   // cells (look v2 samples with explicit gradients; the old look stays on level 0)
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
   t.colorSpace = THREE.NoColorSpace;
+  ATLAS_TEX = t;
   return t;
+}
+
+// ---------------------------------------------------------- surface glyphs
+// look v2, step 3: hero surfaces (the knight, landmarks) draw their glyphs in
+// their own object space, so characters stick to the armour and walls as
+// they move instead of swimming in a screen grid. Each fragment projects its
+// bind-pose position onto the plane its normal faces most, cuts that into
+// cells and draws the brightness-ramp glyph for its lit value, bone white on
+// black (saturated parts such as the cape keep their hue). The mask marks
+// these surfaces 'surface' so the composite leaves them as they are and only
+// adds outline strokes.
+export const SG = {
+  on: { value: 0 }, atlas: { value: null }, atlasN: { value: ATLAS.length }, count: { value: GLYPHS.length },
+  px: { value: 8 }, gain: { value: 4.0 }, black: { value: 0.07 }, bone: { value: new THREE.Color(0.80, 0.76, 0.66) },
+};
+export function surfaceGlyphs(mat, cell = 0.05, density = 1) {
+  if (!mat || mat.userData.sg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
+  SG.atlas.value = glyphAtlas();
+  mat.userData.sg = { value: cell }; mat.userData.sgd = { value: density };
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px });
+    sh.vertexShader = 'varying vec3 vSgP; varying vec3 vSgN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vSgP = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+      vSgN = normal;`);
+    sh.fragmentShader = `uniform float uSgOn, uSgN, uSgCount, uSgGain, uSgBlack, uSgCell, uSgDen, uSgPx; uniform vec3 uSgBone; uniform sampler2D tSg;
+      varying vec3 vSgP; varying vec3 vSgN;
+` + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
+      if (uSgOn > 0.5) {
+        vec3 outgoingLight = gl_FragColor.rgb;
+        vec3 an = abs(vSgN);
+        vec2 suv = an.x > an.y && an.x > an.z ? vec2(vSgP.z * sign(vSgN.x), vSgP.y)
+                 : an.z > an.y ? vec2(-vSgP.x * sign(vSgN.z), vSgP.y) : vSgP.xz;
+        // cells grow in powers of two so a glyph stays about uSgPx device
+        // pixels wide on screen (like mip levels): far walls keep whole glyphs
+        // instead of averaging back into the shaded texture
+        float mpp = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
+        float sgLod = exp2(max(0.0, ceil(log2(uSgPx * mpp / uSgCell))));
+        vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);
+        vec2 sf = fract(g);
+        float lum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
+        float lk = lum * uSgGain * 0.8, lv = lk / (1.0 + lk);
+        if (uSgDen > 0.999) lv = max(lv, 0.3);          // the hero never sinks into the dark
+        // one glyph per cell (from a hash of the cell and its plane), so the
+        // characters stay whole; light sets only how bright they are
+        float plane = an.x > an.y && an.x > an.z ? 0.0 : an.z > an.y ? 1.0 : 2.0;
+        float h = fract(sin(dot(floor(g) + plane * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
+        // three tiers by light (glyphs only break along two contours), mixing
+        // font glyphs with the atlas's line strokes (18 |, 19 /, 20 \\, 22 -)
+        // for a hatched, drawn look: '.:-' / '+=/\\' / '|X#%'
+        float tier = lv < 0.33 ? 0.0 : lv < 0.58 ? 1.0 : 2.0;
+        float k = floor(h * 4.0);
+        float gi = tier == 0.0 ? (k < 1.0 ? 1.0 : k < 3.0 ? 3.0 : 22.0)
+                 : tier == 1.0 ? (k < 1.0 ? 7.0 : k < 2.0 ? 6.0 : k < 3.0 ? 19.0 : 20.0)
+                 : (k < 2.0 ? 18.0 : k < 3.0 ? 10.0 : 12.0);
+        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);
+        float ga = textureGrad(tSg, auv, vec2(dFdx(g.x) / uSgN, -dFdx(g.y)), vec2(dFdy(g.x) / uSgN, -dFdy(g.y))).r;
+        ga *= smoothstep(uSgBlack, uSgBlack + 0.12, lv);
+        // sparser on big surfaces (landmarks): fewer cells carry a glyph, more so in shadow
+        float h2 = fract(h * 91.7 + 0.37);
+        ga *= step(h2, uSgDen * (0.4 + 0.6 * lv) + step(0.999, uSgDen));
+        float mx = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+        vec3 hue = outgoingLight / max(mx, 1e-4);
+        float sat = 1.0 - min(hue.r, min(hue.g, hue.b));
+        // palette: bone white; only strongly coloured parts (the cape, lit
+        // windows) keep their hue as accents
+        vec3 ink = mix(uSgBone, hue, 0.08 + 0.82 * smoothstep(0.5, 0.8, sat));
+        // the hero is bright; landmarks sit back in dimmer, higher-contrast greys
+        float hero = step(0.999, uSgDen);
+        float br = hero > 0.5 ? 0.45 + 1.1 * lv : 0.1 + 1.0 * lv * lv;
+        gl_FragColor.rgb = ink * (br * ga + 0.07 * lv * hero);   // faint fill gives the knight mass
+      }`);
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  mat.customProgramCacheKey = () => key + '|sg';
+  mat.needsUpdate = true;
 }
 
 const COMPOSITE = {
@@ -224,6 +304,22 @@ const COMPOSITE = {
       if (uRaw > 0.5) { gl_FragColor = vec4(raw, 1.0); return; }
       if (uMono > 0.5) raw = uMonoCol * dot(raw, vec3(0.3, 0.55, 0.15)) * 1.6;
       if (mpx > 0.15 && mpx < 0.25) { gl_FragColor = vec4(raw, 1.0); return; }      // clear: real colour
+      if (mpx > 0.25 && mpx < 0.35) {      // surface glyphs (drawn by the material itself), plus outline strokes
+        gCs = uCell;
+        vec2 sc0 = (floor(px / uCell) + 0.5) * uCell / uRes;
+        vec2 ed = edgeAt(sc0, uCell, 1.0);
+        // outline only where the surface meets something else (its silhouette)
+        float inside = 1.0;
+        for (int i = 0; i < 4; i++) {
+          vec2 d = vec2(i == 0 ? -1.0 : i == 1 ? 1.0 : 0.0, i == 2 ? -1.0 : i == 3 ? 1.0 : 0.0) * uCell * 0.5 / uRes;
+          float mq = texture2D(tMask, sc0 + d).r;
+          inside *= step(0.25, mq) * step(mq, 0.35);
+        }
+        vec3 col = raw;
+        if (mpx > 0.315) inside = 0.0;                     // landmarks keep every outline (arches, wall tops)
+        if (ed.x > 0.0 && inside < 0.5) col = max(col, uBone * (mpx > 0.315 ? 0.6 : 0.95) * ed.x * glyph(ed.y, fract(px / uCell)));
+        gl_FragColor = vec4(col, 1.0); return;
+      }
       if (mpx < 0.25 && uLook > 0.5) { gl_FragColor = vec4(looked(raw, px, step(0.05, mpx), step(0.02, mpx) * step(mpx, 0.05), step(0.004, mpx) * step(mpx, 0.02)), 1.0); return; }
       if (mpx < 0.25) { gl_FragColor = vec4(uAll > 0.0 ? dithered(raw, px, step(0.05, mpx)) : raw, 1.0); return; }
 
@@ -305,7 +401,7 @@ export class AsciiPass extends Pass {
     const grey = (v) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(v, v, v, THREE.LinearSRGBColorSpace), fog: false });
     this.black = this.black || grey(0);
     this.leafMark = this.leafMark || new THREE.Color().setRGB(0.035, 0.035, 0.035, THREE.LinearSRGBColorSpace);
-    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1), clear: grey(0.2) };
+    this.maskMats = this.maskMats || { fine: grey(0.5), water: grey(0.7), landmark: grey(0.85), ascii: grey(1), clear: grey(0.2), surface: grey(0.3), surfaceL: grey(0.33) };
     this.groundMask = this.groundMask || new THREE.ShaderMaterial({
       vertexShader: 'attribute float aPath; varying float vP; void main(){ vP = aPath; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'varying float vP; void main(){ gl_FragColor = vec4(0.012, clamp(vP, 0.0, 1.0), 0.0, 1.0); }',
@@ -319,7 +415,8 @@ export class AsciiPass extends Pass {
       const u = o.userData;
       if (u.noMask) { this.hidden.push(o); return; }
       if (u.ground) { u.maskMat = this.groundMask; this.swaps.push(o); return; }
-      const kind = u.clear ? 'clear' : u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
+      const sg = SG.on.value > 0.5 && [].concat(o.material).some((m) => m && m.userData.sg);
+      const kind = u.clear ? 'clear' : sg ? (u.fine ? 'surface' : 'surfaceL') : u.raw ? null : u.fine ? 'fine' : u.water ? 'water' : u.landmark ? 'landmark' : u.ascii ? 'ascii' : null;
       if (!kind) {
         if (!(o.material.uniforms && o.material.uniforms.uMask)) {
           // alpha-cut cards (leaves) keep their cut-out, or the surface behind
