@@ -1,0 +1,337 @@
+{
+ "name": "Chronicle Tower",
+ "id": "chronicle_tower",
+ "stop": "D",
+ "section": "chronicle",
+ "file": "models/chronicle_tower.glb",
+ "origin": [
+  330,
+  291,
+  13
+ ],
+ "scale": 1,
+ "yaw": 0,
+ "yawNote": "authored in plan orientation (+X east, glTF -Z north): door faces SW toward Koi Bridge, gallery faces WNW toward Silverstair Falls",
+ "footprint": [
+  9.3,
+  9.3
+ ],
+ "height": 42.45,
+ "colliders": [
+  {
+   "min": [
+    -4.65,
+    0.0,
+    -4.65
+   ],
+   "max": [
+    4.65,
+    32.0,
+    4.65
+   ]
+  },
+  {
+   "min": [
+    -7.631,
+    23.94,
+    -5.19
+   ],
+   "max": [
+    -2.044,
+    30.499,
+    0.613
+   ]
+  },
+  {
+   "min": [
+    -5.409,
+    -0.3,
+    2.616
+   ],
+   "max": [
+    -2.616,
+    0.45,
+    5.409
+   ]
+  },
+  {
+   "min": [
+    -4.8,
+    32.0,
+    -4.8
+   ],
+   "max": [
+    4.8,
+    40.0,
+    4.8
+   ]
+  }
+ ],
+ "anchors": {
+  "interact": [
+   -5.127,
+   0.0,
+   5.127
+  ],
+  "lights": [
+   [
+    -5.352,
+    29.05,
+    -3.82,
+    "#ff9a3c",
+    1.0
+   ],
+   [
+    -1.934,
+    6.363,
+    4.148,
+    "#ffb050",
+    0.3
+   ],
+   [
+    1.56,
+    9.363,
+    4.287,
+    "#ffb050",
+    0.3
+   ],
+   [
+    4.121,
+    12.363,
+    1.922,
+    "#ffb050",
+    0.3
+   ],
+   [
+    4.259,
+    15.363,
+    -1.55,
+    "#ffb050",
+    0.3
+   ],
+   [
+    1.909,
+    18.363,
+    -4.094,
+    "#ffb050",
+    0.3
+   ],
+   [
+    -1.54,
+    21.363,
+    -4.23,
+    "#ffb050",
+    0.3
+   ],
+   [
+    -4.067,
+    24.363,
+    -1.896,
+    "#ffb050",
+    0.3
+   ],
+   [
+    -4.202,
+    27.363,
+    1.53,
+    "#ffb050",
+    0.3
+   ],
+   [
+    -5.807,
+    28.45,
+    -1.638,
+    "#f2b23a",
+    0.25
+   ]
+  ],
+  "lightNames": [
+   "gallery_lamp",
+   "window_0",
+   "window_1",
+   "window_2",
+   "window_3",
+   "window_4",
+   "window_5",
+   "window_6",
+   "window_7",
+   "quill"
+  ],
+  "windows": [
+   {
+    "node": "window_0",
+    "entry": 0,
+    "centre": [
+     -1.681,
+     6.363,
+     3.604
+    ],
+    "normal": [
+     -0.423,
+     0.0,
+     0.906
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_1",
+    "entry": 1,
+    "centre": [
+     1.355,
+     9.363,
+     3.723
+    ],
+    "normal": [
+     0.342,
+     0.0,
+     0.94
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_2",
+    "entry": 2,
+    "centre": [
+     3.577,
+     12.363,
+     1.668
+    ],
+    "normal": [
+     0.906,
+     0.0,
+     0.423
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_3",
+    "entry": 3,
+    "centre": [
+     3.695,
+     15.363,
+     -1.345
+    ],
+    "normal": [
+     0.94,
+     0.0,
+     -0.342
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_4",
+    "entry": 4,
+    "centre": [
+     1.655,
+     18.363,
+     -3.55
+    ],
+    "normal": [
+     0.423,
+     0.0,
+     -0.906
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_5",
+    "entry": 5,
+    "centre": [
+     -1.335,
+     21.363,
+     -3.667
+    ],
+    "normal": [
+     -0.342,
+     0.0,
+     -0.94
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_6",
+    "entry": 6,
+    "centre": [
+     -3.523,
+     24.363,
+     -1.643
+    ],
+    "normal": [
+     -0.906,
+     0.0,
+     -0.423
+    ],
+    "width": 1.0,
+    "height": 3.22
+   },
+   {
+    "node": "window_7",
+    "entry": 7,
+    "centre": [
+     -3.638,
+     27.363,
+     1.324
+    ],
+    "normal": [
+     -0.94,
+     0.0,
+     0.342
+    ],
+    "width": 1.0,
+    "height": 3.22
+   }
+  ],
+  "gallery": [
+   -4.862,
+   27.0,
+   -2.267
+  ],
+  "quill": [
+   -5.807,
+   28.2,
+   -1.638
+  ],
+  "cameraHelix": {
+   "centre": [
+    0,
+    0,
+    0
+   ],
+   "radius": 14,
+   "yFrom": 4.0,
+   "yTo": 29.0,
+   "note": "plan 4.5: scroll drives camera height past each window"
+  }
+ },
+ "nodes": {
+  "chronicle_tower": "body: pale stone, slate, oak, iron (one baked atlas)",
+  "window_0..window_7": "lancet panes, emissive leaded glass; window_0 = oldest entry (lowest), window_7 = newest (top). Clone the material per pane to brighten one at a time.",
+  "gallery_lamp": "emissive lantern core on the gallery (hearth-amber, the landmark light)",
+  "quill": "the self-writing quill over the open book: animate (bob, nib traces small arcs)"
+ },
+ "glyph": {
+  "cell": 0.25,
+  "density": 0.7,
+  "material": "dressed stone",
+  "testCell": 0.03
+ },
+ "tris": 4266,
+ "trisBudget": 11000,
+ "bodyTris": 4110,
+ "textures": {
+  "baseColor": 2048,
+  "normal": 2048,
+  "occlusion": 1024,
+  "glass": [
+   256,
+   640
+  ]
+ },
+ "bytes": 2935940
+}

@@ -1,0 +1,8 @@
+assets/
+work/
+logs/
+out/
+renders/
+web/models
+web/js
+web/vendor
