@@ -314,6 +314,8 @@ html.look-v2 .menu button:focus-visible { outline: 1px solid var(--bone); outlin
   html.look-v2 #btn-sound[aria-pressed="false"] > span[aria-hidden] { text-decoration: line-through; text-decoration-thickness: 1.5px; text-decoration-color: var(--bone); }
   html.look-v2 .menu { min-width: min(300px, calc(100vw - 24px)); }
 }
+/* below about 350 px it takes two rows: centre them */
+@media (max-width: 349px) { html.look-v2 .hud { justify-content: center; } }
 /* a soft black scrim behind the line keeps it readable over busy glyphs */
 html.look-v2 body::before {
   content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(64px + env(safe-area-inset-top, 0px));
@@ -337,7 +339,7 @@ html.look-v2 .pixie-tip:hover, html.look-v2 .pixie-tip:focus-visible { backgroun
 html.look-v2 .hint, html.look-v2 .skip { background: none; border: 0; border-radius: 0; padding: 6px 10px; text-shadow: var(--glow); color: var(--bone); }
 html.look-v2 .hint kbd { display: inline-block; min-width: 0.8em; margin: 0 0.16em; font: 500 19px/1 var(--serif); color: var(--bone); text-align: center; }
 html.look-v2 .hint small { margin-left: 0.5em; font: 500 10px/1 var(--serif); letter-spacing: 0.26em; text-transform: uppercase; color: var(--stone); }
-html.look-v2 kbd.ring { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border: 1px solid rgba(232, 226, 212, 0.55); border-radius: 50%; box-sizing: border-box; font-size: 15px; }
+html.look-v2 .hint kbd.ring { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border: 1px solid rgba(232, 226, 212, 0.55); border-radius: 50%; box-sizing: border-box; font-size: 15px; }
 @media (min-width: 701px) {
   html.look-v2 .hint .long { display: grid; justify-items: center; gap: 10px; }
   html.look-v2 .hint .long .keys { display: inline-flex; align-items: center; }

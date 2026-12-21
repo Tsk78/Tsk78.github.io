@@ -800,7 +800,8 @@ function updateGuide(dt) {
   // first frame, or a jump (skip, ?introt): put her there rather than fly in from far away
   if (!guide.placed || pixie.pos.distanceTo(pixie.target) > 14) { pixie.setTarget(pixie.target, true); guide.placed = true; }
   pixie.update(reduceMotion ? dt * 0.5 : dt);
-  // the label rides above her
+  // the label rides above her (not while the Read prompt is up: one label at a time)
+  if (reachP) tip = '';
   const s = tip && pixie.screen();
   if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 60 && s.y < innerHeight - 40) {
     if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; }
@@ -838,7 +839,7 @@ function updateReach() {
     if (p && state.pendingStop === p.node) p = null;    // on his way there: the card opens by itself
   }
   if (p) {
-    _rv.copy(knight.group.position); _rv.y += cam.map ? 2.6 : 2.45;
+    _rv.copy(SHARED.uKnightHead.value); _rv.y += 0.3;   // just over his head
     _rv.project(camera);
     if (_rv.z > 1) p = null;
   }
