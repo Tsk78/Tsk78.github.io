@@ -1,0 +1,693 @@
+{
+  "id": "guildrow",
+  "name": "Guild Row",
+  "file": "guild_row.glb",
+  "file_mobile": "guild_row.mobile.glb",
+  "version": 1,
+  "source": "eight workshop halls from a shared kit, one 2K atlas (see tools/guild_row)",
+  "scale": 1,
+  "yaw": 0,
+  "offset": [
+    0,
+    0,
+    0
+  ],
+  "snap": "table",
+  "footprint": {
+    "w": 80,
+    "d": 80
+  },
+  "colliders": [
+    {
+      "type": "box",
+      "center": [
+        -38.146,
+        4.875,
+        -20.077
+      ],
+      "size": [
+        7.0,
+        9.75,
+        8.43
+      ],
+      "yaw": 62.24,
+      "hall": "P1"
+    },
+    {
+      "type": "box",
+      "center": [
+        -33.927,
+        1.1,
+        -17.111
+      ],
+      "size": [
+        4.92,
+        2.2,
+        1.2
+      ],
+      "yaw": 62.24,
+      "hall": "P1"
+    },
+    {
+      "type": "box",
+      "center": [
+        -31.913,
+        5.2,
+        -29.387
+      ],
+      "size": [
+        7.55,
+        10.4,
+        8.49
+      ],
+      "yaw": 47.82,
+      "hall": "P2"
+    },
+    {
+      "type": "box",
+      "center": [
+        -27.839,
+        1.1,
+        -25.215
+      ],
+      "size": [
+        6.22,
+        2.2,
+        2.45
+      ],
+      "yaw": 47.82,
+      "hall": "P2"
+    },
+    {
+      "type": "box",
+      "center": [
+        -24.111,
+        5.965,
+        -36.166
+      ],
+      "size": [
+        7.0,
+        11.93,
+        8.5
+      ],
+      "yaw": 33.69,
+      "hall": "P3"
+    },
+    {
+      "type": "box",
+      "center": [
+        -21.239,
+        1.1,
+        -31.615
+      ],
+      "size": [
+        5.97,
+        2.2,
+        1.66
+      ],
+      "yaw": 33.69,
+      "hall": "P3"
+    },
+    {
+      "type": "box",
+      "center": [
+        -14.053,
+        5.475,
+        -41.156
+      ],
+      "size": [
+        7.04,
+        10.95,
+        8.43
+      ],
+      "yaw": 18.85,
+      "hall": "P4"
+    },
+    {
+      "type": "box",
+      "center": [
+        -14.394,
+        1.1,
+        -35.608
+      ],
+      "size": [
+        2.01,
+        2.2,
+        1.15
+      ],
+      "yaw": 18.85,
+      "hall": "P4"
+    },
+    {
+      "type": "box",
+      "center": [
+        -4.015,
+        4.875,
+        -43.164
+      ],
+      "size": [
+        7.0,
+        9.75,
+        8.43
+      ],
+      "yaw": 5.31,
+      "hall": "P5"
+    },
+    {
+      "type": "box",
+      "center": [
+        -3.649,
+        1.1,
+        -37.765
+      ],
+      "size": [
+        5.97,
+        2.2,
+        1.69
+      ],
+      "yaw": 5.31,
+      "hall": "P5"
+    },
+    {
+      "type": "box",
+      "center": [
+        7.032,
+        5.025,
+        -42.192
+      ],
+      "size": [
+        6.86,
+        10.05,
+        8.49
+      ],
+      "yaw": -9.46,
+      "hall": "P6"
+    },
+    {
+      "type": "box",
+      "center": [
+        4.096,
+        1.1,
+        -37.44
+      ],
+      "size": [
+        2.01,
+        2.2,
+        1.15
+      ],
+      "yaw": -9.46,
+      "hall": "P6"
+    },
+    {
+      "type": "box",
+      "center": [
+        17.08,
+        5.965,
+        -39.183
+      ],
+      "size": [
+        7.0,
+        11.93,
+        8.5
+      ],
+      "yaw": -23.55,
+      "hall": "P7"
+    },
+    {
+      "type": "box",
+      "center": [
+        13.073,
+        1.1,
+        -35.285
+      ],
+      "size": [
+        2.01,
+        2.2,
+        1.15
+      ],
+      "yaw": -23.55,
+      "hall": "P7"
+    },
+    {
+      "type": "box",
+      "center": [
+        26.1,
+        5.475,
+        -34.131
+      ],
+      "size": [
+        7.04,
+        10.95,
+        8.43
+      ],
+      "yaw": -37.41,
+      "hall": "P8"
+    },
+    {
+      "type": "box",
+      "center": [
+        21.298,
+        1.1,
+        -31.333
+      ],
+      "size": [
+        2.01,
+        2.2,
+        1.15
+      ],
+      "yaw": -37.41,
+      "hall": "P8"
+    }
+  ],
+  "walk": [],
+  "anchors": {
+    "interact": [
+      {
+        "id": "row",
+        "pos": [
+          -3,
+          0,
+          -32
+        ],
+        "radius": 20,
+        "label": "Guild Row"
+      },
+      {
+        "id": "P1",
+        "project": "keyglance",
+        "pos": [
+          -32.187,
+          0.0,
+          -15.585
+        ],
+        "radius": 3.5,
+        "label": "keyglance",
+        "node": "guild_P1"
+      },
+      {
+        "id": "P2",
+        "project": "mvp",
+        "pos": [
+          -27.471,
+          0.0,
+          -23.276
+        ],
+        "radius": 3.5,
+        "label": "mvp",
+        "node": "guild_P2"
+      },
+      {
+        "id": "P3",
+        "project": "4fingers",
+        "pos": [
+          -21.005,
+          0.0,
+          -29.344
+        ],
+        "radius": 3.5,
+        "label": "4fingers",
+        "node": "guild_P3"
+      },
+      {
+        "id": "P4",
+        "project": "telebot",
+        "pos": [
+          -12.809,
+          0.0,
+          -33.799
+        ],
+        "radius": 3.5,
+        "label": "telebot",
+        "node": "guild_P4"
+      },
+      {
+        "id": "P5",
+        "project": "mylifeos",
+        "pos": [
+          -4.528,
+          0.0,
+          -35.72
+        ],
+        "radius": 3.5,
+        "label": "mylifeos",
+        "node": "guild_P5"
+      },
+      {
+        "id": "P6",
+        "project": null,
+        "pos": [
+          4.633,
+          0.0,
+          -35.095
+        ],
+        "radius": 3.5,
+        "label": "To let",
+        "node": "guild_P6"
+      },
+      {
+        "id": "P7",
+        "project": null,
+        "pos": [
+          13.023,
+          0.0,
+          -32.879
+        ],
+        "radius": 3.5,
+        "label": "To let",
+        "node": "guild_P7"
+      },
+      {
+        "id": "P8",
+        "project": null,
+        "pos": [
+          20.673,
+          0.0,
+          -29.01
+        ],
+        "radius": 3.5,
+        "label": "To let",
+        "node": "guild_P8"
+      }
+    ],
+    "light": [
+      {
+        "id": "P1_door",
+        "pos": [
+          -34.68,
+          2.18,
+          -16.84
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P1"
+      },
+      {
+        "id": "P2_door",
+        "pos": [
+          -29.572,
+          2.18,
+          -25.112
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P2"
+      },
+      {
+        "id": "P3_door",
+        "pos": [
+          -22.594,
+          2.18,
+          -31.637
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P3"
+      },
+      {
+        "id": "P4_door",
+        "pos": [
+          -13.758,
+          2.18,
+          -36.423
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P4"
+      },
+      {
+        "id": "P5_door",
+        "pos": [
+          -4.836,
+          2.18,
+          -38.493
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P5"
+      },
+      {
+        "id": "P6_door",
+        "pos": [
+          5.042,
+          2.18,
+          -37.856
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P6"
+      },
+      {
+        "id": "P7_door",
+        "pos": [
+          14.092,
+          2.18,
+          -35.457
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P7"
+      },
+      {
+        "id": "P8_door",
+        "pos": [
+          22.328,
+          2.18,
+          -31.256
+        ],
+        "color": "#ff9a3c",
+        "range": 10,
+        "intensity": 7.199999999999999,
+        "role": "lantern",
+        "hall": "P8"
+      }
+    ],
+    "camera": [
+      {
+        "id": "P1",
+        "pos": [
+          -27.544,
+          3.0,
+          -6.587
+        ],
+        "target": [
+          -37.86,
+          4.3,
+          -20.265
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P2",
+        "pos": [
+          -25.215,
+          3.0,
+          -13.405
+        ],
+        "target": [
+          -31.799,
+          4.3,
+          -29.222
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P3",
+        "pos": [
+          -21.227,
+          3.0,
+          -19.22
+        ],
+        "target": [
+          -23.75,
+          4.3,
+          -36.166
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P4",
+        "pos": [
+          -15.616,
+          3.0,
+          -24.07
+        ],
+        "target": [
+          -13.716,
+          4.3,
+          -41.097
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P5",
+        "pos": [
+          -9.534,
+          3.0,
+          -26.918
+        ],
+        "target": [
+          -3.701,
+          4.3,
+          -43.028
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P6",
+        "pos": [
+          -2.453,
+          3.0,
+          -27.862
+        ],
+        "target": [
+          7.296,
+          4.3,
+          -41.951
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P7",
+        "pos": [
+          4.39,
+          3.0,
+          -27.588
+        ],
+        "target": [
+          17.275,
+          4.3,
+          -38.88
+        ],
+        "fov": 37
+      },
+      {
+        "id": "P8",
+        "pos": [
+          11.024,
+          3.0,
+          -25.94
+        ],
+        "target": [
+          26.238,
+          4.3,
+          -33.818
+        ],
+        "fov": 37
+      }
+    ],
+    "guide": []
+  },
+  "glyph": {
+    "cell": 0.035,
+    "density": 0.7,
+    "emissive": 3,
+    "raw": [],
+    "skip": false
+  },
+  "halls": [
+    {
+      "plot": "P1",
+      "project": "keyglance",
+      "theme": "printer",
+      "node": "guild_P1",
+      "body": "guild_P1_body",
+      "moving_parts": {
+        "press_platen": "guild_P1_press_platen",
+        "sign": "guild_P1_sign"
+      }
+    },
+    {
+      "plot": "P2",
+      "project": "mvp",
+      "theme": "smithy",
+      "node": "guild_P2",
+      "body": "guild_P2_body",
+      "moving_parts": {
+        "hammer": "guild_P2_hammer",
+        "sign": "guild_P2_sign"
+      }
+    },
+    {
+      "plot": "P3",
+      "project": "4fingers",
+      "theme": "cartographer",
+      "node": "guild_P3",
+      "body": "guild_P3_body",
+      "moving_parts": {
+        "globe": "guild_P3_globe",
+        "quill": "guild_P3_quill",
+        "sign": "guild_P3_sign"
+      }
+    },
+    {
+      "plot": "P4",
+      "project": "telebot",
+      "theme": "clockmaker",
+      "node": "guild_P4",
+      "body": "guild_P4_body",
+      "moving_parts": {
+        "clock_hour": "guild_P4_clock_hour",
+        "clock_minute": "guild_P4_clock_minute",
+        "orrery": "guild_P4_orrery",
+        "sign": "guild_P4_sign"
+      }
+    },
+    {
+      "plot": "P5",
+      "project": "mylifeos",
+      "theme": "weaver",
+      "node": "guild_P5",
+      "body": "guild_P5_body",
+      "moving_parts": {
+        "loom_beater": "guild_P5_loom_beater",
+        "loom_shuttle": "guild_P5_loom_shuttle",
+        "sign": "guild_P5_sign"
+      }
+    },
+    {
+      "plot": "P6",
+      "project": null,
+      "theme": "tolet",
+      "node": "guild_P6",
+      "body": "guild_P6_body",
+      "moving_parts": {
+        "sign": "guild_P6_sign"
+      }
+    },
+    {
+      "plot": "P7",
+      "project": null,
+      "theme": "tolet",
+      "node": "guild_P7",
+      "body": "guild_P7_body",
+      "moving_parts": {
+        "sign": "guild_P7_sign"
+      }
+    },
+    {
+      "plot": "P8",
+      "project": null,
+      "theme": "tolet",
+      "node": "guild_P8",
+      "body": "guild_P8_body",
+      "moving_parts": {
+        "sign": "guild_P8_sign"
+      }
+    }
+  ],
+  "tris": 24280
+}
