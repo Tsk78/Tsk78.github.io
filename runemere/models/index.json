@@ -1,6 +1,9 @@
 {
   "_comment": "Models the world should load: add your model name here when its .glb and .json are in this folder (see runemere/README.md). Missing names keep their blockout.",
   "models": [
-    "waystone"
+    "waystone",
+    "moonring",
+    "bellisle",
+    "inkhold"
   ]
 }
