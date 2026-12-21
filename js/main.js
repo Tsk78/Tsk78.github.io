@@ -9,7 +9,8 @@ import { CONFIG } from './config.js';
 import { AsciiPass, SG, surfaceGlyphs, rawUniforms } from './ascii.js';
 import { MistPass } from './mist.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
-import { Knight3D, walkHeight, makeSword, RIM } from './knight.js';
+import { Knight3D, walkHeight, makeSword, RIM, RONIN } from './knight.js';
+import { makeKatana } from './ronin.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
@@ -926,7 +927,7 @@ async function boot() {
   stone.updateMatrixWorld(true);
   const top = new THREE.Raycaster(new THREE.Vector3(STONE_POS.x, 10, STONE_POS.z), new THREE.Vector3(0, -1, 0)).intersectObject(stone, true)[0];
   STONE_POS.y = (top ? top.point.y : new THREE.Box3().setFromObject(stone).max.y) - 0.05;
-  stoneSword = makeSword();
+  stoneSword = RONIN ? makeKatana() : makeSword();
   stoneSword.rotation.z = Math.PI;                         // blade straight down into the rock
   stoneSword.position.set(STONE_POS.x, STONE_POS.y + 0.32, STONE_POS.z);
   scene.add(stoneSword);

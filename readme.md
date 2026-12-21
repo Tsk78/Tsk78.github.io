@@ -45,6 +45,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Cell size, quality, camera, glow | `js/config.js` |
 | Map layout, river, roads, buildings, trees | `js/world.js` |
 | Knight loading, animation, movement | `js/knight.js` |
+| Ronin dress over the knight: straw hat, katana, lacquer, red lacing, sash | `js/ronin.js` |
 | Pixie guide (leads the intro, then flies to the next unseen project) | `js/pixie.js`, guide section of `js/main.js` |
 | Loading screen (dithered night scene, pixie follows the cursor) | `js/loader.js` |
 | Intro timeline, input, HUD | `js/main.js` |
@@ -55,13 +56,15 @@ downstream. Each building is a project: walk up to it to open its card.
 | Procedural trees (pines, broadleaf, cherry) | `js/trees.js` |
 
 Debug URL flags: `?skip` (skip intro), `?raw` (no ASCII), `?at=5` (start at a
-stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid), `?look=v1` (the earlier dithered colour look), `?look=v2dbg` (shows the edge mask); tune the look with `?black=`, `?edget=`, `?sky=`, `?gain=`, glyph size with `?cell=` and `?kcell=` (CSS px, knight separately), rim light on the knight with `?rim=` (0 = off), glyphs drawn on the knight and landmarks themselves with `?sg=0` (off), `?sgk=`, `?sgl=` (cell in metres), `?sgd=` (landmark density), `?sgpx=` (glyph size on screen), `?sgv=2` (the earlier surface glyphs: on black, bold, flat-projected), and the newer ones with `?sgbase=` (how bright the shaded surface under the glyphs is), `?sglift=` (pushes glyphs into brighter tiers), `?sgfill=` (share of cells that carry a glyph), `?sginkBr=` (glyph brightness), `?sgink=` (how much of the surface colour the glyphs take); `?mist=0` turns the mist off.
+stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|night|dawn` (hold a time; the default is to open at dusk, `?time=local` follows the visitor's clock), `?weather=clear|drizzle|rain|storm` (hold the weather), `?flat` (the old flat-colour look, no textures), `?cam=x,y,z,lookX,lookY,lookZ` (pin the camera, for screenshots), `?dither=0..1` (strength of the glyph/dither look on everything outside the ASCII surfaces; 0 = plain pixels), `?dcell=k` (its glyph size relative to the ASCII grid), `?look=v1` (the earlier dithered colour look), `?look=v2dbg` (shows the edge mask); tune the look with `?black=`, `?edget=`, `?sky=`, `?gain=`, glyph size with `?cell=` and `?kcell=` (CSS px, knight separately), rim light on the knight with `?rim=` (0 = off), glyphs drawn on the knight and landmarks themselves with `?sg=0` (off), `?sgk=`, `?sgl=` (cell in metres), `?sgd=` (landmark density), `?sgpx=` (glyph size on screen), `?sgv=2` (the earlier surface glyphs: on black, bold, flat-projected), and the newer ones with `?sgbase=` (how bright the shaded surface under the glyphs is), `?sglift=` (pushes glyphs into brighter tiers), `?sgfill=` (share of cells that carry a glyph), `?sginkBr=` (glyph brightness), `?sgink=` (how much of the surface colour the glyphs take); `?mist=0` turns the mist off; `?hero=knight` brings back the knight (silver plate, mane, cape, greatsword) in place of the ronin.
 
 ## Credits
 - Knight: rig and animations from "Scitizia: people" by kayquer, CC0
   (`assets/knight/LICENSE.txt`); the weathered silver armour, horsehair mane, cape and sword were
   built for this site in Blender by script (`tools/knight/`). `?model=code`
-  shows the older code-built armour instead.
+  shows the older code-built armour instead. The default hero, a ronin, is
+  that knight re-dressed in code (`js/ronin.js`): a conical straw hat with
+  radial UVs, lacquered armour, red cord lacing, a katana and sash tails.
 - Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
   (`assets/medieval/LICENSE.txt`).
 - Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
 import { PoseLayer, reach } from './poses.js';
+import { dressRonin, updateRonin } from './ronin.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -39,6 +40,9 @@ const HEIGHT = 1.86;
 // tools/knight/build.sh) is the default; ?model=code brings back the
 // code-built armour on the plain rig. Same skeleton and clips either way.
 const USE_GLB = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('model') === 'code');
+// The hero is the ronin (js/ronin.js: kasa, katana, lacquered armour) dressed
+// over the GLB knight; ?hero=knight brings back the knight as built.
+export const RONIN = USE_GLB && !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('hero') === 'knight');
 const RIG_HEIGHT = 1.82;               // body.glb, feet to crown of the head
 
 function angleLerp(a, b, t) {
@@ -89,18 +93,22 @@ export function makeSword() {
 
 // ------------------------------------------------------------------ cape cloth
 class Cape {
-  constructor(cols = 6, rows = 9, width = 0.44, length = 1.02) {
+  // twoSided: a second, reversed layer of faces instead of a DoubleSide
+  // material, so the back also shows in the ASCII pass's (single-sided) mask
+  constructor(cols = 6, rows = 9, width = 0.44, length = 1.02, mat = M.crimson, twoSided = false) {
     this.cols = cols; this.rows = rows; this.dx = width / (cols - 1); this.dy = length / (rows - 1);
     const n = cols * rows;
+    this.n = n; this.twoSided = twoSided;
     this.p = new Float32Array(n * 3); this.q = new Float32Array(n * 3);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3 * (twoSided ? 2 : 1)), 3));
     const idx = [];
     for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
       const a = r * cols + c; idx.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+      if (twoSided) idx.push(n + a, n + a + 1, n + a + cols, n + a + 1, n + a + cols + 1, n + a + cols);
     }
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, M.crimson);
+    this.mesh = new THREE.Mesh(g, mat);
     this.mesh.castShadow = true; this.mesh.frustumCulled = false;
     this.ready = false;
   }
@@ -144,7 +152,7 @@ class Cape {
       for (let i = cols; i < cols * rows; i++) {
         const k = i * 3;
         const rel = (p[k] - body.c.x) * body.f.x + (p[k + 2] - body.c.z) * body.f.z;
-        const lim = -0.12 - 0.012 * Math.floor(i / cols);
+        const lim = (body.lim ?? -0.12) - 0.012 * Math.floor(i / cols);
         if (rel > lim) { p[k] -= (rel - lim) * body.f.x; p[k + 2] -= (rel - lim) * body.f.z; }
         if (p[k + 1] < body.ground + 0.03) p[k + 1] = body.ground + 0.03;
       }
@@ -153,6 +161,7 @@ class Cape {
     pos.set(p);
     // ragged hem: pull alternating bottom vertices up a little
     for (let c = 0; c < cols; c += 2) { const k = ((rows - 1) * cols + c) * 3; pos[k + 1] += 0.07; }
+    if (this.twoSided) pos.copyWithin(this.n * 3, 0, this.n * 3);
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
   }
@@ -201,7 +210,7 @@ export class Knight3D {
     this.spin = 0;                 // extra yaw used by the intro twirl
     this.pose = new PoseLayer(root); // procedural poses (lying, getting up) over the clips
     this.grab = { at: null, w: 0, want: 0 };   // both hands on a hilt (intro): see gripAt()
-    this.capeMesh = this.root.getObjectByName('Cape');   // knight.glb's skinned cape
+    this.capeMesh = this.ronin ? null : this.root.getObjectByName('Cape');   // knight.glb's skinned cape (the ronin has none)
     this.gust = 0;
     this.lastPos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
@@ -343,6 +352,7 @@ export class Knight3D {
       const [c, e] = lift[m.material.name];
       m.material.color.setHex(c); m.material.emissive.setHex(e); m.material.metalness = 0.3;
     });
+    if (RONIN) dressRonin(this, Cape);
   }
 
   action(name) {
@@ -454,6 +464,11 @@ export class Knight3D {
     // again from his shoulders once he sits up
     const lying = this.root.rotation.x < -0.6;
     if (this.capeMesh) this.capeMesh.visible = !lying;
+    const fw = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
+    this.gust = Math.max(0, this.gust - dt * 1.2);
+    const t = performance.now() / 1000;
+    const wind = new THREE.Vector3(Math.sin(t * 1.3) * 1.2 - fw.x * (1 + this.gust * 14), this.gust * 10, Math.cos(t * 0.9) * 0.8 - fw.z * (1 + this.gust * 14));
+    if (this.ronin) updateRonin(this, dt, lying, wind);
     // cape: pinned across the shoulder blades, simulated in world space
     if (!this.cape) return;
     this.cape.mesh.visible = !lying;
@@ -467,10 +482,6 @@ export class Knight3D {
       pins.push(chest.localToWorld(up.clone().multiplyScalar(0.27 * s).addScaledVector(r, x * s).addScaledVector(f, -0.13 * s)));
     }
     const c0 = chest.getWorldPosition(new THREE.Vector3());
-    const fw = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
-    this.gust = Math.max(0, this.gust - dt * 1.2);
-    const t = performance.now() / 1000;
-    const wind = new THREE.Vector3(Math.sin(t * 1.3) * 1.2 - fw.x * (1 + this.gust * 14), this.gust * 10, Math.cos(t * 0.9) * 0.8 - fw.z * (1 + this.gust * 14));
     this.cape.step(dt, pins, { c: c0, f: fw, ground: this.group.position.y }, wind);
   }
 }

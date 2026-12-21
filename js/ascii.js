@@ -106,14 +106,15 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
   SG.atlas.value = glyphAtlas(); SG.thin.value = glyphAtlas(true);
   const mpu = mesh ? uvDensity(mesh) : 0;
   mat.userData.sg = { value: cell }; mat.userData.sgd = { value: density }; mat.userData.sgu = { value: mpu };
+  mat.userData.sgk = { value: mat.userData.sgKind || 0 };   // hero tier only: the material's glyph set (js/ronin.js KIND)
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, tSgT: SG.thin, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px, uSgV: SG.v, uSgBase: SG.base, uSgInk: SG.ink, uSgMpu: mat.userData.sgu, uSgLift: SG.lift, uSgFill: SG.fill, uSgInkBr: SG.inkBr });
+    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, tSgT: SG.thin, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px, uSgV: SG.v, uSgBase: SG.base, uSgInk: SG.ink, uSgMpu: mat.userData.sgu, uSgLift: SG.lift, uSgFill: SG.fill, uSgInkBr: SG.inkBr, uSgKind: mat.userData.sgk });
     sh.vertexShader = 'varying vec3 vSgP; varying vec3 vSgN; varying vec2 vSgUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vSgP = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
       vSgN = normal; vSgUv = uv;`);
-    sh.fragmentShader = `uniform float uSgOn, uSgN, uSgCount, uSgGain, uSgBlack, uSgCell, uSgDen, uSgPx, uSgV, uSgBase, uSgInk, uSgMpu, uSgLift, uSgFill, uSgInkBr; uniform vec3 uSgBone; uniform sampler2D tSg, tSgT;
+    sh.fragmentShader = `uniform float uSgOn, uSgN, uSgCount, uSgGain, uSgBlack, uSgCell, uSgDen, uSgPx, uSgV, uSgBase, uSgInk, uSgMpu, uSgLift, uSgFill, uSgInkBr, uSgKind; uniform vec3 uSgBone; uniform sampler2D tSg, tSgT;
       varying vec3 vSgP; varying vec3 vSgN; varying vec2 vSgUv;
 ` + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
       if (uSgOn > 0.5) {
@@ -131,7 +132,8 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
         // glyphs instead of averaging into noise
         float mpp = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
         // (v3 also halves them, up to twice, when the camera is very close)
-        float sgLod = exp2(max(v3 ? -2.0 : 0.0, ceil(log2(uSgPx * mpp / uSgCell))));
+        // (the hero's dressed materials, uSgKind > 0, keep smaller glyphs: three quarters of uSgPx)
+        float sgLod = exp2(max(v3 ? -2.0 : 0.0, ceil(log2(uSgPx * (uSgDen > 0.999 && uSgKind > 0.5 ? 0.75 : 1.0) * mpp / uSgCell))));
         vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);
         vec2 sf = fract(g);
         float lum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
@@ -153,6 +155,18 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
           const float H1[6] = float[6](7.0, 6.0, 19.0, 24.0, 25.0, 26.0);
           const float H2[6] = float[6](18.0, 10.0, 27.0, 28.0, 29.0, 12.0);
           gi = tier == 0.0 ? H0[int(h * 3.999)] : tier == 1.0 ? H1[int(h * 5.999)] : H2[int(h * 5.999)];
+          if (uSgKind > 0.5) {
+            // per-material sets (kind: 1 straw, 2 hat rings, 3 lacquered plate, 5 cloth, 6 blade),
+            // six picks per light tier; the line strokes run along the UVs
+            const float HK[108] = float[108](
+              18., 19., 20., 18., 3., 22.,  18., 19., 20., 18., 9., 19.,   10., 18., 19., 20., 7., 18.,   // 1 straw: radial | / \\ X +
+              22., 5., 1., 22., 22., 3.,    22., 6., 22., 7., 22., 6.,     6., 22., 7., 22., 12., 6.,     // 2 rings: - = +
+              1., 26., 25., 3., 1., 26.,    25., 26., 27., 28., 11., 25.,  28., 27., 29., 11., 28., 12.,  // 3 plate: c o 0 8 % &
+              1., 1., 1., 1., 1., 1.,       1., 1., 1., 1., 1., 1.,        1., 1., 1., 1., 1., 1.,        // 4 cord (solid, unused)
+              1., 3., 23., 1., 3., 23.,     23., 24., 3., 18., 23., 1.,    23., 24., 18., 26., 23., 24.,  // 5 cloth: . : i s |
+              5., 6., 1., 5., 6., 1.,       6., 12., 22., 6., 22., 6.,     12., 11., 6., 12., 6., 22.);   // 6 blade: - = #
+            gi = HK[int(clamp(uSgKind - 1.0, 0.0, 5.0)) * 18 + int(tier) * 6 + int(h * 5.999)];
+          }
         } else {
           float k = floor(h * 4.0);
           gi = tier == 0.0 ? (k < 1.0 ? 1.0 : k < 3.0 ? 3.0 : 22.0)
@@ -177,6 +191,15 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
           vec3 ink = mix(uSgBone, hue, uSgInk + 0.5 * smoothstep(0.45, 0.8, sat));
           float br = (hero > 0.5 ? 0.3 + 0.9 * lt : 0.06 + 0.9 * lt * lt) * uSgInkBr;
           gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;
+          // hero cords (kind 4): solid lines in their own colour, barely shaded
+          if (hero > 0.5 && abs(uSgKind - 4.0) < 0.5) gl_FragColor.rgb = hue * (0.42 + 0.5 * lt) * vec3(1.0, 0.9, 0.9);
+          // straw and lacquer (kinds 1, 3): a darker ground so the strokes stand out like the reference's
+          else if (hero > 0.5 && (abs(uSgKind - 1.0) < 0.5 || abs(uSgKind - 3.0) < 0.5)) gl_FragColor.rgb = base * 0.45 * (1.0 - ga) + ink * br * 1.15 * ga;
+          // hat rings (kind 2): a dashed line around the brim, in bone
+          else if (hero > 0.5 && abs(uSgKind - 2.0) < 0.5) {
+            float dash = step(0.38, fract(suv.x / (uSgCell * sgLod * 0.9)));
+            gl_FragColor.rgb = base * 0.4 + uSgBone * (0.35 + 0.75 * lt) * dash * uSgInkBr;
+          }
         } else {
           ga *= step(h2, uSgDen * (0.4 + 0.6 * lv) + hero);
           vec3 ink = mix(uSgBone, hue, 0.08 + 0.82 * smoothstep(0.5, 0.8, sat));
