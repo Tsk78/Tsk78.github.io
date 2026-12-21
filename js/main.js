@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { ShaftsShader, loadPremium, realify, collectLit, GradeShader, SceneAOPass } from './premium.js';
 import { CONFIG } from './config.js';
-import { AsciiPass, SG, surfaceGlyphs } from './ascii.js';
+import { AsciiPass, SG, surfaceGlyphs, rawUniforms } from './ascii.js';
 import { MistPass } from './mist.js';
 import { buildWorld, NODES, nearestOnGraph, routeOnGraph, riverX, RIVER_HW, heightAt, SHARED, onBridge, addRipple, inWater, POND, CLIFF } from './world.js';
 import { Knight3D, walkHeight, makeSword, RIM } from './knight.js';
@@ -81,6 +81,7 @@ ao.blendIntensity = 0.95;
 ao.enabled = !params.has('flat') && !CONFIG.mobile;
 composer.addPass(ao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
+if (V2) bloom.threshold = 1.1;   // look v2: only emitters glow (lanterns, the pixie, fireflies), not bone-white glyphs
 composer.addPass(bloom);
 const shafts = new ShaderPass(ShaftsShader);
 composer.addPass(shafts);
@@ -288,6 +289,7 @@ function travelTo(p) {
 const viewBtn = document.getElementById('btn-view');
 function setView(map) {
   cam.map = map;
+  if (mist) mist.uniforms.uAmt.value = map ? 0 : 1;   // from above the mist would grey out the whole map
   camera.fov = fovFor();
   camera.updateProjectionMatrix();
   if (viewBtn) { viewBtn.textContent = map ? 'Map' : 'Near'; viewBtn.setAttribute('aria-pressed', String(map)); }
@@ -740,6 +742,12 @@ async function boot() {
   step('Waking the knight');
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
+  if (V2) {   // rain, petals and fireflies become glyphs drawn over the composite
+    rawUniforms.uGlyphs.value = 1;
+    const fx = [];
+    scene.traverse((o) => { if (o.userData.glyphFx) fx.push(o); });
+    for (const o of fx) { o.removeFromParent(); o.material.depthTest = false; ascii.fxScene.add(o); }
+  }
   // landmarks (the project buildings) get them too; their materials are shared
   // with the other buildings, which then match
   for (const c of world.clickables) heroGlyphs(c, +(params.get('sgl') || CONFIG.look2.glyph.landmark), +(params.get('sgd') || 0.7));

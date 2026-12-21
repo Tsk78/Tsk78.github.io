@@ -18,7 +18,12 @@ const EXTRA = 'oO0~';                 // water: drops and ripples
 const EDGES = '|/\\_-';               // look v2: outline strokes, drawn as lines (not font glyphs)
 const ATLAS = GLYPHS + EXTRA + EDGES;
 
-export const rawUniforms = { uMask: { value: 0 } }; // shared by all raw materials
+export const rawUniforms = {   // shared by all raw materials
+  uMask: { value: 0 },
+  // look v2 glyph particles (rain, petals, fireflies): drawn after the composite
+  // from the pass's fxScene, as atlas glyphs, depth-tested by hand
+  uGlyphs: { value: 0 }, tGlyphA: { value: null }, uGAN: { value: 1 }, tSceneDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) },
+};
 
 let ATLAS_TEX = null;
 function glyphAtlas() {
@@ -394,6 +399,8 @@ export class AsciiPass extends Pass {
       depthTest: false, depthWrite: false,
     });
     this.mat.uniforms.tGlyph.value = glyphAtlas();
+    rawUniforms.tGlyphA.value = glyphAtlas(); rawUniforms.uGAN.value = ATLAS.length;
+    this.fxScene = new THREE.Scene();   // look v2: glyph particles, drawn over the composite
     this.quad = new FullScreenQuad(this.mat);
     this.white = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
     this.swaps = [];
@@ -459,6 +466,7 @@ export class AsciiPass extends Pass {
 
   setSize(w, h) {
     this.colorRT.setSize(w, h); this.maskRT.setSize(w, h);
+    rawUniforms.uScreen.value.set(w, h);
     this.mat.uniforms.uRes.value.set(w, h);
     const pr = w / Math.max(1, window.innerWidth);
     const cw = this.cellCss * pr;
@@ -501,5 +509,11 @@ export class AsciiPass extends Pass {
     if (!this.ascii) { this.mat.uniforms.tMask.value = this.blackTex || (this.blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)); this.blackTex.needsUpdate = true; }
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
+    if (this.ascii && this.fxScene.children.length) {
+      rawUniforms.tSceneDepth.value = this.maskRT.depthTexture;
+      const ac = renderer.autoClear; renderer.autoClear = false;
+      renderer.render(this.fxScene, this.camera);
+      renderer.autoClear = ac;
+    }
   }
 }

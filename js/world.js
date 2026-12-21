@@ -171,11 +171,19 @@ export function addRipple(x, z, strength = 1) { RIPS[ripI].set(x, z, SHARED.uTim
 function rawMaterial(vertex, fragment, extra = {}) {
   return new THREE.ShaderMaterial({
     uniforms: { uMask: rawUniforms.uMask, uTime: SHARED.uTime, uFogColor: SHARED.uFogColor, uFogDensity: SHARED.uFogDensity, uKnight: SHARED.uKnight, uKnightHead: SHARED.uKnightHead,
-      uLight: SHARED.uLight, uNight: SHARED.uNight, uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol },
+      uLight: SHARED.uLight, uNight: SHARED.uNight, uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol,
+      uGlyphs: rawUniforms.uGlyphs, tGlyphA: rawUniforms.tGlyphA, uGAN: rawUniforms.uGAN, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen },
     vertexShader: vertex, fragmentShader: fragment, side: extra.side ?? THREE.FrontSide,
     transparent: !!extra.transparent, depthWrite: extra.depthWrite ?? true, blending: extra.blending ?? THREE.NormalBlending,
   });
 }
+// look v2 glyph particles: an atlas glyph per particle, depth-tested by hand
+// against the scene (they draw after the ASCII composite, see AsciiPass.fxScene)
+const GFX_GLSL = /* glsl */`
+  uniform float uGlyphs, uGAN; uniform sampler2D tGlyphA, tSceneDepth; uniform vec2 uScreen;
+  float gGlyph(float gi, vec2 f) { return texture2D(tGlyphA, vec2((gi + clamp(f.x, 0.0, 1.0)) / uGAN, 1.0 - clamp(f.y, 0.0, 1.0))).r; }
+  bool gHidden() { return gl_FragCoord.z > texture2D(tSceneDepth, gl_FragCoord.xy / uScreen).x + 2e-5; }
+`;
 const FOG_GLSL = /* glsl */`
   uniform vec3 uFogColor; uniform float uFogDensity; uniform float uMask; uniform float uLight; uniform float uNight;
   vec3 applyFog(vec3 c, float depth) { float f = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth); return mix(c, uFogColor, clamp(f, 0.0, 1.0)); }`;
@@ -1033,15 +1041,23 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     };
     for (let i = 0; i < n; i++) { const p = {}; spawn(p, true); P.push(p); }
     const mesh = new THREE.Mesh(g, rawMaterial(
-      /* glsl */`attribute vec4 iP; varying float vDepth;
-        void main(){ float c = cos(iP.w), s = sin(iP.w);
+      /* glsl */`attribute vec4 iP; varying float vDepth; varying vec2 vUv0; varying float vSeed;
+        void main(){ float c = cos(iP.w), s = sin(iP.w); vUv0 = uv; vSeed = float(gl_InstanceID);
           vec3 v = vec3(position.x * c - position.y * s * 0.4, position.y * c * 0.6, position.x * s + position.y * c * 0.5);
           vec4 mv = modelViewMatrix * vec4(v + iP.xyz, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      FOG_GLSL + /* glsl */` varying float vDepth;
+      FOG_GLSL + GFX_GLSL + /* glsl */` varying float vDepth; varying vec2 vUv0; varying float vSeed;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          gl_FragColor = vec4(applyFog(vec3(1.25, 0.72, 0.9) * mix(1.0, uLight, 0.5), vDepth), 1.0); }`,
+          vec3 pc = vec3(1.25, 0.72, 0.9) * mix(1.0, uLight, 0.5);
+          if (uGlyphs > 0.5) {   // look v2: each petal is a pink glyph
+            if (gHidden()) discard;
+            float h = fract(vSeed * 0.618);
+            float g = gGlyph(h < 0.4 ? 8.0 : h < 0.7 ? 2.0 : 14.0, vUv0);
+            if (g < 0.3) discard;
+            gl_FragColor = vec4(applyFog(pc * 1.3 * g, vDepth), 1.0); return;
+          }
+          gl_FragColor = vec4(applyFog(pc, vDepth), 1.0); }`,
       { side: THREE.DoubleSide }));
-    mesh.userData.raw = true; mesh.frustumCulled = false;
+    mesh.userData.raw = true; mesh.userData.glyphFx = true; mesh.frustumCulled = false;
     scene.add(mesh);
     const arr = pAttr.array;
     updaters.push((dt, t) => {
@@ -1113,21 +1129,29 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     for (let i = 0; i < n; i++) a.set([rand() * 34, rand() * 16, rand() * 34, rand()], i * 4);
     g.setAttribute('iR', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = n;
     const mat = rawMaterial(
-      /* glsl */`attribute vec4 iR; uniform float uTime; uniform vec3 uKnight; uniform float uRainVis; varying float vA;
+      /* glsl */`attribute vec4 iR; uniform float uTime; uniform vec3 uKnight; uniform float uRainVis; uniform float uGlyphs; varying float vA; varying vec2 vUv0; varying float vSeed;
         void main(){
           // a box of rain that follows the knight; each streak loops top to bottom
           vec3 base = uKnight - vec3(17.0, 0.0, 17.0);
           vec3 p = vec3(mod(iR.x - base.x, 34.0), mod(iR.y - uTime * (14.0 + iR.w * 5.0), 16.0), mod(iR.z - base.z, 34.0)) + vec3(base.x, -1.0, base.z);
-          p.x += position.y * 0.18; p.y += position.y; p += vec3(position.x, 0.0, 0.0);
+          p.x += position.y * 0.18; p.y += position.y * (uGlyphs > 0.5 ? 0.45 : 1.0); p += vec3(position.x * (uGlyphs > 0.5 ? 11.0 : 1.0), 0.0, 0.0);
+          vUv0 = uv; vSeed = iR.w;
+          if (uGlyphs > 0.5) vA *= smoothstep(2.5, 6.0, -(viewMatrix * vec4(p, 1.0)).z);   // no giant glyphs on the lens
           vA = step(iR.w, uRainVis) * (0.35 + 0.65 * fract(iR.w * 7.3));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-      /* glsl */`uniform float uMask; uniform float uLight; varying float vA;
+      GFX_GLSL + /* glsl */`uniform float uMask; uniform float uLight; varying float vA; varying vec2 vUv0; varying float vSeed;
         void main(){ if (uMask > 0.5 || vA < 0.01) { gl_FragColor = vec4(0.0); return; }
+          if (uGlyphs > 0.5) {   // look v2: falling ':' and ';'
+            if (gHidden()) discard;
+            float g = gGlyph(fract(vSeed * 13.1) < 0.5 ? 3.0 : 4.0, vUv0);
+            if (g < 0.06) discard;
+            gl_FragColor = vec4(vec3(0.6, 0.66, 0.78) * vA * g * (0.9 + 0.3 * uLight), 1.0); return;
+          }
           gl_FragColor = vec4(vec3(0.55, 0.62, 0.78) * vA * (0.22 + 0.1 * uLight), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     mat.uniforms.uRainVis = { value: 0.3 };
     const mesh = new THREE.Mesh(g, mat);
-    mesh.userData.raw = true; mesh.frustumCulled = false;
+    mesh.userData.raw = true; mesh.userData.glyphFx = true; mesh.frustumCulled = false;
     scene.add(mesh);
 
     // the bolt: a jagged raw line from the sky to the ground, shown for a blink
@@ -1174,16 +1198,22 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
     const pts = new THREE.Points(g, rawMaterial(
-      /* glsl */`attribute float aPh; uniform float uTime; varying float vA; varying float vDepth;
+      /* glsl */`attribute float aPh; uniform float uTime; uniform float uGlyphs; varying float vA; varying float vDepth; varying float vPh;
         void main(){ vec3 p = position + vec3(sin(uTime * 0.4 + aPh), sin(uTime * 0.7 + aPh * 1.3) * 0.3, cos(uTime * 0.5 + aPh));
-          vA = pow(max(0.0, sin(uTime * 1.2 + aPh * 3.0)), 3.0);
-          vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_PointSize = 2.0 + 30.0 / vDepth; gl_Position = projectionMatrix * mv; }`,
-      FOG_GLSL + /* glsl */` varying float vA; varying float vDepth;
+          vA = pow(max(0.0, sin(uTime * 1.2 + aPh * 3.0)), 3.0); vPh = aPh;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_PointSize = uGlyphs > 0.5 ? 5.0 + 70.0 / vDepth : 2.0 + 30.0 / vDepth; gl_Position = projectionMatrix * mv; }`,
+      FOG_GLSL + GFX_GLSL + /* glsl */` varying float vA; varying float vDepth; varying float vPh;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
+          if (uGlyphs > 0.5) {   // look v2: an amber '*' or '+' that winks on and off
+            if (gHidden()) discard;
+            float g = gGlyph(fract(vPh * 0.37) < 0.5 ? 8.0 : 7.0, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y));
+            if (g < 0.05 || vA < 0.01) discard;
+            gl_FragColor = vec4(vec3(1.7, 1.3, 0.45) * vA * uNight * g, 1.0); return;
+          }
           float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
           gl_FragColor = vec4(vec3(0.6, 0.8, 1.6) * vA * uNight * (1.0 - d * 2.0), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    pts.userData.raw = true; pts.frustumCulled = false;
+    pts.userData.raw = true; pts.userData.glyphFx = true; pts.frustumCulled = false;
     scene.add(pts);
   }
   onProgress?.(1);

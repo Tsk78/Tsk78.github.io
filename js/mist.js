@@ -9,7 +9,7 @@ const MistShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null },
     uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
-    uCol: { value: new THREE.Color(0.05, 0.055, 0.06) },
+    uCol: { value: new THREE.Color(0.04, 0.045, 0.05) },
     uBase: { value: 0.0 }, uFall: { value: 0.55 }, uDen: { value: 0.045 }, uAmt: { value: 1 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
