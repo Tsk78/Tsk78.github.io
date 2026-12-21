@@ -618,9 +618,11 @@ export class AsciiPass extends Pass {
           const m = o.material;
           // (leaf cards write the 'foliage' mask value, 0.035, so look v2 can keep their outlines quiet)
           if (m.alphaTest > 0 && m.map) {
-            if (!this.leafMasks.has(m)) {
-              // (cards that print their own glyphs are marked 'fg' instead)
-              const lm = new THREE.MeshBasicMaterial({ color: fg && m.userData.fg ? this.fgLeafMark : this.leafMark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false });
+            // (cards that print their own glyphs are marked 'fg' instead; props
+            // can be collected before worldGlyphs reaches them, so check again)
+            const mark = fg && m.userData.fg ? this.fgLeafMark : this.leafMark;
+            if (!this.leafMasks.has(m) || !this.leafMasks.get(m).color.equals(mark)) {
+              const lm = new THREE.MeshBasicMaterial({ color: mark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false });
               // the texture only cuts the card out; its colour must not scale the mask value
               lm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D(map, vMapUv).a;'); };
               this.leafMasks.set(m, lm);

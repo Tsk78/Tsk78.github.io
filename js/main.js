@@ -89,7 +89,7 @@ const worldGlyphs = () => {
     if (FG.on.value && m.isMesh && u.ground) { foliageGlyphs(m.material, 'ground'); return; }
     if (!m.isMesh || u.raw || u.ground || u.water || u.clear || u.fine || u.noMask || u.glyphFx) return;
     for (const x of [].concat(m.material)) {
-      if (x && FG.on.value && !x.transparent && (x.userData.fgKind || (x.alphaTest > 0 && x.map))) { foliageGlyphs(x, x.userData.fgKind || 'leaf', m); continue; }
+      if (x && FG.on.value && !x.transparent && (x.userData.fgKind || (x.alphaTest > 0 && x.map && !/glass/i.test(x.name)))) { foliageGlyphs(x, x.userData.fgKind || 'leaf', m); continue; }
       if (!x || !x.isMeshStandardMaterial || x.transparent || (x.alphaTest > 0 && x.map)) continue;
       surfaceGlyphs(x, +(params.get('sgl') || CONFIG.look2.glyph.landmark), +(params.get('sgd') || 0.7), m);
     }

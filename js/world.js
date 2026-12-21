@@ -1029,7 +1029,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           // far blades thin out (the field stays a texture, not a solid carpet)
           // (decided per blade, from its root, so a blade is never half dropped)
           float d0 = -(viewMatrix * vec4(iOff.xyz, 1.0)).z;
-          float keep = clamp(1.5 - d0 / 24.0, 0.28, 1.0);
+          float keep = clamp(1.25 - d0 / 16.0, 0.2, 1.0);
           if (fract(iRnd.y * 53.7 + iRnd.x) > keep || d0 < 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           // the stroke faces the camera; its width tapers to the tip but never
           // drops under about a pixel, so thin blades don't break into dots
@@ -1052,7 +1052,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           tip = mix(tip, vec3(0.3, 0.34, 0.26), (step(0.93, fract(vR * 11.3)) + vF * 0.35) * uFgOn);
           vec3 c = mix(base, tip, smoothstep(0.0, 0.9, vH));
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
-          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight * (1.0 + 0.25 * uFgOn);   // thin strokes need a little more light
+          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight * (1.0 + 0.25 * uFgOn);
+          c *= mix(1.0, 0.5, smoothstep(5.0, 22.0, vDepth) * uFgOn);   // the far field sinks back so near strokes read   // thin strokes need a little more light
           gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`;
     for (const f of [0, 1]) {
       const cnt = offs[f].length / 4;
