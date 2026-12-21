@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landmark glyph test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.min.js", "three/addons/": "/vendor/three/addons/" } }</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script type="module">
+// A baked landmark through the site's own glyph pipeline (js/ascii.js).
+// Serve the repo root (python3 -m http.server 8791) and open
+// /runemere/tools/kit/glyph_view.html?m=hearthstead&cam=hero
+// ?m=      hearthstead | koi_bridge
+// ?raw     plain PBR, no glyphs (checks the bake itself)
+// ?cam=    per-model camera key
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { AsciiPass, SG, surfaceGlyphs } from '/js/ascii.js';
+import { MistPass } from '/js/mist.js';
+const P = new URLSearchParams(location.search);
+const M = P.get('m') || 'koi_bridge';
+// blender cameras (Z up) converted to Y up: (x, y, z) -> (x, z, -y); fov is vertical
+const B = (x, y, z) => [x, z, -y];
+const MODELS = {
+  koi_bridge: {
+    ground: -1.2,
+    cams: { hero: [B(-4.2, -9.0, 0.9), B(0.6, 0, 0.7), 37.3], k4: [B(0.3, -13.4, 3.1), B(0, 2, 0.6), 35], side: [B(-10.5, -3, 1.2), B(0.5, 0.2, 0.4), 35],
+      rail: [B(-2.6, -2.1, 1.75), B(2.0, -0.6, 1.1), 42.6], game: [B(-1.5, -9.5, 3.0), B(0, 0, 0.8), 40] },
+    lamps: [B(-4.75, -0.55, 1.3), B(4.75, -0.55, 1.3)],
+  },
+  hearthstead: {
+    ground: 0,
+    cams: { hero: [B(9.5, -15.5, 1.6), B(0.2, 0, 3.4), 37.3], front: [B(0, -20, 3.5), B(0, 0, 3.6), 35], wheel: [B(-9.5, -11.5, 2.0), B(-2.6, -4.6, 2.4), 37.3],
+      back: [B(-8, 15, 4), B(0, 0, 3.5), 35], door: [B(4.6, -8.2, 1.6), B(1.8, -3.2, 1.3), 42.6], game: [B(5, -18, 6.5), B(0, 0, 3), 40] },
+    lamps: [B(3.05, -3.85, 1.65), B(2.1, -2.6, 1.0)],
+  },
+};
+const MD = MODELS[M];
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(P.has('raw') ? 0x39404c : 0x000000);
+const [cp, ct, fov] = MD.cams[P.get('cam') || 'hero'];
+const camera = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(...cp); camera.lookAt(...ct);
+const LK = +(P.get('light') || 2.5);
+scene.add(new THREE.HemisphereLight(0x8090a8, 0x201810, 0.9 * LK));
+const sun = new THREE.DirectionalLight(0xffb878, 3.0 * LK); sun.position.set(-8, 6, -12); scene.add(sun);
+const fill = new THREE.DirectionalLight(0x9fb0d0, 0.6 * LK); fill.position.set(6, 8, 12); scene.add(fill);
+for (const p of MD.lamps) { const l = new THREE.PointLight(0xff9a40, +(P.get('lamp') || 6), 9, 1.6); l.position.set(...p); scene.add(l); }
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x3a3a34, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = MD.ground - 0.02; scene.add(ground);
+const composer = new EffectComposer(renderer);
+let ascii = null;
+if (P.has('raw')) composer.addPass(new RenderPass(scene, camera));
+else {
+  ascii = new AsciiPass(scene, camera, { cell: 9, samples: 4 });
+  ascii.mat.uniforms.uLook.value = 1; ascii.cellCss = +(P.get('cell') || 9); ascii.knightCss = 4.5;
+  SG.on.value = 1; SG.px.value = +(P.get('sgpx') || 8);
+  SG.v.value = +(P.get('sgv') || 3);
+  for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink', 'black', 'gain']) if (P.has('sg' + k)) SG[k].value = +P.get('sg' + k);
+  composer.addPass(ascii);
+  if (P.get('mist') !== '0') composer.addPass(new MistPass(camera, ascii.maskRT.depthTexture));
+}
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.5, 1.1);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+// glyph cell per material (world metres, before the shader's LOD doubling)
+const CELL = { stone: 0.04, timber: 0.03, thatch: 0.03, plaster: 0.035, iron: 0.02, glow: 0.02, lacquer: 0.03, deck: 0.03, koi: 0.02 };
+const g = await new GLTFLoader().loadAsync('/runemere/models/' + M + '.glb');
+let tris = 0; const mats = {};
+g.scene.traverse((m) => {
+  if (!m.isMesh) return;
+  tris += m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3;
+  m.material.emissiveIntensity = +(P.get('glow') || 3);
+  m.material.aoMapIntensity = 1;
+  m.userData.landmark = true;
+  const key = m.material.name in CELL ? m.material.name : 'koi';
+  if (!P.has('raw')) surfaceGlyphs(m.material, +(P.get('sgl') || CELL[key]), +(P.get('sgd') || 0.7), P.get('uv') === '0' ? null : m);
+  mats[m.material.name] = m.material.userData.sgu ? +m.material.userData.sgu.value.toFixed(3) : null;
+});
+scene.add(g.scene);
+if (ascii) ascii.collect();
+window.__stats = { tris, mats };
+renderer.compile(scene, camera);
+let frames = 0;
+renderer.setAnimationLoop(() => { composer.render(); frames++; if (frames === 3) window.__ready = true; });
+</script>
+</body>
+</html>

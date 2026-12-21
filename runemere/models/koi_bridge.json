@@ -1,0 +1,62 @@
+{
+  "name": "koi_bridge",
+  "file": "models/koi_bridge.glb",
+  "origin": [284, 260, 2.9],
+  "scale": 1,
+  "yaw": -28,
+  "frame": "origin: map metres (x east, y north, z up) of the model origin, which is the deck-end level at mid-span; yaw: degrees counter-clockwise seen from above (= three.js rotation.y in radians after conversion); colliders and anchors: model-local glTF metres (Y up, -Z = model north before yaw). Local +X runs along the span (map ESE after yaw), local -Z (Blender +Y) points upstream to the falls. Apex of the deck at y = 1.10.",
+  "footprint": [10.0, 2.4],
+  "height": 3.35,
+  "colliders": [
+    {"min": [-6.0, -2.0, -1.9], "max": [-4.5, 0.0, 1.9]},
+    {"min": [4.5, -2.0, -1.9], "max": [6.0, 0.0, 1.9]},
+    {"min": [-5.0, -0.45, -1.2], "max": [-3.0, 0.704, 1.2]},
+    {"min": [-3.0, 0.254, -1.2], "max": [-1.0, 1.056, 1.2]},
+    {"min": [-1.0, 0.606, -1.2], "max": [1.0, 1.056, 1.2]},
+    {"min": [1.0, 0.254, -1.2], "max": [3.0, 1.056, 1.2]},
+    {"min": [3.0, -0.45, -1.2], "max": [5.0, 0.704, 1.2]},
+    {"min": [-5.0, 0.0, 1.0], "max": [5.0, 2.15, 1.2]},
+    {"min": [-5.0, 0.0, -1.2], "max": [5.0, 2.15, -1.0]}
+  ],
+  "anchors": {
+    "interact": [0.0, 1.1, 1.5],
+    "camera_K4": [0.3, 3.1, 13.4],
+    "camera_K4_target": [0.0, 0.6, -2.0],
+    "folio_seat": [0.8, 2.112, 1.1],
+    "lights": [
+      [-4.75, 1.762, 0.55, "#ff9a3c", 6, "lantern: lit from the start"],
+      [4.75, 1.762, 0.55, "#ff9a3c", 6, "lantern: lit from the start"]
+    ],
+    "river": {
+      "flow_dir": [0.0, 0.0, 1.0],
+      "note": "flow direction (downstream, away from the falls); water surface about 0.95 m below the deck ends",
+      "water_y": -0.95,
+      "width": 6.0
+    },
+    "koi_template": "node KOI_0 (vertex colours, about 180 tris, nose along +X): clone x6 and animate on the GPU"
+  },
+  "glyph": {
+    "cell": 0.12,
+    "density": 0.7,
+    "materials": {
+      "lacquer": 0.12,
+      "timber": 0.12,
+      "stone": 0.25,
+      "iron": 0.06,
+      "glow": 0.06
+    },
+    "note": "one material per glyph group, all sharing one baked atlas; UV v runs along the grain of every member (curved rails and stringers included)"
+  },
+  "tris": {
+    "main": 2384,
+    "total": 2384,
+    "koi_template": 183
+  },
+  "textures": {
+    "size": 2048,
+    "maps": ["baseColor", "normal", "occlusion", "emissive"],
+    "format": "jpeg in glb",
+    "shared_by_materials": ["stone", "lacquer", "timber", "iron", "glow"]
+  },
+  "bytes": 2689384
+}
