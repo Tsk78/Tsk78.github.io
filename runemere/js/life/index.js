@@ -55,3 +55,4 @@ export function createLife(rawCtx, opts = {}) {
   life.dispose = () => { for (const k of ['ambient', 'magic', 'folio', 'schedule', 'sound']) life[k]?.dispose(); };
   return life;
 }
+export { default } from './rm.js';
