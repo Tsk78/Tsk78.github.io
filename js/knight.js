@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
 import { PoseLayer, reach } from './poses.js';
-import { dressRonin, stepSash } from './ronin.js';
+import { dressRonin, updateRonin } from './ronin.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -463,7 +463,7 @@ export class Knight3D {
     this.gust = Math.max(0, this.gust - dt * 1.2);
     const t = performance.now() / 1000;
     const wind = new THREE.Vector3(Math.sin(t * 1.3) * 1.2 - fw.x * (1 + this.gust * 14), this.gust * 10, Math.cos(t * 0.9) * 0.8 - fw.z * (1 + this.gust * 14));
-    if (this.sash) stepSash(this, dt, lying, wind);
+    if (this.ronin) updateRonin(this, dt, lying, wind);
     // cape: pinned across the shoulder blades, simulated in world space
     if (!this.cape) return;
     this.cape.mesh.visible = !lying;

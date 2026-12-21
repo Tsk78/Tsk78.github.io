@@ -23,7 +23,7 @@ export const RM = {
   straw: new THREE.MeshStandardMaterial({ name: 'kasa', color: 0x6a5a3e, roughness: 0.9, emissive: 0x1a1408, side: THREE.DoubleSide }),
   ring: new THREE.MeshStandardMaterial({ name: 'kasaRing', color: 0xd8c49a, roughness: 0.8, emissive: 0x221a0c, side: THREE.DoubleSide }),
   cord: new THREE.MeshStandardMaterial({ name: 'cord', color: 0xe0321a, roughness: 0.7, emissive: 0x5a0e04 }),
-  sash: new THREE.MeshStandardMaterial({ name: 'sash', color: 0xd22c16, roughness: 0.85, emissive: 0x3a0802, side: THREE.DoubleSide }),
+  sash: new THREE.MeshStandardMaterial({ name: 'sash', color: 0xe2441c, roughness: 0.85, emissive: 0x3a0802, side: THREE.DoubleSide }),
   lacquer: new THREE.MeshStandardMaterial({ name: 'lacquer', color: 0x1b1f2e, roughness: 0.35, metalness: 0.2, emissive: 0x05070c }),
   grip: new THREE.MeshStandardMaterial({ name: 'grip', color: 0x1a1a22, roughness: 0.8, emissive: 0x040405 }),
   tsuba: new THREE.MeshStandardMaterial({ name: 'tsuba', color: 0x6a5a3a, roughness: 0.5, metalness: 0.4, emissive: 0x120c04 }),
@@ -217,7 +217,14 @@ export function dressRonin(k, Cape) {
   const kasa = makeKasa();
   kasa.rotation.x = 0.06;        // brim dipped a touch over the eyes
   k.attach('Cabeca', kasa, { y: 0.075, fwd: 0.01, faceFwd: true });
+  // chin cords: two red ties from inside the brim down to the jaw
+  for (const sd of [-1, 1]) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.17, 0.008), RM.cord);
+    c.position.set(sd * 0.115, -0.07, 0.03); c.rotation.z = sd * 0.22; c.rotation.x = -0.25;
+    kasa.add(c);
+  }
   k.kasa = kasa;
+  kasa.userData.rest = { p: kasa.position.clone(), q: kasa.quaternion.clone(), f: k.frame(k.bone('Cabeca')).f, s: kasa.scale.x };
 
   // 3) swords: a katana in the hand, a sheathed one at the left hip
   for (const n of ['Sword_Hand', 'Sword_Back']) {
@@ -253,9 +260,16 @@ export function dressRonin(k, Cape) {
   for (const g of [root, k.extras]) g.traverse((m) => { if (m.isMesh && !m.userData.raw) m.userData.fine = true; });
 }
 
-// sash tails: pinned behind the hips, simulated in world space like the cape
-const _c = new THREE.Vector3();
-export function stepSash(k, dt, lying, wind) {
+// per frame: the hat slides down over his face while he lies on his back
+// (intro), and the sash tails, pinned behind the hips, are simulated in world
+// space like the cape
+const _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _ax = new THREE.Vector3();
+export function updateRonin(k, dt, lying, wind) {
+  const h = k.kasa, rest = h.userData.rest;
+  const w = THREE.MathUtils.smoothstep(-k.root.rotation.x, 0.35, 1.2);
+  h.position.copy(rest.p).addScaledVector(rest.f, w * 0.17 * rest.s / 1).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(rest.q), -w * 0.1 * rest.s);
+  _ax.set(1, 0, 0).applyQuaternion(rest.q);
+  h.quaternion.copy(rest.q).premultiply(_q.setFromAxisAngle(_ax, w * 1.45));
   const hip = k.bone('Quadril');
   if (!k.sashFrame) k.sashFrame = k.frame(hip);
   const { up, r, f, s } = k.sashFrame;
