@@ -16,6 +16,7 @@ import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { Pixie } from './pixie.js';
 import { buildingMatsReady } from './buildings.js';
+import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -102,8 +103,20 @@ ao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.5, thickness: 1.2, scal
 ao.blendIntensity = 0.95;
 ao.enabled = !params.has('flat') && !CONFIG.mobile;
 composer.addPass(ao);
+// look v2: glyph particles (rain, petals, fireflies, bursts, lantern halos) go
+// in after the mist and AO and before the bloom, so the bright ones glow
+const fxPass = new FxPass(camera, ascii);
+if (V2) composer.addPass(fxPass);
+const bursts = new GlyphBursts();
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), CONFIG.bloom.strength, CONFIG.bloom.radius, CONFIG.bloom.threshold);
-if (V2) bloom.threshold = 1.1;   // look v2: only emitters glow (lanterns, the pixie, fireflies), not bone-white glyphs
+if (V2) {   // look v2: emitters glow (lanterns, sparks, the blade's glint, fireflies), bone-white glyphs stay crisp
+  bloom.threshold = +(params.get('bloomt') ?? CONFIG.look2.bloom.threshold);
+  bloom.radius = CONFIG.look2.bloom.radius; bloom.strength = CONFIG.look2.bloom.strength;
+}
+// on slow devices the bloom drops to a lower resolution instead of going off
+const bloomSize = bloom.setSize.bind(bloom);
+bloom.lowRes = false;
+bloom.setSize = (w, h) => bloomSize(bloom.lowRes ? Math.max(2, Math.round(w / 2)) : w, bloom.lowRes ? Math.max(2, Math.round(h / 2)) : h);
 composer.addPass(bloom);
 const shafts = new ShaderPass(ShaftsShader);
 composer.addPass(shafts);
@@ -456,6 +469,8 @@ function openPanel(p, { focus = true, returnTo = null } = {}) {
   pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
   panel.inert = false; panel.classList.add('open');
   sound.chime();
+  // a small shower of gold digits over the knight as the stop opens
+  if (V2 && knight) bursts.burst(tmpB.set(knight.group.position.x, knight.group.position.y + 2.1, knight.group.position.z), { n: 60, speed: 2.6, up: 2.4, sparks: 0.25, size: 0.12, life: 1.5 });
   // move focus into the card when it was opened from a control (menu, keys),
   // not when the knight simply walked up to a building
   if (focus) {
@@ -596,6 +611,8 @@ function swordToHand() {
   stoneSword.visible = false; knight.handSword.visible = true;
   burst.visible = true; burst.position.set(STONE_POS.x, STONE_POS.y + 0.6, STONE_POS.z); burst.scale.setScalar(0.2);
   burstLight.position.copy(burst.position).y += 0.8; burstLight.intensity = 30; shake = 0.25;
+  // the blade comes free in a spray of gold and white digits and yellow sparks
+  if (V2) bursts.burst(HILT().setY(STONE_POS.y + 0.6), { n: 140, speed: 5, up: 4, sparks: 0.4 });
 }
 function swordToBack() { knight.handSword.visible = false; knight.backSword.visible = true; }
 function showHud() {
@@ -820,7 +837,14 @@ async function boot() {
     rawUniforms.uGlyphs.value = 1;
     const fx = [];
     scene.traverse((o) => { if (o.userData.glyphFx) fx.push(o); });
-    for (const o of fx) { o.removeFromParent(); o.material.depthTest = false; ascii.fxScene.add(o); }
+    for (const o of fx) { o.removeFromParent(); o.material.depthTest = false; fxPass.scene.add(o); }
+    fxPass.scene.add(bursts.mesh);
+    // a warm core on each lantern flame for the bloom to spread
+    const flames = [];
+    scene.updateMatrixWorld(true);
+    // (the flames keep their real, HDR colour through the ASCII pass instead of being printed with glyphs)
+    scene.traverse((o) => { if (o.isMesh && o.material === world.env.flameMat) { o.userData.clear = true; flames.push(o.getWorldPosition(new THREE.Vector3())); } });
+    if (flames.length) fxPass.scene.add(world.env.halos = lanternHalos(flames, world.env.lamp));
   }
   // landmarks (the project buildings) get them too; their materials are shared
   // with the other buildings, which then match
@@ -835,7 +859,8 @@ async function boot() {
   const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
   knight.canStand = canStand;
   dayNight = new DayNight({ scene, renderer, env: world.env, ascii, hero });
-  dayNight.bloom = bloom; dayNight.bloomBase = CONFIG.bloom.strength;
+  dayNight.mist = mist;
+  dayNight.bloom = bloom; dayNight.bloomBase = V2 ? CONFIG.look2.bloom.strength : CONFIG.bloom.strength;
   ascii.mat.uniforms.uFog = SHARED.uFogColor;
   dayNight.weather = world.weather;
   world.weather.onBolt = (d) => sound.thunder(d);
@@ -878,7 +903,10 @@ async function boot() {
   world.obstacles.push({ x: ROCK_POS.x, z: ROCK_POS.z, r: 0.9 });
 
   introFx = createIntroFx(scene, SHARED);
+  // the hilt's glint blooms: drawn with the glyph effects, after the composite
+  if (V2) fxPass.scene.add(introFx.glintMesh);
   pixie = window.__pixie = new Pixie(scene, camera);
+  window.__bursts = bursts;   // for screenshots: window.__bursts.burst(pos)
   headBone = knight.bone('Cabeca');
   worldGlyphs();
   ascii.collect();
@@ -937,7 +965,7 @@ async function loadTheRest() {
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
 window.__dbg = () => ({ mode: state.mode, introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
-const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3();
+const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3(), tmpB = new THREE.Vector3();
 function frame(now) {
   const f0 = performance.now();
   const raw = (now - last) / 1000; last = now;
@@ -954,6 +982,8 @@ function frame(now) {
   headBone.getWorldPosition(SHARED.uKnightHead.value);
   if (reduceMotion) world.update(0, 0); else world.update(dt, state.t);
   introFx.update(dt, state.t, camera);
+  bursts.update(reduceMotion ? 1 : dt);
+  if (world.env.halos) world.env.halos.userData.tick(state.t, renderer.getPixelRatio());
   sound.update(dt, {
     riverDist: Math.max(0, Math.abs(knight.pos.x - riverX(knight.pos.y)) - RIVER_HW),
     night: SHARED.uNight.value, rain: Math.min(1, SHARED.uRain.value * 2.2),
@@ -1034,7 +1064,7 @@ function adaptQuality(raw) {
   qLevel++;
   if (qLevel === 1) {
     renderer.setPixelRatio(Math.max(0.6, renderer.getPixelRatio() * 0.7));
-    bloom.enabled = false;
+    bloom.lowRes = true;   // bloom is central to the look: half resolution, not off
     ao.enabled = false;
     resize();
   } else {
