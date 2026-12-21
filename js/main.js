@@ -125,7 +125,8 @@ addEventListener('resize', resize);
 // ------------------------------------------------------------ loading
 const manager = new THREE.LoadingManager();
 let progress = 0;
-manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; };
+const loads = { done: 0, total: 0, tick: null };   // file counts, for the background chip (loadTheRest)
+manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; loads.done = done; loads.total = total; loads.tick?.(); };
 const loader = new GLTFLoader(manager);
 
 let world, knight, dayNight;
@@ -405,6 +406,7 @@ addEventListener('keydown', (e) => {
   if (k === 'v' && !onControl) { setView(!cam.map); return; }
   if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
   if (onControl) return;
+  if (e.key === 'Enter' && reachP && state.mode === 'explore') { openPanel(reachP); return; }   // the floating prompt
   const p = PROJECTS.find((q) => q.key === e.key);
   if (p && state.mode === 'explore') travelTo(p);
 });
@@ -470,6 +472,7 @@ function closePanel(restore = false) {
   const hadFocus = panel.contains(document.activeElement);
   state.openStop = null; panel.classList.remove('open'); panel.inert = true;
   if (hadFocus && document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if (panelReturn === reachEl) updateReach();   // the prompt comes back first, so focus can return to it
   if ((restore || hadFocus) && panelReturn && panelReturn !== document.body && document.contains(panelReturn)) panelReturn.focus({ preventScroll: true });
   panelReturn = null;
 }
@@ -489,6 +492,8 @@ function toggleMenu(on = menu.hidden) {
 }
 menuBtn.addEventListener('click', () => toggleMenu());
 addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) toggleMenu(false); });
+// any other HUD control closes it too (keyboard or touch, not only a pointer press)
+document.querySelector('.hud').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== menuBtn && !menu.contains(b) && !menu.hidden) toggleMenu(false); }, true);
 document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); travelTo(PROJECTS[0]); });
 const timeBtn = document.getElementById('btn-time');
 const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
@@ -508,7 +513,7 @@ timeBtn.addEventListener('click', () => {
 setInterval(setTimeLabel, 1000);
 const sound = new Ambience();
 const soundBtn = document.getElementById('btn-sound');
-function showSound() { soundBtn.setAttribute('aria-pressed', String(sound.wanted)); soundBtn.innerHTML = sound.wanted ? '&#9834; On' : '&#9834; Off'; }
+function showSound() { soundBtn.setAttribute('aria-pressed', String(sound.wanted)); soundBtn.querySelector('.lbl').textContent = sound.wanted ? ' On' : ' Off'; }
 soundBtn.addEventListener('click', () => { sound.setOn(!sound.wanted); showSound(); });
 // a saved "on" can only start after the visitor's first click or key
 if (sound.wanted) {
@@ -798,10 +803,59 @@ function updateGuide(dt) {
   // the label rides above her
   const s = tip && pixie.screen();
   if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 60 && s.y < innerHeight - 40) {
-    if (tipEl.textContent !== tip) tipEl.textContent = tip;
-    tipEl.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y - 34).toFixed(1)}px) translate(-50%, -100%)`;
+    if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; }
+    tipEl.style.transform = `translate(${clampX(s.x, tipW).toFixed(1)}px, ${(s.y - 34).toFixed(1)}px) translate(-50%, -100%)`;
     tipEl.classList.add('show');
   } else tipEl.classList.remove('show');
+}
+// keep a label centred on x fully on screen (the pixie can fly near the edge)
+let tipW = 0;
+function clampX(x, w, pad = 10) {
+  const h = w / 2 + pad;
+  return innerWidth < 2 * h ? innerWidth / 2 : Math.min(innerWidth - h, Math.max(h, x));
+}
+
+// the floating prompt: when the knight stands within reach of a stop whose
+// card is closed, a letter-spaced "READ" floats above him (like the "REST" in
+// the reference); click it, tap it or press Enter to open the card
+const REACH = 3.2;
+const reachEl = document.createElement('button');
+reachEl.type = 'button'; reachEl.className = 'reach'; reachEl.hidden = true;
+reachEl.setAttribute('aria-keyshortcuts', 'Enter');
+reachEl.innerHTML = '<span class="row"><span class="verb"></span><kbd class="ring" aria-hidden="true">&crarr;</kbd></span><span class="what"></span>';
+reachEl.addEventListener('click', () => { if (reachP && state.mode === 'explore') openPanel(reachP, { returnTo: reachEl }); });
+document.body.appendChild(reachEl);
+let reachP = null;
+const _rv = new THREE.Vector3();
+function updateReach() {
+  let p = null;
+  if (state.mode === 'explore' && state.openStop === null && world) {
+    let best = REACH;
+    for (const s of world.stops) {
+      const d = Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z);
+      if (d < best) { best = d; p = PROJECTS.find((q) => q.node === s.node) || null; }
+    }
+    if (p && state.pendingStop === p.node) p = null;    // on his way there: the card opens by itself
+  }
+  if (p) {
+    _rv.copy(knight.group.position); _rv.y += cam.map ? 2.6 : 2.45;
+    _rv.project(camera);
+    if (_rv.z > 1) p = null;
+  }
+  if (p !== reachP) {
+    reachP = p;
+    if (p) {
+      reachEl.querySelector('.verb').textContent = p.id === 'about' ? 'Meet' : 'Read';
+      reachEl.querySelector('.what').textContent = p.title;
+      reachEl.setAttribute('aria-label', `${p.id === 'about' ? 'Meet' : 'Read'}: ${p.title} (${p.landmark}). Press Enter.`);
+    }
+    reachEl.hidden = !p;
+  }
+  if (!p) return;
+  const w = reachEl.offsetWidth, h = reachEl.offsetHeight;
+  const x = clampX((_rv.x * 0.5 + 0.5) * innerWidth, w);
+  const y = Math.min(innerHeight - 90, Math.max(h + 60, (-_rv.y * 0.5 + 0.5) * innerHeight));
+  reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
 }
 
 // ------------------------------------------------------------ boot
@@ -916,21 +970,40 @@ async function boot() {
 // The cutscene starts as soon as the valley's bones are in; the scanned props
 // and the buildings' 2k textures (about 34 MB) stream in behind it, and the
 // ASCII masks and camera colliders are refreshed when they land.
+// The chip shows real progress (files in), then "placing", and steps aside
+// after CHIP_MAX s whatever happens: the valley is already walkable, and a
+// slow device (software WebGL can take minutes) or a stalled file must not
+// leave it up for good. The refresh below still runs when the extras land.
+const CHIP_MAX = 20;
 async function loadTheRest() {
-  const chip = Object.assign(document.createElement('p'), { className: 'bgload', textContent: 'Loading the valley…' });
+  const chip = Object.assign(document.createElement('p'), { className: 'bgload', textContent: 'Loading the valley' });
   chip.setAttribute('role', 'status');
+  const pct = Object.assign(document.createElement('span'), { className: 'pct' });
+  pct.setAttribute('aria-hidden', 'true');   // the numbers are for eyes; the status is read once
+  chip.append(pct);
   document.body.appendChild(chip);
+  const base = loads.done;
+  let shown = 0;
+  loads.tick = () => {
+    const n = loads.total - base, k = loads.done - base;
+    if (n <= 0) return;
+    shown = Math.max(shown, Math.min(1, k / n));
+    pct.textContent = shown < 1 ? ` ${Math.round(shown * 100)}%` : ' · placing';
+  };
+  const hide = () => { if (chip.classList.contains('done')) return; chip.classList.add('done'); setTimeout(() => chip.remove(), 1200); };
+  const cap = setTimeout(hide, CHIP_MAX * 1000);
   try {
     await Promise.all([world.more ? world.more() : null, buildingMatsReady]);
   } catch (e) { console.warn('extras', e); }
+  loads.tick = null;
+  clearTimeout(cap);
   worldGlyphs();
   ascii.collect();
   collectColliders();
   collectLit(scene);
   if (dayNight.env !== undefined) dayNight.update(0, knight.group.position);
   window.__allLoaded = true;
-  chip.classList.add('done');
-  setTimeout(() => chip.remove(), 1200);
+  hide();
 }
 
 // ------------------------------------------------------------ loop
@@ -986,6 +1059,7 @@ function frame(now) {
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   camera.lookAt(camLook);
   updateGuide(dt);
+  updateReach();
   if (state.mode === 'intro') {   // intro shots set their own lens and roll
     if (Math.abs(camera.fov - intro.fov) > 1e-3) { camera.fov = intro.fov; camera.updateProjectionMatrix(); }
     if (intro.roll) camera.rotateZ(intro.roll);

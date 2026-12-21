@@ -27,7 +27,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070e'/%3E%3Cpath d='M16 3v20M10 21h12M16 23v6' stroke='%23ffb000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <!-- without JavaScript: no loader or game UI, just the plain portfolio -->
   <noscript><style>#loader, .hud, .hint, .skip, #panel, #gl, .skip-link, .brand { display: none !important; } html, body { overflow: auto !important; } #simple { display: block !important; position: static !important; }</style></noscript>
@@ -52,11 +52,11 @@
     <button id="btn-list" type="button">List</button>
     <button id="btn-view" type="button" aria-pressed="false" title="Switch between the close view and the map view (V)">Near</button>
     <button id="btn-time" type="button" hidden>Night</button>
-    <button id="btn-sound" type="button" aria-pressed="false" aria-label="Sound">&#9834; Off</button>
+    <button id="btn-sound" type="button" aria-pressed="false" aria-label="Sound"><span aria-hidden="true">&#9834;</span><span class="lbl"> Off</span></button>
     <button id="btn-theme" type="button" aria-pressed="false">Colour</button>
   </nav>
 
-  <p class="hint"><span class="long">Click or WASD to walk &middot; drag or Q/E to look &middot; V for map &middot; walk to a building to open it &middot; keys 1&ndash;6</span><span class="short">Tap to walk &middot; drag to look</span></p>
+  <p class="hint"><span class="long"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <small>walk</small></span> <span class="keys"><kbd>Q</kbd><kbd>E</kbd> <small>look</small></span> <span class="keys"><kbd class="ring">V</kbd> <small>map</small></span> <span class="keys"><kbd>1</kbd>&ndash;<kbd>6</kbd> <small>projects</small></span><span class="sub">Click the ground to walk &middot; drag to look &middot; walk up to a building to open it</span></span><span class="short">Tap to walk &middot; drag to look</span></p>
   <p class="skip"><span class="long">Click or press any key to skip</span><span class="short">Tap to skip</span></p>
 
   <p id="toast" class="toast" role="status" aria-live="polite"></p>
