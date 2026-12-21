@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonring glyph test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script type="module">
+// r4 landmarks through the site's glyph pipeline (js/ascii.js), adapted from the Waystone test.
+// ?m=moonring|drowned_bell_isle|inkhold_ruin  ?dir=lo  ?raw (plain PBR)  ?cam=<preset>
+// ?idle= night glow of teal strokes  ?hover= gold rune glow (moonring: ?hover=3&stone=0 lights one stone)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { AsciiPass, SG, surfaceGlyphs } from './js/ascii.js';
+import { MistPass } from './js/mist.js';
+const P = new URLSearchParams(location.search);
+const M = P.get('m') || 'moonring';
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), antialias: false });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.45;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(P.has('raw') ? 0x10141c : 0x000000);
+// cameras in glTF space (Blender (x, y, z) -> (x, z, -y)), [pos, target, vertical fov]
+const CAMS = {
+  moonring: { hero: [[-27, 1.7, 9], [6, 4.2, -1.5], 52], k6: [[-15, 8, 27], [0, 1.4, -1], 45], stone: [[0.6, 1.7, -3.6], [0.5, 2.6, -13.5], 40],
+              altar: [[2.6, 3.6, 4.2], [0, 0.5, 0], 48], game: [[-6, 3.2, 20], [0, 1.6, 0], 50] },
+  drowned_bell_isle: { hero: [[-24, 1.3, 9], [1, 2.6, -0.5], 34], bell: [[-4.6, 3.3, 1.6], [1.6, 3.0, -0.6], 50], top: [[-20, 15, 24], [0.5, 1, 0], 40],
+                       game: [[-16, 4, 8], [1, 2, 0], 50] },
+  inkhold_ruin: { hero: [[-30, -12, 170], [0, 9, 0], 19], near: [[-34, 1, 52], [2, 9, 0], 38], front: [[0, 8, 95], [0, 9, 0], 27] },
+};
+const [cp, ct, fov] = CAMS[M][P.get('cam') || 'hero'];
+const camera = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.1, 2000);
+camera.position.set(...cp); camera.lookAt(...ct);
+const LK = +(P.get('light') || 2.5);
+// night: low cold sky, the moon from the ESE (bearing 112, elevation ~20), each landmark's own light
+scene.add(new THREE.HemisphereLight(0x5a6a90, 0x10100c, 0.55 * LK));
+const moon = new THREE.DirectionalLight(0xb8c8ff, 1.6 * LK);
+const b = 112 * Math.PI / 180, e = 22 * Math.PI / 180;
+moon.position.set(Math.sin(b) * Math.cos(e) * 50, Math.sin(e) * 50, -Math.cos(b) * Math.cos(e) * 50); scene.add(moon);
+if (M === 'moonring') {
+  const l = new THREE.PointLight(0xff9a3c, 9 * (+(P.get('lamp') || 1)), 22, 1.4); l.position.set(0, 1.8, 0); scene.add(l);
+  const g = new THREE.PlaneGeometry(80, 80, 80, 80); g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, -0.0035 * (x * x + z * z) - 0.05); }
+  g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x2c3328, roughness: 1 })));
+} else if (M === 'drowned_bell_isle') {
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x03100f, roughness: 0.15, metalness: 0.2 }));
+  water.rotation.x = -Math.PI / 2; scene.add(water);
+  const l = new THREE.PointLight(0x5fe0d0, 6 * (+(P.get('lamp') || 1)), 14, 1.4); l.position.set(1.4, 2.7, -0.6); scene.add(l);
+} else {
+  scene.add(new THREE.HemisphereLight(0x6a5a70, 0x000000, 0.4 * LK));
+}
+const composer = new EffectComposer(renderer);
+let ascii = null;
+if (P.has('raw')) composer.addPass(new RenderPass(scene, camera));
+else {
+  ascii = new AsciiPass(scene, camera, { cell: 9, samples: 4 });
+  ascii.mat.uniforms.uLook.value = 1; ascii.cellCss = +(P.get('cell') || 9); ascii.knightCss = 4.5;
+  SG.on.value = 1; SG.px.value = +(P.get('sgpx') || 8); SG.v.value = +(P.get('sgv') || 3);
+  composer.addPass(ascii);
+  if (P.get('mist') !== '0') composer.addPass(new MistPass(camera, ascii.maskRT.depthTexture));
+}
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.9, 0.55, 0.8);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+// The emissive maps hold two kinds of strokes, told apart by colour: teal (idle
+// night glow) and gold (a stone's own rune, lit on hover/click). This splits them.
+const IDLE = +(P.get('idle') || 1.2), HOVER = +(P.get('hover') || 0), ONE = P.get('stone');
+function splitGlow(mat, hover) {
+  mat.userData.glow = { idle: { value: IDLE }, hover: { value: hover } };
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    Object.assign(sh.uniforms, { uGlowIdle: mat.userData.glow.idle, uGlowHover: mat.userData.glow.hover });
+    sh.fragmentShader = 'uniform float uGlowIdle, uGlowHover;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #ifdef USE_EMISSIVEMAP
+        vec3 eM = texture2D(emissiveMap, vEmissiveMapUv).rgb;
+        float gold = clamp((eM.r - eM.b) / max(eM.r, 1e-3) * 1.4, 0.0, 1.0);
+        totalEmissiveRadiance *= eM * mix(uGlowIdle, uGlowHover, gold);
+      #endif`);
+    if (prev) prev(sh, r);
+  };
+}
+const g = await new GLTFLoader().loadAsync(`./${P.get('dir') || 'lo'}/${M}.glb`);
+let tris = 0; const nodes = [];
+g.scene.traverse((m) => {
+  if (!m.isMesh) return;
+  tris += m.geometry.index ? m.geometry.index.count / 3 : m.geometry.attributes.position.count / 3;
+  nodes.push(m.name);
+  m.material = m.material.clone();      // per node, so one stone can be lit on its own
+  m.material.emissiveIntensity = 1;
+  splitGlow(m.material, ONE === null || m.name === 'stone_' + ONE ? HOVER : 0);
+  m.userData.landmark = true;
+  if (!P.has('raw')) surfaceGlyphs(m.material, +(P.get('sgl') || 0.03), +(P.get('sgd') || 0.7), P.get('uv') === '0' ? null : m);
+});
+scene.add(g.scene);
+if (ascii) ascii.collect();
+window.__stats = { tris, nodes };
+renderer.compile(scene, camera);
+let frames = 0;
+renderer.setAnimationLoop(() => { composer.render(); frames++; if (frames === 3) window.__ready = true; });
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "_note": "The nine Moonring stones, in the order of content.json skills.groups (Elder Futhark order: f u th a r k g w h). 'group' is the skill group's name in the Skills panel; 'carve' is the short word cut into the stone under its rune, transliterated to runes by runes.py; 'rune' is the stone's own rune. size = [width, depth, height] in metres above ground. angle = degrees counter-clockwise from east around the ring centre (the ring runs clockwise from north). Changing names or runes needs a rebuild and re-bake (see README); the DOM panel shows the real names either way.",
+  "radius": 14.0,
+  "altar_band": "what is known is written in stone",
+  "stones": [
+    {"group": "Languages", "rune": "f", "carve": "languages", "size": [1.5, 0.85, 3.9], "angle": 92},
+    {"group": "Apple platforms", "rune": "u", "carve": "apple", "size": [1.3, 0.75, 2.7], "angle": 51},
+    {"group": "Web", "rune": "th", "carve": "web", "size": [1.0, 0.6, 2.5], "angle": 13},
+    {"group": "3D and graphics", "rune": "a", "carve": "grafiks", "size": [1.4, 0.8, 3.3], "angle": -29},
+    {"group": "Hardware", "rune": "r", "carve": "hardware", "size": [1.2, 0.7, 3.6], "angle": -68},
+    {"group": "AI and automation", "rune": "k", "carve": "automation", "size": [1.6, 0.9, 4.2], "angle": -108},
+    {"group": "Design", "rune": "g", "carve": "design", "size": [1.35, 0.75, 2.9], "angle": -149},
+    {"group": "Spoken languages", "rune": "w", "carve": "tongues", "size": [1.1, 0.65, 3.4], "angle": 168},
+    {"group": "Practices", "rune": "h", "carve": "practices", "size": [1.25, 0.7, 3.8], "angle": 131}
+  ]
+}
