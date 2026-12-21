@@ -161,6 +161,8 @@ export const SHARED = {
   uSunCol: { value: new THREE.Color(0, 0, 0) },
   uMoonDir: { value: new THREE.Vector3(0.2, 0.7, -0.7) },     // the moon as the water reflects it
   uRain: { value: 0.3 },                                     // share of the river grid with falling drops
+  uWaterCol: { value: new THREE.Color(0.12, 0.85, 0.78) },   // look v2 water glyphs: luminous cyan (set by js/daynight.js)
+  uWaterDeep: { value: new THREE.Color(0.0, 0.016, 0.022) }, // look v2: the dark water between them
   uPathGlow: { value: 1 },                                   // moonlit gravel on the roads at night
 };
 // ripple rings on the river: petals landing, splashes (x, z, start time, strength)
@@ -187,6 +189,56 @@ const GFX_GLSL = /* glsl */`
 const FOG_GLSL = /* glsl */`
   uniform vec3 uFogColor; uniform float uFogDensity; uniform float uMask; uniform float uLight; uniform float uNight;
   vec3 applyFog(vec3 c, float depth) { float f = 1.0 - exp(-uFogDensity * uFogDensity * depth * depth); return mix(c, uFogColor, clamp(f, 0.0, 1.0)); }`;
+
+// look v2 pond: a planar mirror. The scene is rendered again from the camera
+// reflected in the water plane (an oblique near plane clips what lies under
+// the water) into a small target that the pond shader reads through uMat.
+function makeMirror(planeY) {
+  const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType });
+  const cam = new THREE.PerspectiveCamera();
+  const n = new THREE.Vector3(0, 1, 0), mp = new THREE.Vector3(), cp = new THREE.Vector3(), view = new THREE.Vector3(), look = new THREE.Vector3(), target = new THREE.Vector3();
+  const rot = new THREE.Matrix4(), plane = new THREE.Plane(), clip = new THREE.Vector4(), q = new THREE.Vector4(), sz = new THREE.Vector2();
+  const u = { tMirror: { value: rt.texture }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } };
+  function render(renderer, scene, camera, at, hide, extra = []) {
+    mp.set(at.x, planeY, at.z); cp.setFromMatrixPosition(camera.matrixWorld);
+    view.subVectors(mp, cp);
+    if (view.dot(n) > 0) { u.uMirrorOn.value = 0; return; }   // camera under the water plane
+    view.reflect(n).negate().add(mp);
+    rot.extractRotation(camera.matrixWorld);
+    look.set(0, 0, -1).applyMatrix4(rot).add(cp);
+    target.subVectors(mp, look).reflect(n).negate().add(mp);
+    cam.position.copy(view); cam.up.set(0, 1, 0).applyMatrix4(rot).reflect(n); cam.lookAt(target);
+    cam.far = camera.far; cam.updateMatrixWorld();
+    cam.projectionMatrix.copy(camera.projectionMatrix);
+    u.uMirrorMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    plane.setFromNormalAndCoplanarPoint(n, mp).applyMatrix4(cam.matrixWorldInverse);
+    clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const e = cam.projectionMatrix.elements;
+    q.set((Math.sign(clip.x) + e[8]) / e[0], (Math.sign(clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    clip.multiplyScalar(2 / clip.dot(q));
+    e[2] = clip.x; e[6] = clip.y; e[10] = clip.z + 1; e[14] = clip.w;
+    renderer.getDrawingBufferSize(sz);
+    const w = Math.max(2, Math.round(sz.x * 0.5)), h = Math.max(2, Math.round(sz.y * 0.5));
+    if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
+    const prevRT = renderer.getRenderTarget(), prevShadow = renderer.shadowMap.autoUpdate;
+    const vis = hide.filter((o) => o && o.visible);
+    vis.forEach((o) => { o.visible = false; });
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(rt); renderer.clear();
+    renderer.render(scene, cam);
+    // overlays that live outside the scene (the waterfall) are drawn in too
+    if (extra.length) {
+      const ac = renderer.autoClear; renderer.autoClear = false;
+      for (const o of extra) if (o.visible) renderer.render(o, cam);
+      renderer.autoClear = ac;
+    }
+    renderer.setRenderTarget(prevRT);
+    renderer.shadowMap.autoUpdate = prevShadow;
+    vis.forEach((o) => { o.visible = true; });
+    u.uMirrorOn.value = 1;
+  }
+  return { u, render, cam };
+}
 
 // the bridge: a timber deck on stone piers, arched over the river
 function buildBridge(stops, clickables, buildingAt) {
@@ -317,23 +369,47 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    const makeWaterMat = (flow) => new THREE.ShaderMaterial({
-      uniforms: { uTime: SHARED.uTime, uFogDensity: SHARED.uFogDensity, uLight: SHARED.uLight, uNight: SHARED.uNight,
+    // look v2 (rawUniforms.uGlyphs = 1): the water draws its own glyphs in
+    // its own space and outputs real colour, which the composite passes
+    // through. River and stream: sparse cyan glyphs riding lanes of current
+    // (each lane at its own speed, faster mid-stream), brightest along slow
+    // bands of highlight that drift downstream and bloom, over dark water.
+    // Pond: a dark mirror of the scene (printed as dim glyphs), koi, foam where
+    // the fall lands. Look v1 keeps the data channels described above.
+    const mirror = makeMirror(-0.29);
+    const makeWaterMat = (flow, wid = 2 * (RIVER_HW + 0.5), pond = 0) => new THREE.ShaderMaterial({
+      uniforms: { uTime: SHARED.uTime, uFogDensity: SHARED.uFogDensity, uFogColor: SHARED.uFogColor, uLight: SHARED.uLight, uNight: SHARED.uNight,
         uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol,
-        uMoonDir: SHARED.uMoonDir, uRain: SHARED.uRain, uRip: { value: RIPS }, uFlow: { value: flow }, uFoam: { value: FOAM } },
-      vertexShader: /* glsl */`varying vec2 vUv; varying float vDepth; varying vec3 vW;
-        void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
+        uMoonDir: SHARED.uMoonDir, uRain: SHARED.uRain, uRip: { value: RIPS }, uFlow: { value: flow }, uFoam: { value: FOAM },
+        uGlyphs: rawUniforms.uGlyphs, tGlyphA: rawUniforms.tGlyphA, uGAN: rawUniforms.uGAN, uScreen: rawUniforms.uScreen, uCellPx: rawUniforms.uCellPx,
+        uWaterCol: SHARED.uWaterCol, uWaterDeep: SHARED.uWaterDeep, uWid: { value: wid }, uPond: { value: pond },
+        uPondC: { value: new THREE.Vector2(POND.x, POND.z) },
+        // only the pond reads the mirror (the river is drawn into it)
+        ...(pond ? mirror.u : { tMirror: { value: null }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } }) },
+      vertexShader: /* glsl */`uniform mat4 uMirrorMat; varying vec2 vUv; varying float vDepth; varying vec3 vW; varying vec4 vMirror;
+        void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vMirror = uMirrorMat * w; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */`
         uniform float uTime, uFogDensity, uLight, uNight, uRain;
-        uniform vec3 uSkyTop, uSkyHorizon, uSunDir, uSunCol, uMoonDir;
+        uniform vec3 uSkyTop, uSkyHorizon, uSunDir, uSunCol, uMoonDir, uFogColor, uWaterCol, uWaterDeep;
         uniform vec4 uRip[24];
         uniform float uFlow; uniform vec3 uFoam;
-        varying vec2 vUv; varying float vDepth; varying vec3 vW;
+        uniform float uGlyphs, uGAN, uWid, uPond, uMirrorOn; uniform sampler2D tGlyphA, tMirror; uniform vec2 uScreen, uCellPx, uPondC;
+        varying vec2 vUv; varying float vDepth; varying vec3 vW; varying vec4 vMirror;
         float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), f.x), f.y); }
         float fbm(vec2 p){ return 0.55 * vnoise(p) + 0.3 * vnoise(p * 2.1 + 3.7) + 0.15 * vnoise(p * 4.3 + 1.3); }
         float lum(vec3 c){ return dot(c, vec3(0.3, 0.59, 0.11)); }
+        // one atlas glyph at cell position f (0..1, outside = blank); gx, gy are
+        // the screen derivatives of the cell coordinates (for the mip level)
+        float wGlyph(float gi, vec2 f, vec2 gx, vec2 gy) {
+          if (f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) return 0.0;
+          return textureGrad(tGlyphA, vec2((gi + f.x) / uGAN, 1.0 - f.y), vec2(gx.x / uGAN, -gx.y), vec2(gy.x / uGAN, -gy.y)).r;
+        }
+        // a glyph scaled by s and nudged by o inside its cell
+        float jGlyph(float gi, vec2 g, vec2 gx, vec2 gy, float s, vec2 o) {
+          return wGlyph(gi, (fract(g) - 0.5 - o) / s + 0.5, gx / s, gy / s);
+        }
         void main(){
           float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
 
@@ -388,7 +464,124 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           br += fk * 0.35;
 
           float f = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-          gl_FragColor = vec4(max(drop, ring > 0.25 ? 0.42 : 0.0), streak, br, clamp(f, 0.0, 1.0));
+          if (uGlyphs < 0.5) { gl_FragColor = vec4(max(drop, ring > 0.25 ? 0.42 : 0.0), streak, br, clamp(f, 0.0, 1.0)); return; }
+
+          // ---- look v2 ----
+          // glyph cells grow in powers of two with distance, so far water keeps
+          // whole glyphs (about 9 px across) instead of noise
+          vec3 wx = dFdx(vW), wy = dFdy(vW);
+          float mpp = sqrt(length(cross(wx, wy)));
+          float lod = exp2(max(0.0, ceil(log2(9.0 * mpp / 0.13))));
+          float glint = disc * uNight + clamp(sun * 2.0, 0.0, 1.0);    // moon / sun path on the water
+          vec3 col;
+          vec3 cyan = uWaterCol;
+          if (uPond < 0.5) {
+            float ac = vUv.x * uWid;                                  // metres across the channel
+            vec2 csz = vec2(0.22, 0.13) * lod;                         // cell: along the flow, across it
+            float ln = floor(ac / csz.y);
+            float lm = 1.0 - abs((ln + 0.5) * csz.y / uWid - 0.5) * 2.0;    // the lane's distance from the banks
+            float spd = uFlow * (0.35 + 1.25 * lm) * (0.75 + 0.5 * h21(vec2(ln, 3.1 + lod)));
+            float al = (vW.z - uTime * spd) / csz.x + h21(vec2(ln, 7.7 + lod)) * 31.0;
+            vec2 g = vec2(al, ac / csz.y);
+            vec2 gx = vec2(wx.z / csz.x, dFdx(ac) / csz.y), gy = vec2(wy.z / csz.x, dFdy(ac) / csz.y);
+            vec2 c = floor(g);
+            float hc = h21(c + vec2(lod * 13.1, ln * 0.37));
+            // threads of highlight, long along the current and drifting with it
+            float hl = fbm(vec2(ac * 1.3 + 0.4 * sin(vW.z * 0.21), (vW.z - uTime * uFlow * 0.8) * 0.16));
+            float band = smoothstep(0.48, 0.78, hl) * edge;
+            float dens = (0.07 + 0.7 * band) * edge + glint * 0.5 + fk * 0.6;
+            float on = step(hc, dens);
+            float k = floor(fract(hc * 53.17) * 9.0);
+            float gi = k < 1.0 ? 17.0 : k < 2.0 ? 6.0 : k < 3.0 ? 5.0 : k < 4.0 ? 16.0 : k < 5.0 ? 14.0 : k < 6.0 ? 1.0 : k < 7.0 ? 23.0 : k < 8.0 ? 26.0 : 17.0;   // ~ = - 0 o . i c ~
+            float sc = 0.55 + 0.45 * fract(hc * 17.3);
+            vec2 off = (vec2(fract(hc * 7.1), fract(hc * 3.3)) - 0.5) * (1.0 - sc);
+            float gl = jGlyph(gi, g, gx, gy, sc, off) * on;
+            float tw = 0.65 + 0.35 * sin(uTime * (2.0 + 3.0 * fract(hc * 11.0)) + hc * 40.0);
+            vec3 ink = cyan * (0.55 + 2.4 * band * band + 0.8 * glint) * tw;   // highlights pass the bloom threshold, the rest stay under it
+            if (fract(hc * 91.7) < 0.08 + glint * 0.4) ink = mix(ink, vec3(0.85, 1.0, 1.0) * (0.7 + 0.9 * band + 0.6 * glint), 0.8);   // white foam specks
+            // (from afar the channel itself glows a little more, so it still reads as water)
+            col = uWaterDeep * 0.5 + cyan * (0.003 + 0.06 * band + 0.03 * glint + 0.03 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + vec3(0.02, 0.03, 0.035) * sky * 0.1;
+            col += ink * gl;
+            col *= mix(0.3, 1.0, edge);
+          } else {
+            // the pond: a dark mirror
+            vec2 pl = vW.xz - uPondC;
+            vec3 base = uWaterDeep * 0.6;
+            vec2 rip = vec2(vnoise(vW.xz * 2.3 + uTime * 0.3), vnoise(vW.xz * 2.1 - uTime * 0.25)) - 0.5;
+            vec2 muv = vMirror.xy / vMirror.w + rip * 0.006 + ring * 0.012;
+            vec3 refl;
+            if (uMirrorOn > 0.5) {
+              // the reflection, printed as dim glyphs on the composite's grid
+              vec2 cu = uCellPx / uScreen;
+              vec2 gq = muv / cu;
+              vec2 cc = (floor(gq) + 0.5) * cu;
+              vec3 rc = texture2D(tMirror, cc).rgb;
+              vec2 fq = fract(gq);
+              vec2 dqx = dFdx(gq), dqy = dFdy(gq);
+              if (dqx.x < 0.0) fq.x = 1.0 - fq.x;
+              if (dqy.y < 0.0) fq.y = 1.0 - fq.y;
+              float l = lum(rc) * 3.4;
+              float lv = l / (1.0 + l);
+              float t = clamp((lv - 0.3) / 0.7, 0.0, 1.0);
+              float gi = clamp(floor(pow(t, 1.2) * 13.0 + 0.5), 0.0, 13.0);
+              vec3 hue = rc / max(max(rc.r, max(rc.g, rc.b)), 1e-4);
+              float g0 = wGlyph(gi, fq, vec2(abs(dqx.x), 0.0), vec2(0.0, abs(dqy.y)));
+              refl = texture2D(tMirror, muv).rgb * 0.1 + mix(hue, cyan, 0.3) * (0.05 + 0.5 * t) * g0;
+            } else {
+              refl = vec3(0.05, 0.08, 0.1) * sky * 0.3 + cyan * glint * 0.5;
+            }
+            col = base + refl * mix(0.45, 1.0, smoothstep(0.0, 0.25, vUv.x));
+            // a few slow cyan glyphs drifting toward the outlet
+            vec2 gp = vec2(pl.x, pl.y - uTime * 0.12) / (vec2(0.3, 0.42) * lod);
+            float hp = h21(floor(gp) + lod * 7.0);
+            float gl = jGlyph(hp < 0.5 ? 17.0 : 14.0, gp, vec2(wx.x, wx.z) / (0.3 * lod), vec2(wy.x, wy.z) / (0.3 * lod), 0.6, vec2(0.0)) * step(hp, 0.05);
+            col += cyan * 0.8 * gl * (0.6 + 0.4 * sin(uTime * 1.7 + hp * 50.0));
+            // koi: glyph-scaled bodies, orange and white, circling slowly
+            vec2 dpx = dFdx(pl), dpy = dFdy(pl);
+            for (int i = 0; i < 5; i++) {
+              float fi = float(i), s = h21(vec2(fi, 4.2));
+              float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+              float a = uTime * (0.1 + 0.05 * s) * dir + fi * 1.7;
+              float rr = 1.1 + 1.4 * s + 0.25 * sin(uTime * 0.21 + fi);
+              vec2 ctr = vec2(cos(a) * rr, sin(a) * rr * 0.85 + 0.5);
+              vec2 hd = normalize(vec2(-sin(a) * rr, cos(a) * rr * 0.85) * dir);
+              vec2 d = pl - ctr;
+              float L = 0.8 + 0.35 * s;
+              float u = dot(d, -hd) / L;                                // 0 head .. 1 tail
+              if (u < -0.1 || u > 1.3) continue;
+              float v = dot(d, vec2(-hd.y, hd.x)) / L;
+              v += sin(u * 5.0 - uTime * 6.0 * (0.8 + s)) * 0.05 * u;     // the tail sways
+              float w = 0.26 * sqrt(clamp(u + 0.06, 0.0, 1.0)) * pow(clamp(1.0 - u, 0.0, 1.0), 0.9);
+              w = max(w, u > 0.88 ? 0.2 * (u - 0.88) / 0.37 : 0.0);        // tail fin
+              if (abs(v) > w || u > 1.25) continue;
+              vec2 kg = vec2(u * 8.0, v / 0.05);
+              float kh = h21(floor(kg) + fi * 9.1);
+              float kgi = kh < 0.3 ? 28.0 : kh < 0.55 ? 25.0 : kh < 0.75 ? 26.0 : kh < 0.9 ? 27.0 : 13.0;   // 8 o c 0 @
+              vec2 nx = vec2(-hd.y, hd.x) / (L * 0.05), ax = -hd * 8.0 / L;
+              float kgl = wGlyph(kgi, fract(kg), vec2(dot(dpx, ax), dot(dpx, nx)), vec2(dot(dpy, ax), dot(dpy, nx)));
+              float pat = step(0.5, vnoise(vec2(u * 3.5, v * 14.0) + fi * 11.0)) * step(0.15, s);
+              vec3 kc = mix(vec3(0.95, 0.9, 0.82), vec3(1.0, 0.3, 0.07), pat);
+              col = mix(col, kc * 0.08 + uWaterDeep, 0.6) + kc * (0.35 + 0.35 * (1.0 - u)) * kgl;
+            }
+          }
+          // churned white water where the fall lands
+          if (fk > 0.0) {
+            vec2 fg = vW.xz / (vec2(0.22, 0.3) * lod) + vec2(0.0, uTime * 1.5);
+            float hf = h21(floor(fg) + floor(uTime * 6.0 + h21(floor(fg)) * 3.0));
+            float fgl = jGlyph(hf < 0.3 ? 16.0 : hf < 0.5 ? 15.0 : hf < 0.7 ? 14.0 : 1.0, fg, vec2(wx.x, wx.z) / (0.22 * lod), vec2(wy.x, wy.z) / (0.3 * lod), 0.8, vec2(0.0));
+            col += vec3(0.8, 0.95, 1.0) * (fk * 0.18 + fgl * step(hf, 0.75 * fk) * 1.6 * fk);
+          }
+          // raindrops (coarser than look v1's) and rings
+          vec2 rg = vW.xz / (0.3 * lod);
+          float rh = h21(floor(rg) + 17.0), rc2 = uTime * (0.6 + rh * 0.5) + rh * 9.0, rag = fract(rc2);
+          if (h21(floor(rg) + floor(rc2) * 1.37) < uRain * 0.12) {
+            float rgi = rag < 0.25 ? 1.0 : rag < 0.5 ? 14.0 : rag < 0.75 ? 15.0 : 16.0;
+            col += cyan * 1.1 * (1.0 - rag) * wGlyph(rgi, fract(rg), vec2(wx.x, wx.z) / (0.3 * lod), vec2(wy.x, wy.z) / (0.3 * lod));
+          }
+          col += cyan * ring * 0.7;
+          // fog fades the water into the dark (the fog colour itself is far
+          // brighter than anything the composite leaves on screen)
+          gl_FragColor = vec4(mix(col, uFogColor * 0.12, clamp(f, 0.0, 1.0)), 1.0);
         }`,
     });
     const m = makeWaterMat(1.0);
@@ -403,24 +596,33 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     pg.rotateX(-Math.PI / 2);
     const puv = pg.attributes.uv, pp = pg.attributes.position;
     for (let k = 0; k < pp.count; k++) { const r = Math.hypot(pp.getX(k), pp.getZ(k)); puv.setXY(k, 0.5 * (1 - r / (POND.r + 0.5)), 0); }
-    const pond = new THREE.Mesh(pg, makeWaterMat(0.12));
+    const pond = new THREE.Mesh(pg, makeWaterMat(0.12, 1, 1));
     pond.position.set(POND.x, -0.29, POND.z);
     pond.userData.water = true;
+    // look v2: refresh the mirror once a frame, in the colour pass, while the
+    // camera is near enough for the reflection to matter (?mirror=0 turns it off)
+    const mirrorOff = /[?&]mirror=0/.test(location.search);
+    pond.onBeforeRender = (renderer, sc, camera) => {
+      if (rawUniforms.uMask.value > 0.5 || rawUniforms.uGlyphs.value < 0.5) return;
+      if (mirrorOff || camera.position.distanceTo(pond.position) > 45) { mirror.u.uMirrorOn.value = 0; return; }
+      mirror.render(renderer, sc, camera, pond.position, [pond, env.grass], env.fall && env.fall.parent !== sc ? [env.fall] : []);
+    };
     scene.add(pond);
 
     // the stream on the cliff top that feeds the fall
     const sg = new THREE.PlaneGeometry(2.4, 7, 1, 8);
     sg.rotateX(-Math.PI / 2);
-    const suv = sg.attributes.uv; for (let k = 0; k < suv.count; k++) suv.setX(k, suv.getX(k));
-    const stream = new THREE.Mesh(sg, makeWaterMat(1.4));
+    const stream = new THREE.Mesh(sg, makeWaterMat(1.4, 2.4));
     stream.position.set(CLIFF.x, heightAt(CLIFF.x, CLIFF.z - 5) + 0.04, CLIFF.z - 5.1);
     stream.userData.water = true;
     scene.add(stream);
     env.stream = stream;
 
-    // the waterfall: a curtain of foam glyphs pouring down the cliff face
+    // the waterfall: look v1, a curtain of foam glyphs pouring down the cliff
+    // face; look v2, a bright veil of falling streaks drawn over the composite
+    // (glyphFx), soft at the sides, with streak glyphs racing down it
     const top = heightAt(CLIFF.x, CLIFF.z - 1.7) - 0.05;
-    const fg = new THREE.PlaneGeometry(2.5, 1, 1, 12);
+    const fg = new THREE.PlaneGeometry(2.7, 1, 1, 12);
     const fp = fg.attributes.position;
     for (let k = 0; k < fp.count; k++) {
       const v = fp.getY(k) + 0.5;                       // 1 at the lip, 0 at the pond
@@ -428,28 +630,70 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       fp.setXYZ(k, fp.getX(k) * (1 + (1 - v) * 0.35), y, zz - CLIFF.z);
     }
     fg.computeVertexNormals();
-    const fall = new THREE.Mesh(fg, new THREE.ShaderMaterial({
-      uniforms: { uTime: SHARED.uTime, uFogDensity: SHARED.uFogDensity, uNight: SHARED.uNight },
+    const fallMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: SHARED.uTime, uFogDensity: SHARED.uFogDensity, uNight: SHARED.uNight, uLight: SHARED.uLight,
+        uGlyphs: rawUniforms.uGlyphs, tGlyphA: rawUniforms.tGlyphA, uGAN: rawUniforms.uGAN, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen, uMirror: { value: 0 } },
       side: THREE.DoubleSide,
       vertexShader: /* glsl */`varying vec2 vUv; varying float vDepth; varying vec3 vW;
         void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: /* glsl */`uniform float uTime, uFogDensity, uNight; varying vec2 vUv; varying float vDepth; varying vec3 vW;
+      fragmentShader: GFX_GLSL + /* glsl */`uniform float uTime, uFogDensity, uNight, uLight, uMirror; varying vec2 vUv; varying float vDepth; varying vec3 vW;
         float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h21(i), h21(i + vec2(1,0)), f.x), mix(h21(i + vec2(0,1)), h21(i + vec2(1,1)), f.x), f.y); }
         void main(){
-          // cells of white water racing downward; each flickers through o O 0
-          vec2 c = vec2(floor(vUv.x * 26.0), floor(vUv.y * 40.0 + uTime * 9.0));
-          float hh = h21(c), t = fract(uTime * 3.0 + hh);
-          float side = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
-          float foam = step(h21(c + floor(uTime * 3.0 + hh)), 0.42 + 0.3 * (1.0 - vUv.y)) * side;
-          float lines = smoothstep(0.55, 1.0, sin(vUv.x * 60.0 + hh * 3.0) * 0.5 + 0.5);
-          float br = (0.25 + 0.55 * lines + 0.3 * (1.0 - vUv.y)) * side;
           float f = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-          gl_FragColor = vec4(foam * (0.3 + 0.7 * t), 0.0, br, clamp(f, 0.0, 1.0));
+          if (uGlyphs < 0.5) {
+            // cells of white water racing downward; each flickers through o O 0
+            vec2 c = vec2(floor(vUv.x * 26.0), floor(vUv.y * 40.0 + uTime * 9.0));
+            float hh = h21(c), t = fract(uTime * 3.0 + hh);
+            float side = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+            float foam = step(h21(c + floor(uTime * 3.0 + hh)), 0.42 + 0.3 * (1.0 - vUv.y)) * side;
+            float lines = smoothstep(0.55, 1.0, sin(vUv.x * 60.0 + hh * 3.0) * 0.5 + 0.5);
+            float br = (0.25 + 0.55 * lines + 0.3 * (1.0 - vUv.y)) * side;
+            gl_FragColor = vec4(foam * (0.3 + 0.7 * t), 0.0, br, clamp(f, 0.0, 1.0));
+            return;
+          }
+          if (uMirror < 0.5 && gHidden()) discard;
+          float x = vUv.x, y = vUv.y;                       // y: 1 at the lip, 0 at the pond
+          // ragged, swaying sides
+          float xe = x + (vnoise(vec2(y * 5.0 - uTime * 0.9, 3.0)) - 0.5) * 0.16;
+          float side = smoothstep(0.0, 0.26, xe) * smoothstep(1.0, 0.74, xe);
+          // streaks: fine across the fall, long along it, racing down
+          float sp = uTime * 1.7;
+          float st = vnoise(vec2(xe * 36.0, y * 2.4 + sp)) * 0.5 + vnoise(vec2(xe * 75.0 + 5.0, y * 4.5 + sp * 1.4)) * 0.3
+                   + vnoise(vec2(xe * 12.0 + 9.0, y * 1.3 + sp * 0.7)) * 0.4;
+          st = smoothstep(0.3, 1.05, st);
+          vec3 col = vec3(0.62, 0.8, 1.0) * side * (0.12 + 1.1 * st * st) * smoothstep(0.0, 0.05, 1.0 - y);
+          // falling streak glyphs | : i . 0
+          vec2 g = vec2(x * 24.0, y * 30.0 + uTime * 9.0);
+          float ci = floor(g.x);
+          g.y += h21(vec2(ci, 2.0)) * 20.0 + uTime * 4.0 * h21(vec2(ci, 5.0));
+          float hc = h21(floor(g));
+          float gi = hc < 0.35 ? 18.0 : hc < 0.55 ? 3.0 : hc < 0.7 ? 23.0 : hc < 0.85 ? 1.0 : 27.0;
+          float on = step(hc, 0.1 + 0.45 * side * st);
+          col += vec3(0.85, 0.95, 1.0) * 1.5 * side * on * gGlyph(gi, fract(g));
+          // spray and mist where it lands
+          col += vec3(0.55, 0.7, 0.85) * side * smoothstep(0.3, 0.0, y) * 0.35;
+          gl_FragColor = vec4(col * (1.0 - clamp(f, 0.0, 1.0)), 1.0);
         }`,
-    }));
+    });
+    const fall = new THREE.Mesh(fg, fallMat);
+    // look v2 draws it additively over the composite (it is moved to the
+    // pass's fxScene); look v1 keeps it an opaque data surface
+    fall.onBeforeRender = (r, sc, cam) => {
+      const v2 = rawUniforms.uGlyphs.value > 0.5;
+      if (fallMat.transparent !== v2) { fallMat.transparent = v2; fallMat.depthWrite = !v2; fallMat.blending = v2 ? THREE.AdditiveBlending : THREE.NormalBlending; }
+      // in the pond's mirror it is depth-tested like any mesh (the hand-made
+      // test reads the main view's depth)
+      const inMirror = cam === mirror.cam;
+      fallMat.uniforms.uMirror.value = inMirror ? 1 : 0;
+      if (v2) fallMat.depthTest = inMirror;
+    };
     fall.position.set(CLIFF.x, 0, CLIFF.z);
     fall.userData.water = true;
+    fall.userData.glyphFx = true;
     scene.add(fall);
+    env.fall = fall;
   }
 
   // -- sky dome (raw) and stars
@@ -1093,22 +1337,41 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     });
   }
 
-  // -- spray from the waterfall (raw, additive)
+  // -- spray from the waterfall (raw, additive). Look v2 draws it over the
+  // composite (glyphFx): soft mist puffs rolling off the plunge pool and
+  // specks of spray as small glyphs
   {
-    const n = 260, a = new Float32Array(n * 4);
+    const n = 320, a = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) a.set([(rand() - 0.5) * 3.4, rand(), (rand() - 0.5) * 1.6, rand() * 10], i * 4);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     g.setAttribute('aS', new THREE.BufferAttribute(a, 4));
     const spray = new THREE.Points(g, rawMaterial(
-      /* glsl */`attribute vec4 aS; uniform float uTime; varying float vA; varying float vDepth;
-        void main(){ float t = fract(uTime * (0.35 + aS.y * 0.4) + aS.w);
-          vec3 p = vec3(aS.x * (1.0 + t * 0.8), t * (1.2 + aS.y * 1.6), aS.z + t * 1.4);
-          vA = (1.0 - t) * smoothstep(0.0, 0.1, t);
-          vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_PointSize = 2.0 + 40.0 / vDepth; gl_Position = projectionMatrix * mv; }`,
-      FOG_GLSL + /* glsl */` varying float vA; varying float vDepth;
+      /* glsl */`attribute vec4 aS; uniform float uTime; uniform float uGlyphs; uniform vec2 uScreen; varying float vA; varying float vDepth; varying float vKind; varying float vSeed;
+        void main(){
+          vSeed = fract(aS.w * 7.13);
+          vKind = uGlyphs > 0.5 && fract(aS.w * 3.7) < 0.35 ? 1.0 : 0.0;          // 1 = mist puff
+          float t = fract(uTime * (0.35 + aS.y * 0.4) * (vKind > 0.5 ? 0.3 : 1.0) + aS.w);
+          vec3 p = vKind > 0.5 ? vec3(aS.x * (0.7 + t * 0.9), 0.2 + t * (0.8 + aS.y * 1.4), aS.z * 1.5 + t * 2.4)
+                               : vec3(aS.x * (1.0 + t * 0.8), t * (1.2 + aS.y * 1.6), aS.z + t * 1.4);
+          vA = (1.0 - t) * smoothstep(0.0, vKind > 0.5 ? 0.3 : 0.1, t);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z;
+          float ppm = projectionMatrix[1][1] * uScreen.y * 0.5 / max(vDepth, 0.5);   // px per metre
+          gl_PointSize = uGlyphs < 0.5 ? 2.0 + 40.0 / vDepth : vKind > 0.5 ? min(220.0, (0.9 + 1.4 * t) * ppm) : clamp(0.13 * ppm, 4.0, 22.0);
+          gl_Position = projectionMatrix * mv; }`,
+      FOG_GLSL + GFX_GLSL + /* glsl */` varying float vA; varying float vDepth; varying float vKind; varying float vSeed;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
+          vec2 pc = gl_PointCoord;
+          float d = length(pc - 0.5);
+          if (uGlyphs > 0.5) {
+            if (d > 0.5 || gHidden()) discard;
+            float fog = 1.0 - clamp(1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth), 0.0, 1.0);
+            if (vKind > 0.5) { gl_FragColor = vec4(vec3(0.6, 0.74, 0.9) * vA * 0.09 * exp(-d * d * 14.0) * fog, 1.0); return; }
+            float gi = vSeed < 0.5 ? 1.0 : vSeed < 0.75 ? 2.0 : vSeed < 0.9 ? 3.0 : 14.0;   // . , : o
+            gl_FragColor = vec4(vec3(0.8, 0.92, 1.0) * vA * 1.3 * gGlyph(gi, vec2(pc.x, 1.0 - pc.y)) * fog, 1.0);
+            return;
+          }
+          if (d > 0.5) discard;
           gl_FragColor = vec4(vec3(0.75, 0.85, 1.0) * vA * (1.0 - d * 2.0) * (0.35 + 0.2 * uLight), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     spray.position.set(FOAM.x, -0.25, FOAM.y);
@@ -1116,7 +1379,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const glow = new THREE.PointLight(0xa8c0ff, 9, 16, 1.5);
     glow.position.set(FOAM.x, 1.6, FOAM.y + 1.2);
     scene.add(glow);
-    spray.userData.raw = true; spray.frustumCulled = false;
+    spray.userData.raw = true; spray.userData.glyphFx = true; spray.frustumCulled = false;
     scene.add(spray);
   }
 
