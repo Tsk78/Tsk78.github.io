@@ -661,7 +661,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           float x = vUv.x, y = vUv.y;                       // y: 1 at the lip, 0 at the pond
           // ragged, swaying sides
           float xe = x + (vnoise(vec2(y * 5.0 - uTime * 0.9, 3.0)) - 0.5) * 0.16;
-          float side = smoothstep(0.0, 0.26, xe) * smoothstep(1.0, 0.74, xe);
+          float side = smoothstep(0.0, 0.26, xe) * smoothstep(1.0, 0.74, xe) * mix(0.35, 1.0, smoothstep(0.0, 0.1, y));   // softer where it meets the pool
           // streaks: fine across the fall, long along it, racing down
           float sp = uTime * 1.7;
           float st = vnoise(vec2(xe * 36.0, y * 2.4 + sp)) * 0.5 + vnoise(vec2(xe * 75.0 + 5.0, y * 4.5 + sp * 1.4)) * 0.3
