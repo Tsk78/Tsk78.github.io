@@ -85,6 +85,10 @@ blockout stays if the model fails to load). Slot ids and model names:
 | jetty | `jetty` | (150, 176) | 1 | 0 (+Z points out over the water, east) | ferry |
 | ink | `inkhold` | (205, 342) | 58 | 270 (faces the valley) | skyline only |
 
+**Register your model** by adding its name to `models/index.json`
+(`"models": ["waystone", "hearthstead"]`); the world only fetches listed
+models, so unbuilt slots cause no 404s. Without an index it probes every slot.
+
 The terrain, the Mere, the rivers and Silverstair Falls are not models: they
 come from `js/geo.js` and `js/terrain.js`. Guild Row is one model for the
 whole crescent; its origin is the crescent centre (178, 230), and the plot

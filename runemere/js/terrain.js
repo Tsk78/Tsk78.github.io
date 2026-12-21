@@ -241,8 +241,8 @@ export class Terrain {
     const xs = axis(WORLD.w), ys = axis(WORLD.h);
     const nx = xs.length, ny = ys.length;
     const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3), aPath = new Float32Array(nx * ny), uv = new Float32Array(nx * ny * 2);
-    const c = new THREE.Color(), grass0 = new THREE.Color(0x56604f), grass1 = new THREE.Color(0x86906c), heath = new THREE.Color(0x8a7458),
-      rock = new THREE.Color(0x9aa0a6), flag = new THREE.Color(0xc9bc9c), earth = new THREE.Color(0x8a7458), cobble = new THREE.Color(0xa49a8a),
+    const c = new THREE.Color(), grass0 = new THREE.Color(0x4a5446), grass1 = new THREE.Color(0x76805f), heath = new THREE.Color(0x7a6650),
+      rock = new THREE.Color(0x60656b), flag = new THREE.Color(0xc9bc9c), earth = new THREE.Color(0x8a7458), cobble = new THREE.Color(0xa49a8a),
       shore = new THREE.Color(0x2a3a3a), bed = new THREE.Color(0x0d1518);
     const n = new THREE.Vector3();
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -284,7 +284,9 @@ export class Terrain {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    // no uv: surface glyphs then pick the plane each face points along (triplanar),
+    // so cliffs get upright glyphs instead of smears
+    void uv;
     geo.setAttribute('aPath', new THREE.BufferAttribute(aPath, 1));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
@@ -333,7 +335,7 @@ export class Terrain {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(ix); geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, waterMaterial({ kind: 1, cell: r.name === 'falls' ? 0.2 : 0.22, flow: r.flow, width: w * 2 }));
+      const m = new THREE.Mesh(geo, waterMaterial({ kind: 1, cell: 0.15, flow: r.flow, width: w * 2 }));
       m.material.side = THREE.DoubleSide;
       m.position.y = 0.02;
       grp.add(m);
@@ -418,8 +420,10 @@ function waterMaterial({ kind, cell, flow, width = 1, churn = 0, shore = [0, 0, 
         // cell grid: world xz for still water, (across, along) for flowing water
         vec2 q = uKind < 0.5 ? vW.xz * vec2(1.0, 1.0) : vec2(vUv.x * uWidth, vUv.y);
         // cells double in size with distance so a glyph stays about uCamPx wide
-        float mpp = max(length(dFdx(vW)), length(dFdy(vW)));
-        float lod = exp2(max(0.0, ceil(log2(uCamPx * mpp / uCell))));
+        // (geometric mean of the two screen directions: at grazing angles the
+        // depth direction alone would blow the cells up into long smears)
+        float mpp = sqrt(length(dFdx(vW)) * length(dFdy(vW)));
+        float lod = exp2(clamp(ceil(log2(uCamPx * mpp / uCell)), 0.0, 4.0));
         vec2 cs = vec2(uCell, uCell * 1.45) * lod;
         float t = uTime;
         vec2 gq = q / cs;

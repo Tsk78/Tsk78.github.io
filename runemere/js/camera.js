@@ -24,7 +24,9 @@ export class CameraRig {
   fovFor(f) { return this.portrait() ? f[1] : f[0]; }
   keyPose(key) {
     const k = CAM_KEYS[key];
-    const p = toWorld(k.p[0], k.p[1], 0); p.y = Math.max(k.p[2], this.terrain.heightAt(p.x, p.z) + 1.8);
+    // key heights are metres above the ground there (K0 cranes 2 -> 12 m over the
+    // approach); look-at heights are absolute
+    const p = toWorld(k.p[0], k.p[1], 0); p.y = this.terrain.heightAt(p.x, p.z) + Math.max(1.8, k.p[2]);
     const at = toWorld(k.at[0], k.at[1], k.at[2]);
     return { p, at, fov: this.fovFor(k.fov) };
   }

@@ -10,11 +10,11 @@ const C = (h) => new THREE.Color(h);
 // key frames: t, sky top, horizon, fog, ambient sky/ground and strength, key
 // light colour and strength, mist amount
 const KEYS = [
-  { t: 0.0, top: C(0x0b1020), hor: C(0x1d2540), fog: C(0x10131c), amb: [C(0x5a6a96), C(0x1a1612), 1.7], key: [C(0xb8c8ff), 2.0], fogD: 0.0060, mist: 0.75 },
-  { t: 0.3, top: C(0x05060d), hor: C(0x0e1020), fog: C(0x0a0b12), amb: [C(0x45507a), C(0x14110e), 1.45], key: [C(0xb8c8ff), 2.3], fogD: 0.0052, mist: 0.6 },
-  { t: 0.6, top: C(0x04040a), hor: C(0x0c0d18), fog: C(0x08090f), amb: [C(0x404a74), C(0x14110e), 1.4], key: [C(0xc0ceff), 2.5], fogD: 0.0050, mist: 0.6 },
-  { t: 0.8, top: C(0x070710), hor: C(0x151325), fog: C(0x12121c), amb: [C(0x4a4a70), C(0x16120f), 1.45], key: [C(0xb0b8e8), 1.8], fogD: 0.0075, mist: 1.0 },
-  { t: 1.0, top: C(0x2a3350), hor: C(0xe98a7a), fog: C(0x5a4a52), amb: [C(0xffd9a8), C(0x2a2018), 1.5], key: [C(0xffc890), 2.2], fogD: 0.0042, mist: 0.35 },
+  { t: 0.0, top: C(0x0b1020), hor: C(0x1d2540), fog: C(0x10131c), amb: [C(0x5a6a96), C(0x1a1612), 1.7], key: [C(0xb8c8ff), 2.0], fogD: 0.0024, mist: 0.75 },
+  { t: 0.3, top: C(0x05060d), hor: C(0x0e1020), fog: C(0x0a0b12), amb: [C(0x45507a), C(0x14110e), 1.45], key: [C(0xb8c8ff), 2.3], fogD: 0.0021, mist: 0.6 },
+  { t: 0.6, top: C(0x04040a), hor: C(0x0c0d18), fog: C(0x08090f), amb: [C(0x404a74), C(0x14110e), 1.4], key: [C(0xc0ceff), 2.5], fogD: 0.0020, mist: 0.6 },
+  { t: 0.8, top: C(0x070710), hor: C(0x151325), fog: C(0x12121c), amb: [C(0x4a4a70), C(0x16120f), 1.45], key: [C(0xb0b8e8), 1.8], fogD: 0.0030, mist: 1.0 },
+  { t: 1.0, top: C(0x2a3350), hor: C(0xe98a7a), fog: C(0x5a4a52), amb: [C(0xffd9a8), C(0x2a2018), 1.5], key: [C(0xffc890), 2.2], fogD: 0.0018, mist: 0.35 },
 ];
 const ease = (x) => x * x * (3 - 2 * x);
 
@@ -66,7 +66,7 @@ export class Sky {
           float h = rmHash(cid), h2 = rmHash(cid + 7.3);
           float star = step(0.955, h) * smoothstep(0.03, 0.2, el) * uNight;
           float tw = 0.6 + 0.4 * sin(uTime * (1.0 + h2 * 3.0) + h2 * 40.0);
-          float sg = uStarG[int(h2 * 3.99)];
+          float sg = uStarG[h2 < 0.5 ? 0 : h2 < 0.8 ? 1 : h2 < 0.95 ? 2 : 3];
           col += vec3(0.82, 0.85, 1.0) * star * tw * (0.35 + 0.65 * h2) * glyphG(sg, vec2(f.x, 1.0 - f.y), g) * 0.9;
           // the moon: a disc of letters (the clip's ASCII moon), 4 degrees across
           vec3 md = normalize(uMoon);

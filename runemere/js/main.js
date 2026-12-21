@@ -73,7 +73,7 @@ for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink']) if (params.has('sg' + 
 for (const [k, u] of Object.entries({ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' })) if (params.has(k)) ascii.mat.uniforms[u].value = +params.get(k);
 composer.addPass(ascii);
 const mist = params.get('mist') !== '0' ? new MistPass(camera, ascii.maskRT.depthTexture) : null;
-if (mist) { mist.uniforms.uFall.value = 0.16; mist.uniforms.uDen.value = 0.03; composer.addPass(mist); }
+if (mist) { mist.uniforms.uFall.value = 0.14; mist.uniforms.uDen.value = 0.014; composer.addPass(mist); }
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), mobile ? 0.6 : 0.9, 0.55, 1.0);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -126,7 +126,7 @@ scene.add(terrain.buildGround(params));
 // and stone); ?ground=screen gives it the composite's screen-space glyphs instead
 if (params.get('ground') !== 'screen' && SG.on.value) {
   terrain.ground.userData.ground = false;
-  surfaceGlyphs(terrain.ground.material, +(params.get('gcell') || 0.16), +(params.get('gden') || 0.8), terrain.ground);
+  surfaceGlyphs(terrain.ground.material, +(params.get('gcell') || 0.16), +(params.get('gden') || 0.55), terrain.ground);
 }
 window.__boot.ground = Math.round(performance.now() - tb); tb = performance.now();
 scene.add(terrain.buildWater());
@@ -421,7 +421,7 @@ function frame() {
   rig.update(dt, focusV, player.yaw, player.moving);
   sky.update(dt, focusV);
   if (grass) { grass.update(focusV); grass.uniforms.uBright.value = 0.55 + sky.hemi.intensity * 0.45; }
-  if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = Math.min(player.position.y, 6) - 1; mist.uniforms.uAmt.value = sky.mist; }
+  if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = 0.5; mist.uniforms.uAmt.value = sky.mist; }
   // landmark lights: embers until read, then lit (ignite over 1.2 s, flicker)
   for (const s of landmarks.list) for (const L of s.lights) {
     const lit = !L.ember || s.lit;
@@ -486,7 +486,7 @@ const intro = (async () => {
 await zone0;
 ascii.collect();
 const rest = landmarks.list.filter((s) => s.id !== 'A').map((s) => s.id);
-(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => ascii.collect()));
+(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => ascii.collect()), { timeout: 2500 });
 await intro;
 progress(1);
 if (params.has('at')) travelTo(params.get('at').toUpperCase());

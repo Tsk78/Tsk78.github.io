@@ -223,7 +223,14 @@ export class Landmarks {
 
   // probe models/<model>.json, then load the glb; keep the blockout on failure
   async loadModels(base, order) {
-    const slots = order ? order.map((id) => this.get(id)).filter(Boolean) : this.list;
+    // models/index.json lists the models that exist (no 404s for the rest);
+    // without it every slot's manifest is probed
+    if (this.available === undefined) {
+      const idx = await fetch(`${base}index.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      this.available = idx && Array.isArray(idx.models) ? new Set(idx.models) : null;
+    }
+    let slots = order ? order.map((id) => this.get(id)).filter(Boolean) : this.list;
+    if (this.available) slots = slots.filter((s) => this.available.has(s.model));
     for (const slot of slots) {
       try { await this.loadModel(slot, base); } catch (e) { console.warn('[runemere] model', slot.model, e.message || e); }
     }

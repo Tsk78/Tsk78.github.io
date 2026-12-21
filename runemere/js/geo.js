@@ -69,7 +69,7 @@ export const PLOTS = Array.from({ length: 8 }, (_, i) => {
   return { id: 'P' + (i + 1), x: ROW.cx + (ROW.r + 7) * Math.cos(r), y: ROW.cy + (ROW.r + 7) * Math.sin(r), angle: a };
 });
 
-// camera keys (§7.6): position, look-at, fov 16:9 / 9:16
+// camera keys (§7.6): position (z above the ground), look-at (z absolute), fov 16:9 / 9:16
 export const CAM_KEYS = {
   K0: { p: [55, 42, 2], at: [70, 60, 6], fov: [50, 64], note: 'intro crane, z 2 -> 12' },
   K1: { p: [78, 70, 9], at: [250, 170, 0], fov: [45, 60], note: 'the reveal through the arch' },
