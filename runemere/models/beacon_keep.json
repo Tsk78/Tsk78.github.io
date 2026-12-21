@@ -1,0 +1,321 @@
+{
+ "name": "Beacon Keep",
+ "id": "beacon_keep",
+ "stop": "F",
+ "section": "contact",
+ "file": "models/beacon_keep.glb",
+ "origin": [
+  428,
+  124,
+  33
+ ],
+ "scale": 1,
+ "yaw": 0,
+ "yawNote": "authored in plan orientation (+X east, glTF -Z north): banners and door on the west face toward the Mere, rookery east, stair turret NE",
+ "footprint": [
+  17.0,
+  13.0
+ ],
+ "height": 31.15,
+ "colliders": [
+  {
+   "min": [
+    -5.65,
+    0.0,
+    -5.65
+   ],
+   "max": [
+    5.65,
+    26.2,
+    5.65
+   ]
+  },
+  {
+   "min": [
+    3.7,
+    -0.3,
+    -8.3
+   ],
+   "max": [
+    8.3,
+    27.5,
+    -3.7
+   ]
+  },
+  {
+   "min": [
+    2.8,
+    0.195,
+    -9.15
+   ],
+   "max": [
+    9.15,
+    24.58,
+    -2.85
+   ]
+  },
+  {
+   "min": [
+    4.6,
+    -0.6,
+    -3.487
+   ],
+   "max": [
+    11.95,
+    9.63,
+    5.887
+   ]
+  },
+  {
+   "min": [
+    -6.9,
+    -0.3,
+    -1.8
+   ],
+   "max": [
+    -5.45,
+    0.45,
+    1.8
+   ]
+  },
+  {
+   "min": [
+    -1.848,
+    24.5,
+    -1.848
+   ],
+   "max": [
+    1.848,
+    31.198,
+    1.848
+   ]
+  }
+ ],
+ "anchors": {
+  "interact": [
+   -7.8,
+   0.0,
+   -0.0
+  ],
+  "lights": [
+   [
+    0.0,
+    29.7,
+    -0.0,
+    "#ff9a3c",
+    1.0
+   ],
+   [
+    0.0,
+    16.2,
+    5.6,
+    "#ffb050",
+    0.25
+   ],
+   [
+    -1.8,
+    16.2,
+    -5.6,
+    "#ffb050",
+    0.25
+   ],
+   [
+    7.3,
+    4.75,
+    5.65,
+    "#ffb050",
+    0.2
+   ]
+  ],
+  "lightNames": [
+   "beacon",
+   "keep_window_0",
+   "keep_window_1",
+   "rookery_window"
+  ],
+  "beacon": [
+   0.0,
+   29.7,
+   -0.0
+  ],
+  "banners": [
+   {
+    "node": "banner_S",
+    "top": [
+     -5.32,
+     22.4,
+     -2.6
+    ],
+    "width": 1.7,
+    "length": 6.0
+   },
+   {
+    "node": "banner_K",
+    "top": [
+     -5.32,
+     22.4,
+     2.6
+    ],
+    "width": 1.7,
+    "length": 6.0
+   }
+  ],
+  "ravenPerches": [
+   [
+    12.54,
+    7.163,
+    -1.17
+   ],
+   [
+    12.37,
+    7.82,
+    4.055
+   ],
+   [
+    6.105,
+    17.805,
+    1.0
+   ],
+   [
+    5.85,
+    10.678,
+    -3.34
+   ],
+   [
+    11.85,
+    6.72,
+    2.6
+   ],
+   [
+    11.85,
+    6.72,
+    1.2
+   ],
+   [
+    11.85,
+    6.72,
+    -0.2
+   ],
+   [
+    11.85,
+    7.82,
+    1.9
+   ],
+   [
+    11.85,
+    7.82,
+    0.5
+   ],
+   [
+    5.07,
+    26.22,
+    4.95
+   ],
+   [
+    5.07,
+    26.22,
+    1.65
+   ],
+   [
+    5.07,
+    26.22,
+    -1.65
+   ],
+   [
+    -5.07,
+    26.22,
+    -4.95
+   ],
+   [
+    -5.07,
+    26.22,
+    -1.65
+   ],
+   [
+    -5.07,
+    26.22,
+    1.65
+   ],
+   [
+    4.95,
+    26.22,
+    -5.07
+   ],
+   [
+    1.65,
+    26.22,
+    -5.07
+   ],
+   [
+    -1.65,
+    26.22,
+    -5.07
+   ],
+   [
+    -4.95,
+    26.22,
+    5.07
+   ],
+   [
+    -1.65,
+    26.22,
+    5.07
+   ],
+   [
+    1.65,
+    26.22,
+    5.07
+   ]
+  ],
+  "stairBottom": [
+   6.255,
+   0.615,
+   -3.413
+  ],
+  "stairTop": [
+   3.45,
+   24.58,
+   -5.8
+  ]
+ },
+ "nodes": {
+  "beacon_keep": "body: keep stone, slate, oak, planks, iron (one baked atlas)",
+  "beacon_coals": "emissive ember bed in the brazier: ember red (#5a1a10, low) until lit, then hearth-amber",
+  "beacon_flame": "three crossed flame cards (alpha blend, emissive): hide until the beacon is lit, or replace with a particle fire",
+  "banner_S / banner_K": "heraldic banners (red field, blackletter initial in bone, rune-gold border), double sided; sway them in wind",
+  "keep_window_*": "lit lancet panes of the watch room",
+  "rookery_window": "lit window in the rookery"
+ },
+ "glyph": {
+  "cell": 0.25,
+  "density": 0.7,
+  "material": "dressed stone",
+  "testCell": 0.03
+ },
+ "tris": 5258,
+ "trisBudget": 10000,
+ "bodyTris": 4762,
+ "ravens": {
+  "count": 24,
+  "trisEach": 120,
+  "note": "instanced at runtime (not in this glb); perches in anchors.ravenPerches"
+ },
+ "textures": {
+  "baseColor": 2048,
+  "normal": 2048,
+  "occlusion": 1024,
+  "heraldry": [
+   1024,
+   1920
+  ],
+  "glass": [
+   256,
+   640
+  ],
+  "flame": [
+   256,
+   512
+  ]
+ },
+ "bytes": 3125052
+}
