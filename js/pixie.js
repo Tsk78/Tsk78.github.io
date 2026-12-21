@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 
-// The guide: a pocket-sized pixie with blossom-coloured butterfly wings, a
-// soft halo, a sparkle trail and a little light of her own. She flies on a
+// The guide: a pocket-sized pixie with pale-gold butterfly wings, a small
+// warm halo, a sparkle trail and a little light of her own (warm, like the
+// lanterns, so she fits the amber and cyan palette but still reads as the guide). She flies on a
 // spring towards whatever target she is given, so she swoops, overshoots a
 // touch and settles rather than sliding.
 //
@@ -19,15 +20,16 @@ function canvasTex(size, draw) {
 }
 
 // one butterfly wing, root at the left edge middle: a big upper lobe and a
-// smaller lower one, pink at the root fading to violet, white veins
+// smaller lower one, cream at the root fading through pale gold to a faint
+// cyan edge, white veins
 function wingTex() {
   return canvasTex(256, (g, s) => {
     const lobe = (cx, cy, rx, ry, rot) => { g.beginPath(); g.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2); };
     const grad = g.createRadialGradient(0, s / 2, 4, 0, s / 2, s * 0.95);
-    grad.addColorStop(0, 'rgba(255,236,246,1)');
-    grad.addColorStop(0.35, 'rgba(255,160,214,0.95)');
-    grad.addColorStop(0.75, 'rgba(176,132,255,0.75)');
-    grad.addColorStop(1, 'rgba(120,180,255,0.0)');
+    grad.addColorStop(0, 'rgba(255,248,232,1)');
+    grad.addColorStop(0.35, 'rgba(255,214,150,0.9)');
+    grad.addColorStop(0.75, 'rgba(200,226,214,0.6)');
+    grad.addColorStop(1, 'rgba(140,220,230,0.0)');
     g.fillStyle = grad;
     lobe(s * 0.46, s * 0.33, s * 0.44, s * 0.27, -0.5); g.fill();
     lobe(s * 0.34, s * 0.7, s * 0.3, s * 0.2, 0.55); g.fill();
@@ -58,7 +60,7 @@ function glowTex(inner, outer) {
 function starTex() {
   return canvasTex(64, (g, s) => {
     const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.2, 'rgba(255,220,240,0.8)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.2, 'rgba(255,232,190,0.8)'); r.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = r; g.fillRect(0, 0, s, s);
     g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(s / 2, 4); g.lineTo(s / 2, s - 4); g.moveTo(4, s / 2); g.lineTo(s - 4, s / 2); g.stroke();
@@ -82,12 +84,12 @@ export class Pixie {
     // body: glowing head, slim torso and a petal skirt (unlit, brighter than
     // white so the bloom picks them up)
     const glow = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace), fog: false });
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), glow(3.2, 2.7, 2.4));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), glow(2.2, 2.0, 1.7));
     head.position.y = 0.075;
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), glow(2.6, 1.0, 1.9));
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), glow(2.0, 1.2, 0.45));
     hair.position.y = 0.082; hair.rotation.x = -0.35;
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.05, 4, 10), glow(2.8, 2.0, 2.4));
-    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.075, 12, 1, true), glow(2.4, 1.1, 2.2));
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.02, 0.05, 4, 10), glow(1.9, 1.6, 1.15));
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.075, 12, 1, true), glow(1.6, 1.4, 0.8));
     skirt.material.side = THREE.DoubleSide;
     skirt.position.y = -0.045;
     for (const m of [head, hair, torso, skirt]) { m.userData.clear = true; this.body.add(m); }
@@ -95,7 +97,7 @@ export class Pixie {
     // wings: two pairs on the back, each plane hinged at the spine
     const wtex = wingTex();
     // normal blending (additive vanishes against a bright sky), pushed past white so the bloom catches the edges
-    const wmat = new THREE.MeshBasicMaterial({ map: wtex, color: new THREE.Color().setRGB(1.7, 1.5, 1.8, THREE.LinearSRGBColorSpace), transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const wmat = new THREE.MeshBasicMaterial({ map: wtex, color: new THREE.Color().setRGB(1.35, 1.25, 1.1, THREE.LinearSRGBColorSpace), transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
     const wgeo = new THREE.PlaneGeometry(0.2, 0.2).translate(0.1, 0, 0);
     this.wings = [];
     for (const side of [-1, 1]) {
@@ -113,14 +115,14 @@ export class Pixie {
       }
     }
 
-    // halo, always facing the camera
-    this.halo = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9),
-      new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,240,250,0.9)', 'rgba(255,140,210,0.35)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    // halo, always facing the camera: small and warm, a lantern's glow rather than a pink cloud
+    this.halo = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5),
+      new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,246,226,0.55)', 'rgba(255,196,110,0.16)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     this.halo.userData.noMask = true;
     this.group.add(this.halo);
 
-    // her own light (soft pink, so she tints the ground at night)
-    this.light = new THREE.PointLight(0xff9fd6, 4, 6, 2);
+    // her own light (warm, so she tints the ground at night)
+    this.light = new THREE.PointLight(0xffd08a, 2.5, 5, 2);
     this.light.position.y = 0.05;
     this.group.add(this.light);
 
@@ -182,7 +184,7 @@ export class Pixie {
     this.halo.quaternion.copy(this.camera.quaternion);
     const pulse = 0.85 + 0.15 * Math.sin(t * 3.1);
     this.halo.scale.setScalar(pulse);
-    this.light.intensity = 3.5 + 1.2 * Math.sin(t * 3.1);
+    this.light.intensity = 2.2 + 0.7 * Math.sin(t * 3.1);
 
     // sparkles: more while flying
     this.spawnAcc += dt * (10 + speed * 14);
@@ -197,7 +199,7 @@ export class Pixie {
       this.tv[j + 2] = (Math.random() - 0.5) * 0.25 - this.vel.z * 0.08;
       this.tl[i] = 1;
     }
-    const pinks = [[1.0, 0.75, 0.9], [0.85, 0.75, 1.0], [1.0, 0.95, 0.8]];
+    const pinks = [[1.0, 0.82, 0.5], [0.8, 0.95, 1.0], [1.0, 0.95, 0.8]];   // gold, pale cyan, white
     for (let i = 0; i < TRAIL; i++) {
       const j = i * 3;
       if (this.tl[i] <= 0) { this.tc[j] = this.tc[j + 1] = this.tc[j + 2] = 0; continue; }

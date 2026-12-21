@@ -1468,14 +1468,14 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       /* glsl */`attribute float aPh; uniform float uTime; uniform float uGlyphs; varying float vA; varying float vDepth; varying float vPh;
         void main(){ vec3 p = position + vec3(sin(uTime * 0.4 + aPh), sin(uTime * 0.7 + aPh * 1.3) * 0.3, cos(uTime * 0.5 + aPh));
           vA = pow(max(0.0, sin(uTime * 1.2 + aPh * 3.0)), 3.0); vPh = aPh;
-          vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_PointSize = uGlyphs > 0.5 ? 5.0 + 70.0 / vDepth : 2.0 + 30.0 / vDepth; gl_Position = projectionMatrix * mv; }`,
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_PointSize = uGlyphs > 0.5 ? 6.0 + 85.0 / vDepth : 2.0 + 30.0 / vDepth; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + GFX_GLSL + /* glsl */` varying float vA; varying float vDepth; varying float vPh;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          if (uGlyphs > 0.5) {   // look v2: an amber '*' or '+' that winks on and off
+          if (uGlyphs > 0.5) {   // look v2: an amber '*' or '+' that winks on and off, bright enough to bloom
             if (gHidden()) discard;
             float g = gGlyph(fract(vPh * 0.37) < 0.5 ? 8.0 : 7.0, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y));
             if (g < 0.05 || vA < 0.01) discard;
-            gl_FragColor = vec4(vec3(1.7, 1.3, 0.45) * vA * uNight * g, 1.0); return;
+            gl_FragColor = vec4(vec3(2.7, 1.9, 0.5) * vA * uNight * g, 1.0); return;
           }
           float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
           gl_FragColor = vec4(vec3(0.6, 0.8, 1.6) * vA * uNight * (1.0 - d * 2.0), 1.0); }`,

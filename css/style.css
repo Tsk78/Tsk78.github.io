@@ -332,7 +332,7 @@ html.look-v2 .bgload::before { margin-right: 0.7em; }
   }
   html.look-v2 .bgload { top: calc(46px + env(safe-area-inset-top, 0px)); bottom: auto; left: calc(22px + env(safe-area-inset-left, 0px)); padding: 0; }
 }
-html.look-v2 .pixie-tip { border: 0; border-radius: 0; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.35) 70%, transparent); box-shadow: none; backdrop-filter: none; font: 500 11px var(--serif); letter-spacing: 0.22em; text-transform: uppercase; color: #ffdcef; text-shadow: var(--glow); padding: 8px 16px; }
+html.look-v2 .pixie-tip { border: 0; border-radius: 0; background: radial-gradient(closest-side, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.35) 70%, transparent); box-shadow: none; backdrop-filter: none; font: 500 11px var(--serif); letter-spacing: 0.22em; text-transform: uppercase; color: #ffe4bc; text-shadow: var(--glow); padding: 8px 16px; }
 html.look-v2 .pixie-tip:hover, html.look-v2 .pixie-tip:focus-visible { background: radial-gradient(closest-side, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.5) 70%, transparent); outline: none; text-decoration: underline; text-underline-offset: 5px; }
 
 /* key hints and the skip line: engraved letters, no pill */

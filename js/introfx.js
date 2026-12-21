@@ -100,6 +100,7 @@ export function createIntroFx(scene, SHARED) {
   let fadeTo = 0, fadeRate = 1;
   return {
     group,
+    glintMesh: glint,   // look v2 moves it in with the glyph effects, so it blooms
     // variant: 'Night' | 'Dawn' | 'Day' | 'Dusk' (DayNight.label)
     start({ variant, at, hilt }) {
       anchor.copy(at);
