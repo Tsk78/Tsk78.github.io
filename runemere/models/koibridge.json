@@ -1,0 +1,233 @@
+{
+  "id": "koibridge",
+  "name": "koi_bridge",
+  "file": "koi_bridge.glb",
+  "version": 1,
+  "source": "tools/kit",
+  "scale": 1,
+  "yaw": 0,
+  "offset": [
+    0,
+    -1.1,
+    0
+  ],
+  "snap": "table",
+  "footprint": {
+    "w": 10.0,
+    "d": 2.4
+  },
+  "colliders": [
+    {
+      "type": "box",
+      "center": [
+        -5.25,
+        -1.0,
+        0.0
+      ],
+      "size": [
+        1.5,
+        2.0,
+        3.8
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        5.25,
+        -1.0,
+        0.0
+      ],
+      "size": [
+        1.5,
+        2.0,
+        3.8
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        -4.0,
+        0.127,
+        0.0
+      ],
+      "size": [
+        2.0,
+        1.154,
+        2.4
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        -2.0,
+        0.655,
+        0.0
+      ],
+      "size": [
+        2.0,
+        0.802,
+        2.4
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        0.831,
+        0.0
+      ],
+      "size": [
+        2.0,
+        0.45,
+        2.4
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        2.0,
+        0.655,
+        0.0
+      ],
+      "size": [
+        2.0,
+        0.802,
+        2.4
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        4.0,
+        0.127,
+        0.0
+      ],
+      "size": [
+        2.0,
+        1.154,
+        2.4
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        1.075,
+        1.1
+      ],
+      "size": [
+        10.0,
+        2.15,
+        0.2
+      ]
+    },
+    {
+      "type": "box",
+      "center": [
+        0.0,
+        1.075,
+        -1.1
+      ],
+      "size": [
+        10.0,
+        2.15,
+        0.2
+      ]
+    }
+  ],
+  "walk": [],
+  "anchors": {
+    "interact": [
+      {
+        "id": "main",
+        "pos": [
+          0.0,
+          1.1,
+          1.5
+        ],
+        "radius": 10,
+        "label": "koi_bridge"
+      }
+    ],
+    "light": [
+      {
+        "id": "light0",
+        "pos": [
+          -4.75,
+          1.762,
+          0.55
+        ],
+        "color": "#ff9a3c",
+        "range": 14,
+        "intensity": 6,
+        "role": "lantern",
+        "note": "lantern: lit from the start"
+      },
+      {
+        "id": "light1",
+        "pos": [
+          4.75,
+          1.762,
+          0.55
+        ],
+        "color": "#ff9a3c",
+        "range": 14,
+        "intensity": 6,
+        "role": "lantern",
+        "note": "lantern: lit from the start"
+      }
+    ],
+    "camera": [
+      {
+        "id": "K4",
+        "pos": [
+          0.3,
+          3.1,
+          13.4
+        ],
+        "target": [
+          0.0,
+          0.6,
+          -2.0
+        ],
+        "fov": 40
+      }
+    ],
+    "guide": [
+      {
+        "id": "seat",
+        "pos": [
+          0.8,
+          2.112,
+          1.1
+        ]
+      }
+    ]
+  },
+  "extra": {
+    "river": {
+      "flow_dir": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "note": "flow direction (downstream, away from the falls); water surface about 0.95 m below the deck ends",
+      "water_y": -0.95,
+      "width": 6.0
+    },
+    "koi_template": "node KOI_0 (vertex colours, about 180 tris, nose along +X): clone x6 and animate on the GPU"
+  },
+  "nodes": null,
+  "glyph": {
+    "cell": 0.035,
+    "density": 0.7,
+    "emissive": 3,
+    "raw": [],
+    "skip": false
+  },
+  "tris": {
+    "main": 2384,
+    "total": 2384,
+    "koi_template": 183
+  }
+}
