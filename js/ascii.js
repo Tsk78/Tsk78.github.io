@@ -26,23 +26,25 @@ export const rawUniforms = {   // shared by all raw materials
   uGlyphs: { value: 0 }, tGlyphA: { value: null }, uGAN: { value: 1 }, tSceneDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) },
 };
 
-let ATLAS_TEX = null;
-function glyphAtlas() {
-  if (ATLAS_TEX) return ATLAS_TEX;
+const ATLAS_TEX = {};
+// weight 700 with bold strokes for the screen-space composite (glyphs 5-9 px
+// wide); weight 400 with hairline strokes for glyphs printed on surfaces
+function glyphAtlas(thin = false) {
+  const key = thin ? 'thin' : 'bold';
+  if (ATLAS_TEX[key]) return ATLAS_TEX[key];
   const n = ATLAS.length, s = 64;
   const c = document.createElement('canvas');
   c.width = n * s; c.height = s;
   const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `700 ${s * 0.92}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
+  g.font = `${thin ? 400 : 700} ${s * 0.92}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
   const e0 = GLYPHS.length + EXTRA.length;
   for (let i = 0; i < e0; i++) g.fillText(ATLAS[i], i * s + s / 2, s / 2 + s * 0.04);
   // outline strokes run edge to edge (corner to corner for the diagonals) so
-  // neighbouring cells join into one continuous line; bold, so they survive
-  // being drawn into a 5-9 px cell
+  // neighbouring cells join into one continuous line
   const pad = s * 0.03, L = [[0.5, pad, 0.5, s - pad], [pad, s - pad, s - pad, pad], [pad, pad, s - pad, s - pad], [pad, s * 0.86, s - pad, s * 0.86], [pad, s * 0.5, s - pad, s * 0.5]];
-  g.strokeStyle = '#fff'; g.lineWidth = s * 0.16; g.lineCap = 'butt';
+  g.strokeStyle = '#fff'; g.lineWidth = s * (thin ? 0.075 : 0.16); g.lineCap = 'butt';
   L.forEach(([x0, y0, x1, y1], k) => {
     const ox = (e0 + k) * s;
     g.beginPath(); g.moveTo(ox + (x0 === 0.5 ? s / 2 : x0), y0); g.lineTo(ox + (x1 === 0.5 ? s / 2 : x1), y1); g.stroke();
@@ -53,63 +55,99 @@ function glyphAtlas() {
   // mipmapped so thin strokes average down instead of being skipped in small
   // cells (look v2 samples with explicit gradients; the old look stays on level 0)
   t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
+  t.anisotropy = 4;
   t.colorSpace = THREE.NoColorSpace;
-  ATLAS_TEX = t;
+  ATLAS_TEX[key] = t;
   return t;
 }
 
 // ---------------------------------------------------------- surface glyphs
-// look v2, step 3: hero surfaces (the knight, landmarks) draw their glyphs in
-// their own object space, so characters stick to the armour and walls as
-// they move instead of swimming in a screen grid. Each fragment projects its
-// bind-pose position onto the plane its normal faces most, cuts that into
-// cells and draws the brightness-ramp glyph for its lit value, bone white on
-// black (saturated parts such as the cape keep their hue). The mask marks
-// these surfaces 'surface' so the composite leaves them as they are and only
-// adds outline strokes.
+// Hero surfaces (the knight, landmarks) print their glyphs in their own
+// space, so characters stick to the armour and stone as they move instead of
+// swimming in a screen grid. The lit surface stays visible underneath, dimmed
+// and partly desaturated, so form, carving and normal-map detail read through;
+// the glyphs sit on it like ink, in the surface's own colour pulled towards
+// bone. Glyphs follow the mesh UVs where the mesh has usable ones (cells keep
+// a fixed size in metres from a measured texel density), else the plane the
+// normal faces most (triplanar). The mask marks these surfaces 'surface' so
+// the composite leaves them as they are and only adds silhouette strokes.
+// SG.v = 2 brings back the earlier version (glyphs on black, bold, triplanar).
 export const SG = {
-  on: { value: 0 }, atlas: { value: null }, atlasN: { value: ATLAS.length }, count: { value: GLYPHS.length },
+  on: { value: 0 }, atlas: { value: null }, thin: { value: null }, atlasN: { value: ATLAS.length }, count: { value: GLYPHS.length },
   px: { value: 8 }, gain: { value: 4.0 }, black: { value: 0.07 }, bone: { value: new THREE.Color(0.80, 0.76, 0.66) },
+  v: { value: 3 }, base: { value: 0.36 }, ink: { value: 0.35 }, lift: { value: 1.15 }, fill: { value: 0.8 }, inkBr: { value: 1.3 },
 };
-export function surfaceGlyphs(mat, cell = 0.05, density = 1) {
+// metres per UV unit over a mesh (sqrt of 3D area / UV area), or 0 when its
+// UVs are missing, collapsed (palette textures) or wildly uneven
+export function uvDensity(mesh) {
+  const g = mesh.geometry, P = g.attributes.position, U = g.attributes.uv;
+  if (!P || !U) return 0;
+  const idx = g.index, n = idx ? idx.count : P.count;
+  const s = new THREE.Vector3(); mesh.updateWorldMatrix(true, false); mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), ua = new THREE.Vector2(), ub = new THREE.Vector2(), uc = new THREE.Vector2();
+  let A = 0, B = 0; const r = [];
+  const step = Math.max(1, Math.floor(n / 3 / 4000)) * 3;
+  for (let i = 0; i + 2 < n; i += step) {
+    const i0 = idx ? idx.getX(i) : i, i1 = idx ? idx.getX(i + 1) : i + 1, i2 = idx ? idx.getX(i + 2) : i + 2;
+    a.fromBufferAttribute(P, i0).multiply(s); b.fromBufferAttribute(P, i1).multiply(s); c.fromBufferAttribute(P, i2).multiply(s);
+    ua.fromBufferAttribute(U, i0); ub.fromBufferAttribute(U, i1); uc.fromBufferAttribute(U, i2);
+    const a3 = b.sub(a).cross(c.sub(a)).length() / 2;
+    const a2 = Math.abs((ub.x - ua.x) * (uc.y - ua.y) - (uc.x - ua.x) * (ub.y - ua.y)) / 2;
+    A += a3; B += a2; if (a3 > 1e-8) r.push(a2 / a3);
+  }
+  if (B < 1e-7 || A < 1e-8) return 0;
+  r.sort((x, y) => x - y);
+  const q1 = r[Math.floor(r.length * 0.2)], q3 = r[Math.floor(r.length * 0.8)];
+  if (!(q1 > 0) || q3 / q1 > 6) return 0;      // too uneven: glyph sizes would jump
+  return Math.sqrt(A / B);
+}
+export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
   if (!mat || mat.userData.sg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
-  SG.atlas.value = glyphAtlas();
-  mat.userData.sg = { value: cell }; mat.userData.sgd = { value: density };
+  SG.atlas.value = glyphAtlas(); SG.thin.value = glyphAtlas(true);
+  const mpu = mesh ? uvDensity(mesh) : 0;
+  mat.userData.sg = { value: cell }; mat.userData.sgd = { value: density }; mat.userData.sgu = { value: mpu };
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px });
-    sh.vertexShader = 'varying vec3 vSgP; varying vec3 vSgN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, tSgT: SG.thin, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px, uSgV: SG.v, uSgBase: SG.base, uSgInk: SG.ink, uSgMpu: mat.userData.sgu, uSgLift: SG.lift, uSgFill: SG.fill, uSgInkBr: SG.inkBr });
+    sh.vertexShader = 'varying vec3 vSgP; varying vec3 vSgN; varying vec2 vSgUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vSgP = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
-      vSgN = normal;`);
-    sh.fragmentShader = `uniform float uSgOn, uSgN, uSgCount, uSgGain, uSgBlack, uSgCell, uSgDen, uSgPx; uniform vec3 uSgBone; uniform sampler2D tSg;
-      varying vec3 vSgP; varying vec3 vSgN;
+      vSgN = normal; vSgUv = uv;`);
+    sh.fragmentShader = `uniform float uSgOn, uSgN, uSgCount, uSgGain, uSgBlack, uSgCell, uSgDen, uSgPx, uSgV, uSgBase, uSgInk, uSgMpu, uSgLift, uSgFill, uSgInkBr; uniform vec3 uSgBone; uniform sampler2D tSg, tSgT;
+      varying vec3 vSgP; varying vec3 vSgN; varying vec2 vSgUv;
 ` + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
       if (uSgOn > 0.5) {
+        bool v3 = uSgV > 2.5;
         vec3 outgoingLight = gl_FragColor.rgb;
         vec3 an = abs(vSgN);
-        vec2 suv = an.x > an.y && an.x > an.z ? vec2(vSgP.z * sign(vSgN.x), vSgP.y)
-                 : an.z > an.y ? vec2(-vSgP.x * sign(vSgN.z), vSgP.y) : vSgP.xz;
+        float plane = an.x > an.y && an.x > an.z ? 0.0 : an.z > an.y ? 1.0 : 2.0;
+        bool useUv = v3 && uSgMpu > 0.0;
+        vec2 suv = useUv ? vSgUv * uSgMpu
+                 : plane == 0.0 ? vec2(vSgP.z * sign(vSgN.x), vSgP.y)
+                 : plane == 1.0 ? vec2(-vSgP.x * sign(vSgN.z), vSgP.y) : vSgP.xz;
+        if (useUv) plane = 0.0;
         // cells grow in powers of two so a glyph stays about uSgPx device
-        // pixels wide on screen (like mip levels): far walls keep whole glyphs
-        // instead of averaging back into the shaded texture
+        // pixels wide on screen (like mip levels): far surfaces keep whole
+        // glyphs instead of averaging into noise
         float mpp = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
-        float sgLod = exp2(max(0.0, ceil(log2(uSgPx * mpp / uSgCell))));
+        // (v3 also halves them, up to twice, when the camera is very close)
+        float sgLod = exp2(max(v3 ? -2.0 : 0.0, ceil(log2(uSgPx * mpp / uSgCell))));
         vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);
         vec2 sf = fract(g);
         float lum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
         float lk = lum * uSgGain * 0.8, lv = lk / (1.0 + lk);
-        if (uSgDen > 0.999) lv = max(lv, 0.3);          // the hero never sinks into the dark
+        float hero = step(0.999, uSgDen);
+        if (hero > 0.5) lv = max(lv, 0.3);          // the hero never sinks into the dark
         // one glyph per cell (from a hash of the cell and its plane), so the
-        // characters stay whole; light sets only how bright they are
-        float plane = an.x > an.y && an.x > an.z ? 0.0 : an.z > an.y ? 1.0 : 2.0;
+        // characters stay whole; light picks the tier and the brightness
         float h = fract(sin(dot(floor(g) + plane * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
-        // three tiers by light (glyphs only break along two contours), mixing
-        // font glyphs with the atlas's line strokes (18 |, 19 /, 20 \\, 22 -)
-        // for a hatched, drawn look: '.:-' / '+=/\\' / '|X#%'
-        float tier = lv < 0.33 ? 0.0 : lv < 0.58 ? 1.0 : 2.0;
+        // three tiers by light, mixing font glyphs with the atlas's line
+        // strokes (18 |, 19 /, 20 \\, 22 -) for a hatched, drawn look
+        // v3: a square-root curve so shadowed faces still carry dim glyphs
+        float lt = v3 ? min(1.0, sqrt(lv) * uSgLift) : lv;
+        float tier = v3 ? (lt < 0.42 ? 0.0 : lt < 0.76 ? 1.0 : 2.0) : (lt < 0.33 ? 0.0 : lt < 0.58 ? 1.0 : 2.0);
         float gi;
-        if (uSgDen > 0.999) {
+        if (hero > 0.5) {
           // the hero mixes letters and digits in, like a printed figure: '.:i-' / '+=/soc' / '|X08&#'
           const float H0[4] = float[4](1.0, 3.0, 23.0, 22.0);
           const float H1[6] = float[6](7.0, 6.0, 19.0, 24.0, 25.0, 26.0);
@@ -118,25 +156,33 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1) {
         } else {
           float k = floor(h * 4.0);
           gi = tier == 0.0 ? (k < 1.0 ? 1.0 : k < 3.0 ? 3.0 : 22.0)
-             : tier == 1.0 ? (k < 1.0 ? 7.0 : k < 2.0 ? 6.0 : k < 3.0 ? 19.0 : 20.0)
+             : tier == 1.0 ? (k < 1.0 ? 7.0 : k < 2.0 ? 6.0 : k < 3.0 ? 19.0 : v3 ? 3.0 : 20.0)   // v3: no '\\' (it knits into chevrons with '/')
              : (k < 2.0 ? 18.0 : k < 3.0 ? 10.0 : 12.0);
         }
         vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);
-        float ga = textureGrad(tSg, auv, vec2(dFdx(g.x) / uSgN, -dFdx(g.y)), vec2(dFdy(g.x) / uSgN, -dFdy(g.y))).r;
-        ga *= smoothstep(uSgBlack, uSgBlack + 0.12, lv);
-        // sparser on big surfaces (landmarks): fewer cells carry a glyph, more so in shadow
+        vec2 gx = vec2(dFdx(g.x) / uSgN, -dFdx(g.y)), gy = vec2(dFdy(g.x) / uSgN, -dFdy(g.y));
+        float ga = v3 ? textureGrad(tSgT, auv, gx, gy).r : textureGrad(tSg, auv, gx, gy).r;
+        ga *= v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);
         float h2 = fract(h * 91.7 + 0.37);
-        ga *= step(h2, uSgDen * (0.4 + 0.6 * lv) + step(0.999, uSgDen));
         float mx = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
         vec3 hue = outgoingLight / max(mx, 1e-4);
         float sat = 1.0 - min(hue.r, min(hue.g, hue.b));
-        // palette: bone white; only strongly coloured parts (the cape, lit
-        // windows) keep their hue as accents
-        vec3 ink = mix(uSgBone, hue, 0.08 + 0.82 * smoothstep(0.5, 0.8, sat));
-        // the hero is bright; landmarks sit back in dimmer, higher-contrast greys
-        float hero = step(0.999, uSgDen);
-        float br = hero > 0.5 ? 0.45 + 1.1 * lv : 0.1 + 1.0 * lv * lv;
-        gl_FragColor.rgb = ink * (br * ga + 0.07 * lv * hero);   // faint fill gives the knight mass
+        if (v3) {
+          // some cells stay empty so the stone between reads; fewer in shadow
+          ga *= step(h2, mix(uSgFill + (1.0 - uSgFill) * lt, 1.0, hero) * min(1.0, uSgDen + 0.3));
+          // the lit surface underneath: dimmed, half desaturated
+          // (the hero keeps its colour; landmarks sit back, dimmer and greyer)
+          vec3 base = mix(vec3(lum), outgoingLight, hero > 0.5 ? 0.95 : 0.55) * uSgBase * (hero > 0.5 ? 1.0 : 0.72);
+          // ink: the surface's own colour pulled towards bone (strong colours keep their hue)
+          vec3 ink = mix(uSgBone, hue, uSgInk + 0.5 * smoothstep(0.45, 0.8, sat));
+          float br = (hero > 0.5 ? 0.3 + 0.9 * lt : 0.06 + 0.9 * lt * lt) * uSgInkBr;
+          gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;
+        } else {
+          ga *= step(h2, uSgDen * (0.4 + 0.6 * lv) + hero);
+          vec3 ink = mix(uSgBone, hue, 0.08 + 0.82 * smoothstep(0.5, 0.8, sat));
+          float br = hero > 0.5 ? 0.45 + 1.1 * lv : 0.1 + 1.0 * lv * lv;
+          gl_FragColor.rgb = ink * (br * ga + 0.07 * lv * hero);   // faint fill gives the knight mass
+        }
       }`);
   };
   const key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
@@ -165,7 +211,7 @@ const COMPOSITE = {
     #include <packing>
     uniform sampler2D tColor, tMask, tGlyph, tDepth;
     uniform vec2 uRes, uCell, uKCell; uniform float uCount, uAtlasN, uMono, uGain, uAll, uAllCell, uLevels; uniform vec3 uMonoCol, uWaterCol, uWaterDeep, uFog;
-    uniform float uLook, uRaw, uNear, uFar, uBlack, uEdgeT, uSky; uniform vec3 uBone;
+    uniform float uLook, uRaw, uNear, uFar, uBlack, uEdgeT, uSky, uSgV; uniform vec3 uBone;
     varying vec2 vUv;
     const float EDGE0 = ${GLYPHS.length + EXTRA.length}.0;   // atlas index of '|'
     // inverse view depth: linear in screen space across any plane, so its
@@ -339,8 +385,9 @@ const COMPOSITE = {
           inside *= step(0.25, mq) * step(mq, 0.35);
         }
         vec3 col = raw;
-        if (mpx > 0.315) inside = 0.0;                     // landmarks keep every outline (arches, wall tops)
-        if (ed.x > 0.0 && inside < 0.5) col = max(col, uBone * (mpx > 0.315 ? 0.6 : 0.95) * ed.x * glyph(ed.y, fract(px / uCell)));
+        if (mpx > 0.315 && uSgV < 2.5) inside = 0.0;      // v2: landmarks keep every outline (arches, wall tops)
+        // v3: the shaded stone carries the form, so only silhouettes get strokes, softer on landmarks
+        if (ed.x > 0.0 && inside < 0.5) col = max(col, uBone * (mpx > 0.315 ? (uSgV < 2.5 ? 0.6 : 0.45) : 0.95) * ed.x * glyph(ed.y, fract(px / uCell)));
         gl_FragColor = vec4(col, 1.0); return;
       }
       if (mpx < 0.25 && uLook > 0.5) { gl_FragColor = vec4(looked(raw, px, step(0.05, mpx), step(0.02, mpx) * step(mpx, 0.05), step(0.004, mpx) * step(mpx, 0.02)), 1.0); return; }
@@ -406,7 +453,7 @@ export class AsciiPass extends Pass {
     this.maskRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: true });
     this.maskRT.depthTexture = new THREE.DepthTexture(1, 1);   // look v2 reads it for edge glyphs
     this.mat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.clone(COMPOSITE.uniforms),
+      uniforms: Object.assign(THREE.UniformsUtils.clone(COMPOSITE.uniforms), { uSgV: SG.v }),
       vertexShader: COMPOSITE.vertexShader, fragmentShader: COMPOSITE.fragmentShader,
       depthTest: false, depthWrite: false,
     });

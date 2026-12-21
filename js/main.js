@@ -69,9 +69,11 @@ if (ascii.mat.uniforms.uLook.value > 0) {   // v2: bigger glyphs, the knight on 
   RIM.value = +(params.get('rim') ?? CONFIG.look2.rim);
   SG.on.value = params.get('sg') === '0' ? 0 : 1;   // glyphs drawn on the hero surfaces themselves
   SG.px.value = +(params.get('sgpx') || 8) * renderer.getPixelRatio();
+  if (params.has('sgv')) SG.v.value = +params.get('sgv');   // 2: the earlier surface glyphs (on black, bold, triplanar)
+  for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink']) if (params.has('sg' + k)) SG[k].value = +params.get('sg' + k);
 }
 // cell: glyph width in metres on that surface
-const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => surfaceGlyphs(x, cell, density)); }); };   // new look (black negative space, edge glyphs); compare with the default
+const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => surfaceGlyphs(x, cell, density, m)); }); };   // new look (black negative space, edge glyphs); compare with the default
 for (const k of ['black', 'edget', 'sky', 'gain']) if (params.has(k)) ascii.mat.uniforms[{ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' }[k]].value = +params.get(k);
 composer.addPass(ascii);
 // look v2: low mist from the depth buffer (off with ?mist=0)

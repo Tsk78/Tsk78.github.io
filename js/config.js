@@ -7,7 +7,7 @@ export const CONFIG = {
   // look v2: bigger glyphs so strokes read as characters, with the knight on a
   // finer grid of his own (CSS px) and a fresnel rim light on him
   look2: { cell: mobile ? 7 : 9, knightCell: mobile ? 4 : 4.5, rim: 2.2,
-    glyph: { knight: 0.05, landmark: 0.06 },
+    glyph: { knight: 0.03, landmark: 0.035 },
     // chase camera: lower and tighter on a longer lens, so the knight fills the frame
     cam: { fov: 30, fovP: 40, dist: 8.2, distP: 10.5, up: 1.55, upP: 2.0, lookY: 1.25, ahead: 1.2 } },   // glyph: surface glyph width in metres
   pixelRatio: Math.min(devicePixelRatio || 1, mobile ? 1 : 2),
