@@ -522,11 +522,11 @@ export async function buildWorld(scene, loader, quality, onProgress) {
               if (dqy.y < 0.0) fq.y = 1.0 - fq.y;
               float l = lum(rc) * 3.4;
               float lv = l / (1.0 + l);
-              float t = clamp((lv - 0.4) / 0.6, 0.0, 1.0);
+              float t = clamp((lv - 0.55) / 0.45, 0.0, 1.0);   // the sky stays dark; the fall, the moon and lit things print
               float gi = clamp(floor(pow(t, 1.2) * 13.0 + 0.5), 0.0, 13.0);
               vec3 hue = rc / max(max(rc.r, max(rc.g, rc.b)), 1e-4);
               float g0 = wGlyph(gi, fq, vec2(abs(dqx.x), 0.0), vec2(0.0, abs(dqy.y)));
-              refl = texture2D(tMirror, muv).rgb * 0.06 + mix(hue, cyan, 0.3) * 0.55 * t * g0;
+              refl = texture2D(tMirror, muv).rgb * 0.018 + mix(hue, cyan, 0.3) * 0.6 * sqrt(t) * g0;
             } else {
               refl = vec3(0.05, 0.08, 0.1) * sky * 0.3 + cyan * glint * 0.5;
             }
@@ -534,7 +534,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             // a few slow cyan glyphs drifting toward the outlet
             vec2 gp = vec2(pl.x, pl.y - uTime * 0.12) / (vec2(0.3, 0.42) * lod);
             float hp = h21(floor(gp) + lod * 7.0);
-            float gl = jGlyph(hp < 0.5 ? 17.0 : 14.0, gp, vec2(wx.x, wx.z) / (0.3 * lod), vec2(wy.x, wy.z) / (0.3 * lod), 0.6, vec2(0.0)) * step(hp, 0.05);
+            float gl = jGlyph(hp < 0.015 ? 17.0 : hp < 0.03 ? 14.0 : 1.0, gp, vec2(wx.x, wx.z) / (0.3 * lod), vec2(wy.x, wy.z) / (0.3 * lod), 0.45, vec2(0.0)) * step(hp, 0.05);
             col += cyan * 0.8 * gl * (0.6 + 0.4 * sin(uTime * 1.7 + hp * 50.0));
             // koi: glyph-scaled bodies, orange and white, circling slowly
             vec2 dpx = dFdx(pl), dpy = dFdy(pl);
@@ -566,10 +566,12 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           }
           // churned white water where the fall lands
           if (fk > 0.0) {
-            vec2 fg = vW.xz / (vec2(0.22, 0.3) * lod) + vec2(0.0, uTime * 1.5);
+            vec2 fg = vW.xz / (vec2(0.2, 0.26) * lod) + vec2(0.0, uTime * 1.5);
             float hf = h21(floor(fg) + floor(uTime * 6.0 + h21(floor(fg)) * 3.0));
-            float fgl = jGlyph(hf < 0.3 ? 16.0 : hf < 0.5 ? 15.0 : hf < 0.7 ? 14.0 : 1.0, fg, vec2(wx.x, wx.z) / (0.22 * lod), vec2(wy.x, wy.z) / (0.3 * lod), 0.8, vec2(0.0));
-            col += vec3(0.8, 0.95, 1.0) * (fk * 0.18 + fgl * step(hf, 0.75 * fk) * 1.6 * fk);
+            float fsc = 0.45 + 0.5 * fract(hf * 13.7);
+            vec2 fo = (vec2(fract(hf * 7.3), fract(hf * 3.9)) - 0.5) * (1.0 - fsc);
+            float fgl = jGlyph(hf < 0.08 ? 16.0 : hf < 0.2 ? 14.0 : hf < 0.35 ? 2.0 : 1.0, fg, vec2(wx.x, wx.z) / (0.2 * lod), vec2(wy.x, wy.z) / (0.26 * lod), fsc, fo);
+            col += vec3(0.8, 0.95, 1.0) * (fk * 0.1 + fgl * step(hf, 0.5 * fk) * 1.5 * fk);
           }
           // raindrops (coarser than look v1's) and rings
           vec2 rg = vW.xz / (0.3 * lod);
