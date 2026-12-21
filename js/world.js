@@ -522,11 +522,11 @@ export async function buildWorld(scene, loader, quality, onProgress) {
               if (dqy.y < 0.0) fq.y = 1.0 - fq.y;
               float l = lum(rc) * 3.4;
               float lv = l / (1.0 + l);
-              float t = clamp((lv - 0.3) / 0.7, 0.0, 1.0);
+              float t = clamp((lv - 0.4) / 0.6, 0.0, 1.0);
               float gi = clamp(floor(pow(t, 1.2) * 13.0 + 0.5), 0.0, 13.0);
               vec3 hue = rc / max(max(rc.r, max(rc.g, rc.b)), 1e-4);
               float g0 = wGlyph(gi, fq, vec2(abs(dqx.x), 0.0), vec2(0.0, abs(dqy.y)));
-              refl = texture2D(tMirror, muv).rgb * 0.1 + mix(hue, cyan, 0.3) * (0.05 + 0.5 * t) * g0;
+              refl = texture2D(tMirror, muv).rgb * 0.06 + mix(hue, cyan, 0.3) * 0.55 * t * g0;
             } else {
               refl = vec3(0.05, 0.08, 0.1) * sky * 0.3 + cyan * glint * 0.5;
             }
