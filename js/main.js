@@ -87,6 +87,7 @@ const worldGlyphs = () => {
   if (!SG.on.value || SG.v.value < 2.5 || params.get('sgall') === '0') return;
   FG.on.value = params.get('fg') === '0' ? 0 : 1;   // ground, grass, leaves and bark print their own glyphs (?fg=0: the old foliage look)
   for (const k of ['base', 'ink', 'gain', 'cell']) if (params.has('fg' + k)) FG[k].value = +params.get('fg' + k);
+  for (const [k, u] of [['leaf', 'leafBase'], ['bark', 'barkBase']]) if (params.has('fg' + k)) FG[u].value = +params.get('fg' + k);
   scene.traverse((m) => {
     const u = m.userData;
     if (FG.on.value && m.isMesh && u.ground) { foliageGlyphs(m.material, 'ground'); return; }
