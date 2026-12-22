@@ -51,7 +51,7 @@ export const NODES = [
   { x: 18, z: 8 },      // 9 church               (MyLifeOS)
   bEnd(-1),             // 10 west end of the bridge
   bEnd(1),              // 11 east end of the bridge
-  { x: 5.6, z: -16.4 }, // 12 pond shore, under the waterfall
+  { x: 3.8, z: -14.4 }, // 12 pond, seen over the fort's east wall (5.6, -16.4 was inside the wall)
 ];
 const EDGES = [[0, 1, 0], [1, 2, 0], [1, 3, 1.2], [1, 4, -1.2], [3, 5, 1.5], [3, 6, -1.5], [4, 7, 0.8], [4, 10, -0.6], [10, 8, 0], [8, 11, 0], [11, 9, 1.0], [2, 12, -2.8]];
 
