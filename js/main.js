@@ -299,7 +299,7 @@ function clearAlong(p) {
 // way. The clamp moves in fast (25 m/s, so a post or trunk crossing the view
 // is a quick zoom, not a jump) and lets out at 4 m/s; when it brings the
 // camera close it lifts it over his head instead of into it.
-let clampLen = Infinity;
+let clampLen = Infinity, clampLift = 0;
 function keepCameraClear(pos, dt = 0) {
   if (!knight || !colliders.length) return;
   const best = clearAlong(pos), len = pos.distanceTo(_head);
@@ -307,16 +307,18 @@ function keepCameraClear(pos, dt = 0) {
   const want = best >= len ? len : Math.max(0.45, best - 0.35);
   clampLen = want < clampLen ? Math.max(want, Math.min(clampLen, len) - dt * 25) : Math.min(want, clampLen + dt * 4);
   camRig.blocked = want < len - 0.5;
-  if (clampLen >= len) return;
-  const L = clampLen;
-  pos.copy(_head).addScaledVector(_dir, L);
-  if (L < 2.2) {
-    let lift = (2.2 - L) * 1.8;
-    camRay.set(pos, camera.up); camRay.near = 0; camRay.far = lift + 0.4;
-    const hit = camRay.intersectObjects(colliders, false)[0];
-    if (hit) lift = Math.max(0, hit.distance - 0.4);
-    pos.y += lift;
+  let lift = 0;
+  if (clampLen < len) {
+    pos.copy(_head).addScaledVector(_dir, clampLen);
+    if (clampLen < 2.2) {
+      lift = (2.2 - clampLen) * 1.8;
+      camRay.set(pos, camera.up); camRay.near = 0; camRay.far = lift + 0.4;
+      const hit = camRay.intersectObjects(colliders, false)[0];
+      if (hit) lift = Math.max(0, hit.distance - 0.4);
+    }
   }
+  clampLift += Math.max(-dt * 8, Math.min(dt * 8, lift - clampLift));   // eased, so a flickering hit cannot pop it
+  pos.y += clampLift;
 }
 
 // When a building, wall, rock or tree crown is between the knight and the
