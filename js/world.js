@@ -889,6 +889,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   }
 
   // wooded hills: stands of pine inside the valley and a ring of forest on its rim
+  const treeCanopies = [];   // the crowns as spheres, for the camera (see plantForest)
   const forest = [[-19, -10], [-21.5, -1.5], [-18.5, 15], [-7, -18.5], [19, -18], [22.5, -11], [25, 1.5], [24, 17], [-9, 22], [18, 22], [-14.5, 19.5]];
   for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, rr = 29 + rand() * 6; forest.push([Math.sin(a) * rr / 0.8, Math.cos(a) * rr - 4.3]); }
   if (TEX_ON) {
@@ -912,8 +913,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       broad.push({ x, y: heightAt(x, z) - 0.05, z, h: 4.2 + rand() * 2.0 });
       obstacles.push({ x, z, r: 0.7 });
     }
-    plantForest(scene, [['Pine Medium', 101, 9], ['Pine Medium', 2207, 9], ['Pine Large', 31, 10]], pines, rand);
-    plantForest(scene, [['Oak Medium', 77, 6], ['Aspen Medium', 9, 6], ['Oak Medium', 1234, 6]], broad, rand);
+    plantForest(scene, [['Pine Medium', 101, 9], ['Pine Medium', 2207, 9], ['Pine Large', 31, 10]], pines, rand, treeCanopies);
+    plantForest(scene, [['Oak Medium', 77, 6], ['Aspen Medium', 9, 6], ['Oak Medium', 1234, 6]], broad, rand, treeCanopies);
   } else {
     for (const [x, z] of forest) await place(rand() < 0.5 ? 'trees_A_medium' : 'trees_B_medium', x, z, { s: 3.2, rot: rand() * 6.28, obstacle: 3.2 });
     for (let i = 0; i < 26; i++) {
@@ -1141,7 +1142,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       }
       obstacles.push({ x, z, r: 0.7 });
     }
-    plantForest(scene, [['Oak Medium', 5, 5.5, 'assets/tex/blossom.png'], ['Oak Medium', 61, 5.5, 'assets/tex/blossom.png'], ['Aspen Medium', 17, 5.5, 'assets/tex/blossom.png']], spots, rand);
+    plantForest(scene, [['Oak Medium', 5, 5.5, 'assets/tex/blossom.png'], ['Oak Medium', 61, 5.5, 'assets/tex/blossom.png'], ['Aspen Medium', 17, 5.5, 'assets/tex/blossom.png']], spots, rand, treeCanopies);
   }
   for (const [side, z] of TEX_ON ? [] : cherrySpots) {
     const x = riverX(z) + side * (RIVER_HW + 3.4);
@@ -1553,7 +1554,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   return {
     graph, obstacles, stops, clickables, ground, buildingAt, weather, textured: TEX_ON,
-    canopies: blossomPts,   // blossom spheres { c, r }: the camera keeps its view out of them
+    canopies: [...blossomPts, ...treeCanopies],   // crowns as spheres { c, r }: the camera keeps its view out of them
     more: moreProps,
     env: Object.assign(env, { hemi, key: moon, lamp: flameMat.userData.lamp, flameMat, ground }),
     update(dt, t) { SHARED.uTime.value = t; updaters.forEach((u) => u(dt, t)); },

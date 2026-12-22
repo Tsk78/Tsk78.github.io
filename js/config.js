@@ -8,8 +8,12 @@ export const CONFIG = {
   // finer grid of his own (CSS px) and a fresnel rim light on him
   look2: { cell: mobile ? 7 : 9, knightCell: mobile ? 4 : 4.5, rim: 2.2,
     glyph: { knight: 0.03, landmark: 0.035 },
-    // chase camera: lower and tighter on a longer lens, so the knight fills the frame
-    cam: { fov: 30, fovP: 40, dist: 8.2, distP: 10.5, up: 1.55, upP: 2.0, lookY: 1.25, ahead: 1.2 },
+    // chase camera: close and looking down on the knight (dist from the pivot at
+    // his chest, pitch in degrees; P = portrait). stop: the wider, lower shot
+    // when a card is open (dist as a factor; toward: how far the pivot moves
+    // towards the building)
+    cam: { fov: 34, fovP: 44, dist: 6.3, distP: 8.0, pitch: 34, pitchP: 40, lookY: 1.0, ahead: 0.5,
+      stop: { dist: 1.6, distP: 1.5, pitch: 20, pitchP: 26, lookY: 1.7, toward: 0.3 } },
     // bloom: the threshold sits just above the brightest bone-white glyphs, so
     // lanterns, sparks, glints and fireflies glow and the ink stays crisp
     bloom: { threshold: 1.1, radius: 0.6, strength: 0.85 } },   // glyph: surface glyph width in metres
