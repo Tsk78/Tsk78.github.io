@@ -12,8 +12,8 @@ export const CONFIG = {
     // his chest, pitch in degrees; P = portrait). stop: the wider, lower shot
     // when a card is open (dist as a factor; toward: how far the pivot moves
     // towards the building)
-    cam: { fov: 34, fovP: 44, dist: 7.0, distP: 8.0, pitch: 34, pitchP: 40, lookY: 1.0, ahead: 0.5,
-      stop: { dist: 1.6, distP: 1.5, pitch: 20, pitchP: 26, lookY: 2.2, toward: 0.4 } } },   // glyph: surface glyph width in metres
+    cam: { fov: 34, fovP: 44, dist: 6.3, distP: 8.0, pitch: 34, pitchP: 40, lookY: 1.0, ahead: 0.5,
+      stop: { dist: 1.6, distP: 1.5, pitch: 20, pitchP: 26, lookY: 1.7, toward: 0.3 } } },   // glyph: surface glyph width in metres
   pixelRatio: Math.min(devicePixelRatio || 1, mobile ? 1 : 2),
   quality: mobile
     ? { grass: 45000, blossom: 240, petals: 260, shadow: 1024, terrainSeg: 140 }
