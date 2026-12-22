@@ -190,7 +190,7 @@ function chaseParams() {
   chase.R = R * (1 + ((P ? st.distP : st.dist) ?? 1) * w - w);
   chase.pitch = THREE.MathUtils.degToRad(pt + (sp - pt) * w);
   chase.ahead = lc.ahead * (1 - w);
-  const k = knight.group.position, t = (st.toward ?? 0) * w;
+  const k = knight.group.position, t = (st.toward ?? 0) * w * Math.max(0, 1 - Math.abs(chase.altYaw) / 0.8);   // (swung aside, keep him central)
   chase.pivot.set(k.x + (chase.bx - k.x) * t, k.y + lc.lookY + ((st.lookY ?? lc.lookY) - lc.lookY) * w, k.z + (chase.bz - k.z) * t);
 }
 // the camera at the full chase distance, swung yawOff round the pivot,
@@ -353,6 +353,15 @@ function spotClear(i) {
   if (inBuilding(_cand.x, _cand.z)) { spotRatio = 0; return false; }
   spotRatio = clearAlong(_cand) / _cand.distanceTo(_head);
   if (throughCanopy(_cand)) spotRatio = Math.min(spotRatio, 0.5);
+  // and his body, not just his head: one ray from the waist
+  if (spotRatio >= 0.92) {
+    const k = knight.group.position;
+    _o.set(k.x, k.y + 0.8, k.z); _dir.subVectors(_cand, _o);
+    const len = _dir.length(); _dir.divideScalar(len);
+    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = len;
+    const hit = camRay.intersectObjects(colliders, false)[0];
+    if (hit && hit.distance < len * 0.85) spotRatio = Math.min(spotRatio, 0.9);
+  }
   return spotRatio >= 0.92;
 }
 function findClearTarget(dt) {
