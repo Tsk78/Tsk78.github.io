@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mixed } from './palette.js';
 
 // The guide: a pocket-sized pixie with pale-gold butterfly wings, a small
 // warm halo, a sparkle trail and a little light of her own (warm, like the
@@ -122,7 +123,7 @@ export class Pixie {
     this.group.add(this.halo);
 
     // her own light (warm, so she tints the ground at night)
-    this.light = new THREE.PointLight(0xffd08a, 2.5, 5, 2);
+    this.light = new THREE.PointLight(mixed('gold', 'bone', 0.45), 2.5, 5, 2);   // warm pale gold
     this.light.position.y = 0.05;
     this.group.add(this.light);
 

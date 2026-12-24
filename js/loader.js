@@ -72,9 +72,9 @@
       const v = y / H;
       for (let x = 0; x < W; x++) {
         const u = x / W, th = B[(y & 3) * 4 + (x & 3)];
-        // sky: navy to violet to a pink band at the horizon
-        let r = 0.03 + 0.22 * v * v, gg = 0.03 + 0.06 * v, b = 0.12 + 0.2 * v;
-        if (v > 0.4) { const k = Math.min(1, (v - 0.4) * 3.2); r += 0.5 * k; gg += 0.16 * k; b += 0.12 * k; }   // warm band at the horizon
+        // sky (palette): indigo to haze, with a vermilion-amber afterglow at the horizon
+        let r = 0.04 + 0.12 * v * v, gg = 0.05 + 0.1 * v, b = 0.09 + 0.14 * v;
+        if (v > 0.4) { const k = Math.min(1, (v - 0.4) * 3.2); r += 0.52 * k; gg += 0.2 * k; b += 0.07 * k; }   // warm band at the horizon
         // stars
         const hs = hash(x, y);
         if (hs > 0.996 && v < 0.6) { const tw = 0.6 + 0.4 * Math.sin(t * 3 + hs * 900); r += tw; gg += tw; b += tw; }
@@ -121,11 +121,11 @@
     for (const side of [-1, 1]) {
       for (let k = 0; k < 26; k++) {
         const a = (k / 26) * 6.28, wx = Math.round((fx * W) + side * (3 + 3 * Math.cos(a)) * (0.5 + 0.5 * flap)), wy = Math.round(fy * H - 2 + 2.2 * Math.sin(a));
-        put(d, wx, wy, 255, 170, 225);
+        put(d, wx, wy, 255, 207, 90);   // palette gold
       }
     }
-    for (const p of petals) put(d, Math.round(p.x * W), Math.round(p.y * H), 255, 160, 200, p.s > 1 ? 2 : 1);
-    for (const s of sparks) if (s.life > 0 && hash(s.x * 999, t * 10) < s.life + 0.2) put(d, Math.round(s.x * W), Math.round(s.y * H), 255, s.pink ? 150 : 230, s.pink ? 210 : 245);
+    for (const p of petals) put(d, Math.round(p.x * W), Math.round(p.y * H), 230, 171, 145, p.s > 1 ? 2 : 1);   // palette blossom
+    for (const s of sparks) if (s.life > 0 && hash(s.x * 999, t * 10) < s.life + 0.2) put(d, Math.round(s.x * W), Math.round(s.y * H), s.pink ? 230 : 232, s.pink ? 171 : 220, s.pink ? 145 : 196);   // blossom / bone
     g.putImageData(img, 0, 0);
     if (!still) requestAnimationFrame(frame);
     else setTimeout(() => requestAnimationFrame(frame), 400);   // still scene, but keep the lanterns and message current

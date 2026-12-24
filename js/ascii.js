@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { lin, mixed } from './palette.js';
 
 // ASCII pass. Chosen surfaces (the river and the knight) get full glyph
 // treatment; everything else is posterised with an ordered dither under a
@@ -87,8 +88,8 @@ function glyphAtlas(thin = false, line = 0) {
 // SG.v = 2 brings back the earlier version (glyphs on black, bold, triplanar).
 export const SG = {
   on: { value: 0 }, atlas: { value: null }, thin: { value: null }, atlasN: { value: ATLAS.length }, count: { value: GLYPHS.length },
-  px: { value: 8 }, gain: { value: 4.0 }, black: { value: 0.07 }, bone: { value: new THREE.Color(0.80, 0.76, 0.66) },
-  v: { value: 3 }, base: { value: 0.36 }, ink: { value: 0.35 }, lift: { value: 1.15 }, fill: { value: 0.8 }, inkBr: { value: 1.3 },
+  px: { value: 8 }, gain: { value: 4.0 }, black: { value: 0.07 }, bone: { value: lin('bone') },
+  v: { value: 3 }, base: { value: 0.25 }, ink: { value: 0.35 }, lift: { value: 1.15 }, fill: { value: 0.8 }, inkBr: { value: 1.3 },
 };
 // metres per UV unit over a mesh (sqrt of 3D area / UV area), or 0 when its
 // UVs are missing, collapsed (palette textures) or wildly uneven
@@ -333,8 +334,8 @@ const EDGE_PASS = {
 // The mask marks these 'fg' (0.22, drawn like 'clear'), so the composite
 // leaves them as they are. The grass draws its own glyph blades (world.js).
 export const FG = {
-  on: { value: 0 }, cell: { value: 0.16 }, base: { value: 0.5 }, ink: { value: 1.0 }, gain: { value: 3.0 },
-  leafBase: { value: 0.6 }, barkBase: { value: 0.32 }, bark: { value: new THREE.Color(0.62, 0.4, 0.24) },
+  on: { value: 0 }, cell: { value: 0.16 }, base: { value: 0.18 }, ink: { value: 1.0 }, gain: { value: 3.0 },
+  leafBase: { value: 0.22 }, barkBase: { value: 0.18 }, grass: { value: 0.55 }, bark: { value: mixed('bone', 'ember', 0.3).multiplyScalar(0.62) },   // sepia: bone warmed towards ember
 };
 export function foliageGlyphs(mat, kind, mesh = null) {
   if (!mat || mat.userData.fg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
@@ -386,7 +387,7 @@ export function foliageGlyphs(mat, kind, mesh = null) {
         float gi = road > 0.5 ? (k < 1.0 ? 1.0 : k < 2.0 ? 3.0 : k < 3.0 ? 5.0 : k < 4.0 ? 6.0 : k < 5.0 ? 14.0 : 17.0)
                               : (k < 2.0 ? 1.0 : k < 3.0 ? 2.0 : k < 4.0 ? 4.0 : k < 5.0 ? 19.0 : 17.0);
         float ga = fgGlyph(gi, g) * step(h2, mix(0.45 + 0.35 * lt, 0.85, road)) * smoothstep(0.04, 0.16, lt);
-        vec3 base = mix(vec3(lum), lit, 0.6) * uFgBase;
+        vec3 base = mix(vec3(lum), lit, 0.45) * uFgBase;
         vec3 ink = mix(uSgBone, hue, mix(0.55, 0.3, road)) * (0.12 + 0.95 * lt * lt + 0.1 * road) * uFgInk;
         // the road's edge: a faint drawn line where the path fades into grass
         float pe = 1.0 - smoothstep(0.6, 1.8, abs(vPath - 0.5) / max(fwidth(vPath), 1e-5));
@@ -402,7 +403,8 @@ export function foliageGlyphs(mat, kind, mesh = null) {
         float gi = lt < 0.45 ? (k < 2.0 ? 2.0 : k < 4.0 ? 19.0 : 20.0) : (k < 1.0 ? 19.0 : k < 2.0 ? 20.0 : k < 3.0 ? 18.0 : k < 4.0 ? 23.0 : 17.0);
         float ga = fgGlyph(gi, g) * step(h2, 0.5 + 0.4 * lt) * smoothstep(0.06, 0.2, lt);
         vec3 ink = mix(hue, uSgBone, 0.35) * (0.12 + 1.1 * lt * lt) * uFgInk;
-        gl_FragColor.rgb = lit * uFgLeafBase * (1.0 - 0.5 * ga) + ink * ga;
+        // (the leaf under the strokes: half desaturated, so foliage stays quiet and the accents carry the colour)
+        gl_FragColor.rgb = mix(vec3(lum), lit, 0.55) * uFgLeafBase * (1.0 - 0.5 * ga) + ink * ga;
       #else
         // bark: dark wood under sepia contour hatching. The UVs run around the
         // branch (u) and along each section (v), so a stretched Voronoi of
@@ -438,17 +440,17 @@ const COMPOSITE = {
   uniforms: {
     tColor: { value: null }, tMask: { value: null }, tGlyph: { value: null },
     uRes: { value: new THREE.Vector2(1, 1) }, uCell: { value: new THREE.Vector2(8, 12) }, uKCell: { value: new THREE.Vector2(4, 6) },
-    uCount: { value: GLYPHS.length }, uMono: { value: 0 }, uMonoCol: { value: new THREE.Color(1.0, 0.62, 0.12) },
+    uCount: { value: GLYPHS.length }, uMono: { value: 0 }, uMonoCol: { value: lin('amber') },   // the 'Amber' palette button
     uGain: { value: 3.4 }, uAtlasN: { value: ATLAS.length },
-    uWaterCol: { value: new THREE.Color(0.62, 0.76, 1.0) }, uWaterDeep: { value: new THREE.Color(0.006, 0.014, 0.04) },
-    uFog: { value: new THREE.Color(0.03, 0.04, 0.08) },
+    uWaterCol: { value: lin('teal') }, uWaterDeep: { value: lin('tealDeep') },
+    uFog: { value: lin('indigo') },
     uAll: { value: 0.9 }, uAllCell: { value: 1.0 }, uLevels: { value: 6 },
     // look v2 (?look=v2): black negative space + depth-edge outline glyphs
     uLook: { value: 0 }, uRaw: { value: 0 }, tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 900 },
-    uBlack: { value: 0.36 }, uEdgeT: { value: 0.022 }, uBone: { value: new THREE.Color(0.80, 0.76, 0.66) },
+    uBlack: { value: 0.36 }, uEdgeT: { value: 0.022 }, uBone: { value: lin('bone') },
     uSky: { value: 0.55 },
     tEdge: { value: null }, uGrid: { value: new THREE.Vector2(1, 1) }, uEdgeRT: { value: 0 },
-    uBase: { value: 0.3 }, uSharp: { value: 1 }, uStroke: { value: 1 },
+    uBase: { value: 0.1 }, uSharp: { value: 1 }, uStroke: { value: 1 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
