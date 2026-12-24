@@ -121,12 +121,12 @@ and "dusk" sat while the sun was still up (40 % daylight). The defaults now:
 | --- | --- | --- | --- |
 | Dusk phase | `?time=dusk` | 0.752 (just after sunset) | 0.74 |
 | Exposure (dusk, night / day) | `?expo=` (scale) | 1.0 / 1.35 | 1.45 / 1.35 |
-| Extra dusk and night ambient | `?amb=` | 0.35 | 1 |
-| Ground base under glyphs | `?fgbase=` | 0.16 (x2.5 by day) | 0.5 |
+| Extra dusk and night ambient | `?amb=` | 0.5 | 1 |
+| Ground base under glyphs | `?fgbase=` | 0.18 (x2.5 by day) | 0.5 |
 | Leaf base | `?fgleaf=` | 0.22 (x2.2 by day) | 0.6 |
 | Bark base | `?fgbark=` | 0.18 | 0.32 |
-| Grass blade brightness | `?fggrass=` | 0.45 | 1.25 |
-| Stone and landmark base | `?sgbase=` | 0.2 (x2.2 by day) | 0.36 (x1.6 by day) |
+| Grass blade brightness | `?fggrass=` | 0.55 | 1.25 |
+| Stone and landmark base | `?sgbase=` | 0.25 (x2.2 by day) | 0.36 (x1.6 by day) |
 | Base under other things | `?base=` | 0.1 | 0.3 |
 | Distance veil | `?veil=` | 0.45 | 0.55 |
 

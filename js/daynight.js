@@ -42,10 +42,10 @@ export class DayNight {
     this.tmp = { a: new THREE.Color(), b: new THREE.Color() };
     // ambient floor at night and dusk (look v2 lifts it so the dark reads as
     // blue-grey air rather than a void; ?amb= scales it)
-    // (0.35 by default: enough to read the far forms as blue-grey air, low
+    // (0.5 by default: enough to read the far forms as blue-grey air, low
     // enough that the glyphs, not the lit surfaces, carry the dusk frame)
     const q = new URLSearchParams(location.search);
-    this.amb = +(q.get('amb') ?? 0.35);
+    this.amb = +(q.get('amb') ?? 0.5);
     this.expo = +(q.get('expo') ?? 1);   // ?expo=: scales the exposure (look v2)
   }
 

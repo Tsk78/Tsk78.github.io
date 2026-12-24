@@ -89,7 +89,7 @@ function glyphAtlas(thin = false, line = 0) {
 export const SG = {
   on: { value: 0 }, atlas: { value: null }, thin: { value: null }, atlasN: { value: ATLAS.length }, count: { value: GLYPHS.length },
   px: { value: 8 }, gain: { value: 4.0 }, black: { value: 0.07 }, bone: { value: lin('bone') },
-  v: { value: 3 }, base: { value: 0.2 }, ink: { value: 0.35 }, lift: { value: 1.15 }, fill: { value: 0.8 }, inkBr: { value: 1.3 },
+  v: { value: 3 }, base: { value: 0.25 }, ink: { value: 0.35 }, lift: { value: 1.15 }, fill: { value: 0.8 }, inkBr: { value: 1.3 },
 };
 // metres per UV unit over a mesh (sqrt of 3D area / UV area), or 0 when its
 // UVs are missing, collapsed (palette textures) or wildly uneven
@@ -334,8 +334,8 @@ const EDGE_PASS = {
 // The mask marks these 'fg' (0.22, drawn like 'clear'), so the composite
 // leaves them as they are. The grass draws its own glyph blades (world.js).
 export const FG = {
-  on: { value: 0 }, cell: { value: 0.16 }, base: { value: 0.16 }, ink: { value: 1.0 }, gain: { value: 3.0 },
-  leafBase: { value: 0.22 }, barkBase: { value: 0.18 }, grass: { value: 0.45 }, bark: { value: mixed('bone', 'ember', 0.3).multiplyScalar(0.62) },   // sepia: bone warmed towards ember
+  on: { value: 0 }, cell: { value: 0.16 }, base: { value: 0.18 }, ink: { value: 1.0 }, gain: { value: 3.0 },
+  leafBase: { value: 0.22 }, barkBase: { value: 0.18 }, grass: { value: 0.55 }, bark: { value: mixed('bone', 'ember', 0.3).multiplyScalar(0.62) },   // sepia: bone warmed towards ember
 };
 export function foliageGlyphs(mat, kind, mesh = null) {
   if (!mat || mat.userData.fg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
