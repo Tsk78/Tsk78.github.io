@@ -452,7 +452,8 @@ export class Knight3D {
     if (this.trail) this.trail.stop();
     if (c.drawn) { this.handSword.visible = false; this.backSword.visible = true; }
   }
-  bladeBase(out = new THREE.Vector3()) { return this.handSword.localToWorld(out.set(this.tipLocal.x * 0.2, 0.18, 0)); }
+  // the trail spans the outer half of the blade: a ribbon behind the tip, not a fan from the hand
+  bladeBase(out = new THREE.Vector3()) { return this.handSword.localToWorld(out.copy(this.tipLocal).multiplyScalar(0.55)); }
   updateCut(mdt) {
     const c = this.cutState;
     if (this.trail) this.trail.update(mdt, c && c.drawn ? this.bladeBase(_cb) : null, c && c.drawn ? this.swordTip(_ct) : null);
