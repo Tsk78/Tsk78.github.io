@@ -122,3 +122,5 @@ express Statement of Purpose.
 
 
 Body and animations: "Scitizia: people" by kayquer (https://github.com/kayquer/scitizia-pessoas-64), CC0 1.0. File: modelos/piloto_h01.glb. Armour, cape and sword are built in code (js/knight.js); knight.glb adds original armour built by tools/knight/build_knight.py.
+
+Clips ual_sword_attack, ual_sword_idle, ual_walk and ual_jog in knight.glb: retargeted by tools/knight/retarget_ual.py from "Universal Animation Library" (Standard, free) by Quaternius (https://quaternius.com/packs/universalanimationlibrary.html), CC0 1.0; glTF mirror used: https://github.com/J-Ponzo/gltf-universal-animation-library (CC0 1.0).

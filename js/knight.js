@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { lin } from './palette.js';
 import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
-import { PoseLayer, reach } from './poses.js';
-import { dressRonin, updateRonin } from './ronin.js';
+import { PoseLayer, BodyLayer, reach } from './poses.js';
+import { dressRonin, updateRonin, stanceRonin } from './ronin.js';
+import { BladeTrail } from './trail.js';
+import { CONFIG } from './config.js';
 
 // The knight is an adult human rig (CC0 "Scitizia: people", piloto_h01) with
 // plate armour, a cloth cape and a greatsword built here and bolted to its
@@ -34,7 +36,9 @@ function addRim(mat) {
   mat.needsUpdate = true;
 }
 
-export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar' };
+export const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', strain: 'empurrar', raise: 'torcer', jump: 'comemorar', point: 'apontar', wave: 'acenar', cut: 'ual_sword_attack' };
+// ground speed of each locomotion clip at 1x on this knight (m/s, measured)
+const CLIP_SPEED = { andar: 1.76, correr: 3.3, ual_jog: 2.8 };
 const WALK = 1.7, RUN = 3.9, FAST = 5.2;           // m/s (at 1x the walk clip covers 1.76 m/s on this knight, measured; the run 3.3)
 const HEIGHT = 1.86;
 // The Blender-built knight (assets/knight/knight.glb, rebuilt by
@@ -170,6 +174,9 @@ class Cape {
 
 // ------------------------------------------------------------------ knight
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3();
+const _cb = new THREE.Vector3(), _ct = new THREE.Vector3();
+// the cut's beats, in seconds (draw: on the cut's clock; the rest: clip time of ual_sword_attack)
+const CUT = { draw: 0.2, from: 0.2, speed: 1.3, strike: 0.47, trailOff: 0.75, open: 0.95, settle: 1.0 };
 export class Knight3D {
   async load(loader) {
     const gltf = await loader.loadAsync(USE_GLB ? 'assets/knight/knight.glb' : 'assets/knight/body.glb');
@@ -190,6 +197,8 @@ export class Knight3D {
     this.mixer = new THREE.AnimationMixer(root);
     this.clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
     this.actions = {};
+    // the retargeted jog (tools/knight/retarget_ual.py) leans and drives harder than the mocap run
+    this.runClip = this.clips.ual_jog ? 'ual_jog' : CLIP.run;
     const idle = this.action(CLIP.idle); idle.play(); this.mixer.update(0.01);
     this.current = idle;
 
@@ -201,7 +210,7 @@ export class Knight3D {
     root.updateMatrixWorld(true);
 
     if (USE_GLB) this.useModelParts(); else this.buildArmour();
-    for (const g of [this.root, this.extras]) g.traverse((m) => { if (m.isMesh && m.userData.fine) [].concat(m.material).forEach(addRim); });
+    for (const g of [this.group, this.extras]) g.traverse((m) => { if (m.isMesh && m.userData.fine) [].concat(m.material).forEach(addRim); });
 
     this.pos = new THREE.Vector2(NODES[0].x, NODES[0].z);
     this.yaw = 0; this.path = []; this.speed = 0;
@@ -215,6 +224,9 @@ export class Knight3D {
     this.gust = 0;
     this.lastPos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
+    this.body = new BodyLayer(this, { ik: !CONFIG.mobile, ground: walkHeight });
+    this.cutState = null;
+    this.hitstop = 0;
     return this;
   }
 
@@ -353,7 +365,7 @@ export class Knight3D {
       const [c, e] = lift[m.material.name];
       m.material.color.setHex(c); m.material.emissive.setHex(e); m.material.metalness = 0.3;
     });
-    if (RONIN) dressRonin(this, Cape);
+    if (RONIN) dressRonin(this);
   }
 
   action(name) {
@@ -413,11 +425,85 @@ export class Knight3D {
     }
   }
 
+  // ---------------------------------------------------------- the cut
+  // Arriving at a stop he draws and cuts once, then the card opens:
+  //   0.00 s  the right hand crosses to the hilt (anticipation; the left
+  //           already holds the scabbard's mouth)
+  //   0.20 s  draw: the blade appears in the hand and the retargeted
+  //           overhead cut (ual_sword_attack) plays from its wind-up, 1.3x
+  //   ~0.41 s impact: 60 ms hit-stop, gold digits along the arc, a 'slash'
+  //           event for the camera, the ribbon trail behind the blade
+  //   ~0.84 s the card opens (onDone)
+  //   ~0.88 s settle back to the stance, the blade returns to the scabbard
+  // Moving off cancels it (and the card stays shut).
+  drawCut(onDone, { bursts = null, fx = null } = {}) {
+    if (!this.ronin || !this.clips[CLIP.cut]) { if (onDone) onDone(); return false; }
+    if (this.cutState) this.cancelCut();
+    if (!this.trail) { this.trail = new BladeTrail(); (fx || this.extras).add(this.trail.mesh); }
+    this.bursts = bursts;
+    this.cutState = { t: 0, onDone, drawn: false, hit: false, opened: false, settle: -1 };
+    this.body.hiltWant = 1;
+    return true;
+  }
+  cancelCut() {
+    const c = this.cutState; if (!c) return;
+    this.cutState = null;
+    this.body.hiltWant = 0; this.body.handWant = 1;
+    if (this.trail) this.trail.stop();
+    if (c.drawn) { this.handSword.visible = false; this.backSword.visible = true; }
+  }
+  bladeBase(out = new THREE.Vector3()) { return this.handSword.localToWorld(out.set(this.tipLocal.x * 0.2, 0.18, 0)); }
+  updateCut(mdt) {
+    const c = this.cutState;
+    if (this.trail) this.trail.update(mdt, c && c.drawn ? this.bladeBase(_cb) : null, c && c.drawn ? this.swordTip(_ct) : null);
+    if (!c) return;
+    c.t += mdt;
+    const act = this.action(CLIP.cut);
+    if (!c.drawn && c.t >= CUT.draw) {
+      c.drawn = true;
+      this.handSword.visible = true; this.backSword.visible = false;
+      this.fadeTo('cut', 0.08, { once: true, timeScale: CUT.speed });
+      act.time = CUT.from;
+      this.body.hiltWant = 0; this.body.handWant = 0;
+      this.trail.start();
+    }
+    if (!c.drawn) return;
+    const ct = act.time;
+    if (!c.hit && ct >= CUT.strike) {
+      c.hit = true;
+      this.hitstop = 0.06;
+      const S = this.trail.S, a = S[Math.max(0, S.length - 2)], b = S[S.length - 1];
+      const dir = b && a ? b.tip.clone().sub(a.tip).normalize() : new THREE.Vector3(0, -1, 0);
+      // gold digits along the arc just swept
+      if (this.bursts) for (let i = Math.max(0, S.length - 6); i < S.length; i++) {
+        this.bursts.burst(S[i].tip, { n: 9, speed: 2.4, up: 1.4, spread: 0.08, sparks: 0.4, size: 0.085, life: 1.1, gain: 0.8 });
+      }
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('slash', { detail: { dir } }));
+    }
+    if (ct >= CUT.trailOff) this.trail.stop();
+    if (!c.opened && ct >= CUT.open) { c.opened = true; if (c.onDone) c.onDone(); }
+    if (c.settle < 0 && ct >= CUT.settle) {
+      c.settle = 0;
+      this.fadeTo('idle', 0.35);
+      this.body.handWant = 1;
+    }
+    if (c.settle >= 0) {
+      c.settle += mdt;
+      // the blade goes home halfway through the settle
+      if (c.settle > 0.15 && this.handSword.visible) { this.handSword.visible = false; this.backSword.visible = true; }
+      if (c.settle > 0.4) this.cutState = null;
+    }
+  }
+
   update(dt) {
+    // hit-stop: the clips (and the cut's clock) hold still for a beat on impact
+    let mdt = dt;
+    if (this.hitstop > 0) { this.hitstop -= dt; mdt = 0; }
     this.pose.before();
-    this.mixer.update(dt);
+    this.mixer.update(mdt);
     this.pose.after(dt);
     const il = Math.hypot(this.input.x, this.input.z);
+    if (this.cutState && (this.locked || il > 0 || this.path.length)) this.cancelCut();
     if (!this.locked && il > 0) {
       // keyboard: walk (Shift runs) toward the held direction, sliding along obstacles
       this.path = [];
@@ -430,7 +516,7 @@ export class Knight3D {
       else if (this.canStand(this.pos.x, nz)) this.pos.y = nz;
       this.yaw = angleLerp(this.yaw, Math.atan2(dx, dz), Math.min(1, dt * 10));
       const running = this.speed > 2.6;
-      this.fadeTo(running ? 'run' : 'walk', 0.25, { timeScale: running ? this.speed / 3.3 : this.speed / 1.76 });
+      this.fadeTo(running ? this.runClip : 'walk', 0.25, { timeScale: this.speed / CLIP_SPEED[running ? this.runClip : CLIP.walk] });
     } else if (!this.locked) {
       if (this.path.length) {
         const rem = this.remaining();
@@ -448,9 +534,9 @@ export class Knight3D {
           }
         }
         const running = this.speed > 2.6;
-        this.fadeTo(running ? 'run' : 'walk', 0.3, { timeScale: running ? this.speed / 3.3 : this.speed / 1.76 });
+        this.fadeTo(running ? this.runClip : 'walk', 0.3, { timeScale: this.speed / CLIP_SPEED[running ? this.runClip : CLIP.walk] });
         if (!this.path.length) this.speed = 0;
-      } else if (this.current !== this.action(CLIP.idle)) {
+      } else if (this.current !== this.action(CLIP.idle) && !this.cutState) {
         this.speed = 0;
         this.fadeTo('idle', 0.35);
       }
@@ -464,6 +550,9 @@ export class Knight3D {
     // lying flat (intro) he is on top of the cape: hide it; the cloth starts
     // again from his shoulders once he sits up
     const lying = this.root.rotation.x < -0.6;
+    if (this.ronin) stanceRonin(this, dt, lying);
+    this.body.update(dt, { speed: this.speed, yaw: this.group.rotation.y, lying, cutting: !!this.cutState });
+    this.updateCut(mdt);
     if (this.capeMesh) this.capeMesh.visible = !lying;
     const fw = new THREE.Vector3(Math.sin(this.group.rotation.y), 0, Math.cos(this.group.rotation.y));
     this.gust = Math.max(0, this.gust - dt * 1.2);

@@ -214,6 +214,9 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
             float dash = step(0.38, fract(suv.x / (uSgCell * sgLod * 0.9)));
             gl_FragColor.rgb = base * 0.4 + uSgBone * (0.35 + 0.75 * lt) * dash * uSgInkBr;
           }
+          // the dressed hero (kasa straw and rings, lacquer, cloth) stays under
+          // the bloom threshold: his ink is crisp, only real emitters glow
+          if (hero > 0.5 && uSgKind > 0.5) { float hl = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114)); gl_FragColor.rgb *= min(1.0, 0.9 / max(hl, 1e-4)); }
         } else {
           ga *= step(h2, uSgDen * (0.4 + 0.6 * lv) + hero);
           vec3 ink = mix(uSgBone, hue, 0.08 + 0.82 * smoothstep(0.5, 0.8, sat));

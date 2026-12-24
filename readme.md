@@ -71,6 +71,7 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
   shows the older code-built armour instead. The default hero, a ronin, is
   that knight re-dressed in code (`js/ronin.js`): a conical straw hat with
   radial UVs, lacquered armour, red cord lacing, a katana and sash tails.
+- Sword cut and jog clips: "Universal Animation Library" by Quaternius, CC0 (retargeted, `tools/knight/retarget_ual.py`)
 - Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
   (`assets/medieval/LICENSE.txt`).
 - Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0.

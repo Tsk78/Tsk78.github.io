@@ -157,3 +157,164 @@ export function reach(upper, lower, end, target, pole, w = 1) {
   lower.getWorldPosition(_E); end.getWorldPosition(_W);
   turnWorld(lower, _W.sub(_E), _d.subVectors(target, _E), w);
 }
+
+// ------------------------------------------------------------------ body layer
+// Procedural layers over the clips, so he moves like a swordsman rather than
+// a passer-by (all faded out while a pose or both-hands grip owns the
+// skeleton, as in the intro):
+// - lean into turns (yaw rate x 0.08, at most 10 degrees) and 8 degrees
+//   forward at a run, both tilted about the feet
+// - a lower centre of gravity: hips dropped a few centimetres with the knees
+//   taking it up, and the feet put on the ground's real height (two-bone IK;
+//   desktop only, `ik`)
+// - the left hand resting on the scabbard's mouth (thumb at the guard), the
+//   iai habit; it lets go for the cut
+// - breathing in the chest
+// - the head (and the hat with it) turning toward the nearest lantern, the
+//   pond or a stop within 6 m, at most 35 degrees each way
+// - `reachHilt`: the right hand crossing to the hilt, the cut's anticipation
+const _up = new THREE.Vector3(0, 1, 0), _L = new THREE.Vector3(), _F = new THREE.Vector3();
+const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _T = new THREE.Vector3(), _P = new THREE.Vector3();
+const _bq = new THREE.Quaternion(), _bp = new THREE.Quaternion(), _bo = new THREE.Quaternion();
+const _fq = [new THREE.Quaternion(), new THREE.Quaternion()], _fp = [new THREE.Vector3(), new THREE.Vector3()];
+const sstep = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function turnBone(bone, axis, ang) {
+  if (!ang) return;
+  bone.getWorldQuaternion(_bq); bone.parent.getWorldQuaternion(_bp);
+  _bo.setFromAxisAngle(axis, ang);
+  bone.quaternion.copy(_bp.invert().multiply(_bo.multiply(_bq)));
+  bone.updateMatrixWorld(true);
+}
+function setWorldQuat(bone, q) {
+  bone.parent.getWorldQuaternion(_bp);
+  bone.quaternion.copy(_bp.invert().multiply(q));
+  bone.updateMatrixWorld(true);
+}
+const fade = (v, want, rate) => v + Math.sign(want - v) * Math.min(Math.abs(want - v), rate);
+
+export class BodyLayer {
+  constructor(k, { ik = true, ground = null } = {}) {
+    this.k = k; this.ik = ik; this.ground = ground;
+    this.w = 0; this.lastYaw = null; this.yawRate = 0;
+    this.look = { yaw: 0, pitch: 0, at: null, next: 0 };
+    this.hand = 0;            // left hand on the scabbard
+    this.hilt = 0;            // right hand on the hilt (set by the cut)
+    this.hiltWant = 0; this.handWant = 1;
+    this.targets = null; this.t = 0;
+    this.lean = { roll: 0, pitch: 0 };
+  }
+  // look targets: lanterns (warm point lights in the scene), the pond and the stops
+  findTargets(extra = []) {
+    const k = this.k, scene = k.group.parent, out = [...extra];
+    if (scene) scene.traverse((o) => {
+      if (!o.isPointLight || o.distance === 0) return;
+      for (let p = o; p; p = p.parent) if (p === k.group) return;
+      out.push(o.getWorldPosition(new THREE.Vector3()));
+    });
+    this.targets = out;
+  }
+  update(dt, { speed = 0, yaw = 0, lying = false, cutting = false } = {}) {
+    const k = this.k;
+    this.t += dt;
+    const owned = lying || k.pose.active || k.grab.w > 0;
+    this.w = fade(this.w, owned ? 0 : 1, dt * 2.5);
+    // yaw rate, smoothed
+    if (this.lastYaw === null) this.lastYaw = yaw;
+    let dy = ((yaw - this.lastYaw + Math.PI) % (Math.PI * 2)) - Math.PI; if (dy < -Math.PI) dy += Math.PI * 2;
+    this.lastYaw = yaw;
+    if (dt > 0) this.yawRate += (dy / dt - this.yawRate) * Math.min(1, dt * 8);
+    if (this.w <= 0.001) return;
+    const w = this.w * this.w * (3 - 2 * this.w);
+    const mv = sstep(speed, 0.2, 1.2), run = sstep(speed, 2.4, 3.6);
+    const root = k.root, g = k.group;
+    _L.set(Math.cos(g.rotation.y), 0, -Math.sin(g.rotation.y));   // his left
+    _F.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y));
+
+    // 1) lean: roll into the turn, pitch forward at a run (about the feet)
+    const roll = THREE.MathUtils.clamp(this.yawRate * 0.08, -0.1745, 0.1745) * mv * (cutting ? 0 : 1);
+    this.lean.roll += (roll - this.lean.roll) * Math.min(1, dt * 6);
+    this.lean.pitch += (0.1396 * run - this.lean.pitch) * Math.min(1, dt * 4);
+    if (!k.pose.active) { root.rotation.set(this.lean.pitch * w, 0, -this.lean.roll * w); root.updateMatrixWorld(true); }
+
+    // 2) a lower stance, feet on the ground (desktop)
+    if (this.ik) {
+      const legs = ['E', 'D'];
+      legs.forEach((s, i) => { const pe = k.bone('Pe_' + s); pe.getWorldPosition(_fp[i]); pe.getWorldQuaternion(_fq[i]); });
+      const drop = (0.03 * (1 - mv) + 0.055 * mv * (1 - run)) * w * (cutting ? 0 : 1);
+      const hip = k.bone('Quadril');
+      hip.position.y -= drop / k.scale;
+      hip.updateMatrixWorld(true);
+      legs.forEach((s, i) => {
+        const A = _fp[i];
+        let gy = 0;
+        if (this.ground) {
+          const lift = A.y - g.position.y, planted = 1 - sstep(lift, 0.1, 0.3);
+          gy = THREE.MathUtils.clamp(this.ground(A.x, A.z) - g.position.y, -0.3, 0.3) * planted;
+        }
+        _T.set(A.x, A.y + gy * w, A.z);
+        const knee = k.bone('Canela_' + s);
+        knee.getWorldPosition(_P).addScaledVector(_F, 0.6);
+        reach(k.bone('Coxa_' + s), knee, k.bone('Pe_' + s), _T, _P, 1);
+        setWorldQuat(k.bone('Pe_' + s), _fq[i]);
+      });
+    }
+
+    // 3) breathing (mostly at rest)
+    const br = Math.sin(this.t * Math.PI * 2 / 3.8) * 0.022 * (1 - 0.6 * mv) * w;
+    turnBone(k.bone('Peito'), _L, -br);
+    turnBone(k.bone('Pescoco'), _L, br * 0.6);
+
+    // 4) head look-at
+    const L = this.look;
+    if (!this.targets) this.findTargets();
+    if (this.t > L.next) {
+      L.next = this.t + 0.3; L.at = null;
+      let best = 6;
+      for (const p of this.targets) {
+        const dx = p.x - g.position.x, dz = p.z - g.position.z, d = Math.hypot(dx, dz);
+        if (d < 0.8 || d > best) continue;
+        if ((dx * _F.x + dz * _F.z) / d < -0.3) continue;   // not behind him
+        best = d; L.at = p;
+      }
+    }
+    let wy = 0, wp = 0;
+    if (L.at && !cutting && !k.locked) {
+      const head = k.bone('Cabeca').getWorldPosition(_A);
+      const dx = L.at.x - head.x, dz = L.at.z - head.z, d = Math.hypot(dx, dz) || 1;
+      const ang = Math.atan2(dx * _L.x + dz * _L.z, dx * _F.x + dz * _F.z);   // + to his left
+      wy = THREE.MathUtils.clamp(ang, -0.61, 0.61);
+      wp = THREE.MathUtils.clamp(-Math.atan2(L.at.y - head.y, d), -0.26, 0.26);
+    }
+    L.yaw += (wy - L.yaw) * Math.min(1, dt * 3.5);
+    L.pitch += (wp - L.pitch) * Math.min(1, dt * 3.5);
+    turnBone(k.bone('Pescoco'), _up, L.yaw * 0.4 * w);
+    turnBone(k.bone('Cabeca'), _up, L.yaw * 0.6 * w);
+    turnBone(k.bone('Cabeca'), _L, L.pitch * 0.7 * w);
+
+    // 5) hands: left on the scabbard's mouth, right to the hilt for the draw
+    const belt = k.backSword && k.backSword.parent;
+    // (the intro locks him and scripts his hands and gaze itself)
+    this.hand = fade(this.hand, k.locked ? 0 : this.handWant, dt * 4);
+    this.hilt = fade(this.hilt, this.hiltWant, dt * 6);
+    if (belt) {
+      belt.updateMatrixWorld(true);
+      const side = _B.copy(_L);
+      if (this.hand > 0.001) {
+        // the wrist a hand's length short of the mouth, out to the side
+        _T.set(0, 0.2, 0); belt.localToWorld(_T);
+        _T.addScaledVector(side, 0.06); _T.y += 0.05;
+        const el = k.bone('Antebraco_E').getWorldPosition(_P).addScaledVector(side, 0.3).addScaledVector(_F, -0.15); el.y -= 0.2;
+        const hw = this.hand * this.hand * (3 - 2 * this.hand) * w;
+        reach(k.bone('Braco_E'), k.bone('Antebraco_E'), k.bone('Mao_E'), _T, el, hw);
+      }
+      if (this.hilt > 0.001) {
+        // across the body to the grip, just behind the guard
+        _T.set(0, 0.02, 0); belt.localToWorld(_T);
+        _T.addScaledVector(_F, 0.07); _T.y += 0.03;
+        const el = k.bone('Antebraco_D').getWorldPosition(_P).addScaledVector(side, -0.35).addScaledVector(_F, 0.1); el.y -= 0.1;
+        const hw = this.hilt * this.hilt * (3 - 2 * this.hilt) * w;
+        reach(k.bone('Braco_D'), k.bone('Antebraco_D'), k.bone('Mao_D'), _T, el, hw);
+      }
+    }
+  }
+}

@@ -1182,7 +1182,11 @@ function frame(now) {
     const s = NODES[state.pendingStop];
     if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 1.0) {
       const p = PROJECTS.find((q) => q.node === state.pendingStop);
-      if (p && state.openStop !== p.node) openPanel(p, arriveFocus ? { returnTo: arriveReturn } : { focus: false });
+      if (p && state.openStop !== p.node) {
+        // he draws and cuts once (js/knight.js drawCut), then the card opens
+        const opts = arriveFocus ? { returnTo: arriveReturn } : { focus: false }, open = () => openPanel(p, opts);
+        if (V2 && !reduceMotion) knight.drawCut(open, { bursts, fx: fxPass.scene }); else open();
+      }
       state.pendingStop = null; arriveFocus = false; toast('');
     }
   }

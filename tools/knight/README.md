@@ -64,5 +64,6 @@ Materials in the GLB: `steel`, `edge` (trims), `engrave` (raised ornament), `cha
 ## Licence
 
 - Rig, body mesh and animation clips: "Scitizia: people" by kayquer, CC0 1.0 (see `assets/knight/LICENSE.txt`).
+- The `ual_*` clips (sword cut, sword idle, walk, jog): Quaternius' "Universal Animation Library" (Standard), CC0 1.0, retargeted onto this rig by `retarget_ual.py` (plain Python with numpy, no Blender). Run it after `attach_clips.py` when rebuilding: `python3 tools/knight/retarget_ual.py <path to AnimationLibrary_Godot_Standard.gltf>`.
 - Sky HDRI for hero renders (not committed): "Kloppenheim 06 (pure sky)", Poly Haven, CC0.
 - Everything else (armour, helm, mane, cape, tabard, sword, materials and these scripts) was written for this repo and is original. It takes its mood from dark-fantasy key art but is not a copy of any existing game character.
