@@ -1,0 +1,16 @@
+Foley sprite (foley.webm, foley.m4a, foley.json), built by tools/audio/sprite.py.
+
+All clips are by Kenney (www.kenney.nl), licence Creative Commons Zero (CC0 1.0),
+http://creativecommons.org/publicdomain/zero/1.0/ . Fetched from the mirror
+https://github.com/series-ai/jam-ready-assets (each pack's License.txt states CC0).
+
+  Impact Sounds (1.0)  footstep_grass_000-004, footstep_concrete_000-004,
+                       footstep_wood_000-004           -> grass, stone, wood
+  RPG Audio (1.0)      knifeSlice, knifeSlice2, cloth1, cloth2 -> cut, cloth
+  Foley Sounds (1.0)   Swords/swordSlide1-3, Swords/sword1-3, Woosh/woosh1-3,
+                       Water/drip1-4                   -> draw, ring, swish, drip
+
+Each clip was made mono, trimmed of leading silence and loudness-normalised;
+the WebM is Opus 48 kb/s, the M4A is AAC 64 kb/s (for Safari).
+The music, river, rain, lapping water, crickets, birds and crow calls are
+synthesised in js/audio.js (no files).

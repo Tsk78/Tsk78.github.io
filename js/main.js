@@ -16,6 +16,7 @@ import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { Pixie } from './pixie.js';
+import { createLife } from './life.js';
 import { buildingMatsReady } from './buildings.js';
 import { addWaystone } from './waystone.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
@@ -929,7 +930,8 @@ function updateGuide(dt) {
   // the label rides above her (not while the Read prompt is up: one label at a time)
   if (reachP) tip = '';
   const s = tip && pixie.screen();
-  if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 60 && s.y < innerHeight - 40) {
+  // (only below the top bar, so the label never sits on the nav)
+  if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 110 && s.y < innerHeight - 40) {
     if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; }
     tipEl.style.transform = `translate(${clampX(s.x, tipW).toFixed(1)}px, ${(s.y - 34).toFixed(1)}px) translate(-50%, -100%)`;
     tipEl.classList.add('show');
@@ -943,8 +945,9 @@ function clampX(x, w, pad = 10) {
 }
 
 // the floating prompt: when the knight stands within reach of a stop whose
-// card is closed, a letter-spaced "READ" floats above him (like the "REST" in
-// the reference); click it, tap it or press Enter to open the card
+// card is closed, a letter-spaced "READ" floats beside his head (like the
+// "REST" in the reference), on the side away from the middle of the screen
+// and clear of the kasa's brim; click it, tap it or press Enter to open the card
 const REACH = 3.2;
 const reachEl = document.createElement('button');
 reachEl.type = 'button'; reachEl.className = 'reach'; reachEl.hidden = true;
@@ -952,8 +955,9 @@ reachEl.setAttribute('aria-keyshortcuts', 'Enter');
 reachEl.innerHTML = '<span class="row"><span class="verb"></span><kbd class="ring" aria-hidden="true">&crarr;</kbd></span><span class="what"></span>';
 reachEl.addEventListener('click', () => { if (reachP && state.mode === 'explore') openPanel(reachP, { returnTo: reachEl }); });
 document.body.appendChild(reachEl);
-let reachP = null;
-const _rv = new THREE.Vector3();
+let reachP = null, reachSide = 1;
+const _rv = new THREE.Vector3(), _rs = new THREE.Vector3(), _rr = new THREE.Vector3();
+const toPx = (v) => [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight];
 function updateReach() {
   let p = null;
   if (state.mode === 'explore' && state.openStop === null && world) {
@@ -965,7 +969,7 @@ function updateReach() {
     if (p && state.pendingStop === p.node) p = null;    // on his way there: the card opens by itself
   }
   if (p) {
-    _rv.copy(SHARED.uKnightHead.value); _rv.y += 0.3;   // just over his head
+    _rv.copy(SHARED.uKnightHead.value); _rv.y += 0.05;  // level with his face, under the brim
     _rv.project(camera);
     if (_rv.z > 1) p = null;
   }
@@ -980,9 +984,22 @@ function updateReach() {
   }
   if (!p) return;
   const w = reachEl.offsetWidth, h = reachEl.offsetHeight;
-  const x = clampX((_rv.x * 0.5 + 0.5) * innerWidth, w);
-  const y = Math.min(innerHeight - 90, Math.max(h + 60, (-_rv.y * 0.5 + 0.5) * innerHeight));
-  reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  const [hx, hy] = toPx(_rv);
+  // the kasa's half-width on screen: his head and a point 0.85 m to its side
+  _rr.setFromMatrixColumn(camera.matrixWorld, 0);
+  _rs.copy(SHARED.uKnightHead.value).addScaledVector(_rr, 0.85).project(camera);
+  const brim = Math.abs(toPx(_rs)[0] - hx);
+  // away from the middle (with a dead band so it doesn't flip back and forth)
+  const mid = innerWidth / 2;
+  if (hx < mid - 40) reachSide = -1; else if (hx > mid + 40) reachSide = 1;
+  // no room on that side: the other one
+  const gap = brim + 10;
+  if (reachSide > 0 && hx + gap + w > innerWidth - 8) reachSide = -1;
+  else if (reachSide < 0 && hx - gap - w < 8) reachSide = 1;
+  // the button's own padding is see-through, so let it overlap the brim by that much
+  const x = hx + reachSide * (gap - 24);
+  const y = Math.min(innerHeight - 90 - h / 2, Math.max(60 + h / 2, hy));
+  reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(${reachSide > 0 ? 0 : -100}%, -50%)`;
 }
 
 // ------------------------------------------------------------ boot
@@ -1071,6 +1088,7 @@ async function boot() {
   // the hilt's glint blooms: drawn with the glyph effects, after the composite
   if (V2) fxPass.scene.add(introFx.glintMesh);
   pixie = window.__pixie = new Pixie(scene, camera);
+  window.__life = createLife({ scene, fx: V2 ? fxPass.scene : scene, camera, knight, world, loader, ascii });   // birds, heron, horse, leaves (js/life.js)
   window.__bursts = bursts;   // for screenshots: window.__bursts.burst(pos)
   headBone = knight.bone('Cabeca');
   worldGlyphs();

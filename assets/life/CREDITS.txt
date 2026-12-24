@@ -1,0 +1,6 @@
+horse.glb: "Horse_White" from Ultimate Animated Animals by Quaternius
+(https://quaternius.com), licence Creative Commons Zero (CC0 1.0).
+Fetched from https://github.com/benjaminpjones/catch-the-animal
+(models/glTF/Horse_White.gltf, the pack's file unchanged), then trimmed to the
+Idle, Eating and Walk clips and quantised with tools/life/horse.mjs. Recoloured
+to a dapple grey in js/life.js.

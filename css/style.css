@@ -139,10 +139,14 @@ html, body { margin: 0; height: 100%; background: var(--night); color: var(--ink
   transition: opacity 0.8s ease;
 }
 body.intro .hint { opacity: 0; pointer-events: none; }
+/* the intro plays without the HUD; it fades in with the key hints (T.hud), or at once for keyboard focus */
+body.intro.playing .hud, body.intro.playing .brand { opacity: 0; pointer-events: none; }
+body.intro.playing .hud:focus-within { opacity: 1; pointer-events: auto; }
 /* the skip pill waits 0.8 s so the intro's first frame (the sky) is clean */
 .skip { opacity: 0; }
 body.intro.playing .skip { opacity: 1; transition-delay: 0.8s; }
-body.ready .hint { animation: hint-out 1s ease 9s forwards; }
+body.ready .hint { animation: hint-in 0.6s ease both, hint-out 0.8s ease 6.5s forwards; }
+@keyframes hint-in { from { opacity: 0; transform: translate(-50%, 6px); } }
 @keyframes hint-out { to { opacity: 0; } }
 
 /* ------------------------------------------------------------- panel */
@@ -195,14 +199,18 @@ body.ready .hint { animation: hint-out 1s ease 9s forwards; }
   transition: opacity 0.8s ease;
 }
 #loader.done { opacity: 0; pointer-events: none; }
-#loader .msg { font: 600 15px var(--serif); letter-spacing: 0.3em; text-transform: uppercase; color: var(--amber-hi); text-align: center; max-width: 80vw; }
-#loader .track { width: min(260px, 70vw); height: 4px; background: rgb(var(--bone-rgb) / 0.08); border-radius: 2px; overflow: hidden; }
-#loader { align-content: end; padding-bottom: calc(12vh + env(safe-area-inset-bottom, 0px)); }
-#loader-art { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; z-index: -1; }
-#loader .msg { text-shadow: 0 2px 0 var(--c-ink), 0 0 12px rgb(var(--ink-rgb) / 0.8); }
-#loader .hint-pixie { margin: 4px 0 0; font: 500 12px var(--mono); color: rgb(var(--gold-rgb) / 0.75); text-shadow: 0 1px 2px var(--c-ink); }
+#loader .msg { font: 500 13px var(--serif); letter-spacing: 0.34em; text-transform: uppercase; color: var(--c-bone); text-align: center; max-width: 80vw; }
+/* the old bar stays (main.js sets its width) but the progress shows as a glyph line */
+#loader .track { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#loader .gline { font: 500 12px/1 var(--mono); letter-spacing: 0.18em; color: rgb(var(--bone-rgb) / 0.28); white-space: pre; }
+#loader .gline b { font-weight: 500; color: var(--c-amber); text-shadow: 0 0 8px rgb(var(--amber-rgb) / 0.45); }
+#loader { align-content: end; padding-bottom: calc(10vh + env(safe-area-inset-bottom, 0px)); }
+#loader-art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+#loader .msg { text-shadow: 0 0 10px var(--c-ink), 0 0 20px var(--c-ink); }
+#loader .hint-pixie { margin: 6px 0 0; font: 400 11px var(--mono); letter-spacing: 0.08em; color: rgb(var(--amber-rgb) / 0.7); text-shadow: 0 1px 2px var(--c-ink); }
 @media (hover: none) { #loader .hint-pixie { display: none; } }
-#loader-bar { width: 0; height: 100%; background: linear-gradient(90deg, var(--c-vermilion), var(--c-amber)); transition: width 0.2s ease; }
+@media (max-width: 700px) { #loader .gline { font-size: 10px; letter-spacing: 0.12em; } }
+#loader-bar { width: 0; height: 100%; }
 
 .short { display: none; }
 /* ------------------------------------------------------------- phones */
@@ -305,6 +313,14 @@ html.look-v2 .hud > button:hover, html.look-v2 .hud > button:focus-visible, html
   background: none; color: var(--bone); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; text-decoration-color: var(--verm);
 }
 html.look-v2 #btn-theme[aria-pressed="false"], html.look-v2 #btn-time { color: var(--bone-dim); }
+/* narrow desktops (701-1180 px): the brand's tagline goes first, then the
+   buttons tighten, so the name and the nav never run into each other */
+@media (min-width: 701px) and (max-width: 1180px) { html.look-v2 .brand p { display: none; } }
+@media (min-width: 701px) and (max-width: 900px) {
+  html.look-v2 .brand .handle { display: none; }
+  html.look-v2 .hud > button { padding: 7px 6px; letter-spacing: 0.12em; font-size: 11px; }
+}
+
 html.look-v2 #btn-time.fixed { color: var(--c-amber); }
 html.look-v2 #btn-time::before { content: ""; }
 html.look-v2 #btn-sound[aria-pressed="false"] > span[aria-hidden] { opacity: 0.6; }
@@ -352,13 +368,14 @@ html.look-v2 .pixie-tip:hover, html.look-v2 .pixie-tip:focus-visible { backgroun
 
 /* key hints and the skip line: engraved letters, no pill */
 html.look-v2 .hint, html.look-v2 .skip { background: none; border: 0; border-radius: 0; padding: 6px 10px; text-shadow: var(--glow); color: var(--bone); }
-html.look-v2 .hint kbd { display: inline-block; min-width: 0.8em; margin: 0 0.16em; font: 500 19px/1 var(--serif); color: var(--bone); text-align: center; }
-html.look-v2 .hint small { margin-left: 0.5em; font: 500 10px/1 var(--serif); letter-spacing: 0.26em; text-transform: uppercase; color: var(--stone); }
-html.look-v2 .hint kbd.ring { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border: 1px solid rgb(var(--bone-rgb) / 0.55); border-radius: 50%; box-sizing: border-box; font-size: 15px; }
+/* the keys sit in thin glyph boxes, like the reference's key hints */
+html.look-v2 .hint kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em; box-sizing: border-box; margin: 0 0.12em; padding: 0 0.35em; font: 500 11px/1 var(--mono); letter-spacing: 0.06em; color: var(--bone); border: 1px solid rgb(var(--bone-rgb) / 0.42); background: rgb(var(--ink-rgb) / 0.55); text-transform: uppercase; }
+html.look-v2 .hint kbd.wide { padding: 0 0.6em; font-size: 10px; letter-spacing: 0.14em; }
+html.look-v2 .hint small { margin-left: 0.6em; font: 500 10px/1 var(--serif); letter-spacing: 0.26em; text-transform: uppercase; color: var(--stone); }
 @media (min-width: 701px) {
-  html.look-v2 .hint .long { display: grid; justify-items: center; gap: 10px; }
+  html.look-v2 .hint .long { display: grid; justify-items: center; gap: 12px; }
   html.look-v2 .hint .long .keys { display: inline-flex; align-items: center; }
-  html.look-v2 .hint .long { grid-template-columns: repeat(4, auto); column-gap: 2.6em; align-items: center; }
+  html.look-v2 .hint .long { grid-template-columns: repeat(6, auto); column-gap: 2.2em; align-items: center; }
   html.look-v2 .hint .sub { grid-column: 1 / -1; font: 400 11px/1.3 var(--mono); letter-spacing: 0.06em; color: var(--stone); white-space: normal; text-align: center; }
 }
 html.look-v2 .hint .short, html.look-v2 .skip { font: 500 11px/1.3 var(--serif); letter-spacing: 0.26em; text-transform: uppercase; }
