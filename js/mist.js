@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { lin } from './palette.js';
 
 // Look v2: haze. Rebuilds each pixel's world height from the ASCII pass's
 // depth texture and lays a blue-grey haze over the frame: a low mist that is
@@ -13,9 +14,9 @@ const MistShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null },
     uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
-    uCol: { value: new THREE.Color(0.05, 0.065, 0.095) },
+    uCol: { value: lin('haze').multiplyScalar(1.9) },   // palette haze (?haze=r,g,b overrides, linear)
     uBase: { value: 0.0 }, uFall: { value: 0.55 }, uDen: { value: 0.045 }, uAmt: { value: 1 },
-    uVeil: { value: 0.55 }, uVeilDen: { value: 0.03 },
+    uVeil: { value: 0.45 }, uVeilDen: { value: 0.03 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`

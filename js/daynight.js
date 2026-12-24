@@ -1,28 +1,33 @@
 import * as THREE from 'three';
 import { SHARED } from './world.js';
 import { ENV, setEnvIntensity } from './premium.js';
-import { SG } from './ascii.js';
+import { SG, FG } from './ascii.js';
+import { lin, mixed } from './palette.js';
 
 // Day/night cycle. Phase p runs 0..1: 0 midnight, 0.25 sunrise, 0.5 noon,
 // 0.75 sunset. One shadow-casting key light follows whichever of the sun or
 // moon is above the horizon.
 
-const C = (hex) => new THREE.Color(hex);
 const lerpC = (a, b, t, out = new THREE.Color()) => out.copy(a).lerp(b, t);
 const smooth = THREE.MathUtils.smoothstep;
 
+// every colour comes from js/palette.js: indigo nights, haze-blue days, a
+// vermilion-amber afterglow at dusk; the light is warm (amber) where the sun
+// or a lamp falls and cool (haze, moon) in the shade. Same hues all day, only
+// the value and the temperature balance move.
 const PAL = {
-  skyTopNight: new THREE.Color(0.01, 0.015, 0.04), skyTopDay: new THREE.Color(0.16, 0.33, 0.72),
-  horNight: new THREE.Color(0.045, 0.035, 0.075), horDay: new THREE.Color(0.52, 0.66, 0.84),
-  horDusk: new THREE.Color(0.95, 0.42, 0.22), topDusk: new THREE.Color(0.32, 0.18, 0.42),
-  // dawn is cooler and pinker than dusk so the two read differently
-  horDawn: new THREE.Color(0.92, 0.62, 0.66), topDawn: new THREE.Color(0.30, 0.38, 0.62), sunDawn: C(0xffc4b4),
-  hemiSkyNight: C(0x4a5c9a), hemiSkyDay: C(0xb4d0ff), hemiGroundNight: C(0x10140c), hemiGroundDay: C(0x3c4a2c),
-  sunLow: C(0xffa060), sunHigh: C(0xfff3e0), moon: C(0xb4c4ff),
+  skyTopNight: lin('ink').lerp(lin('indigo'), 0.8), skyTopDay: lin('daySky'),
+  horNight: mixed('indigo', 'haze', 0.6), horDay: lin('dayHaze').lerp(lin('bone'), 0.25),
+  horDusk: lin('dusk'), topDusk: mixed('indigo', 'haze', 0.8).lerp(lin('vermilion'), 0.06),
+  // dawn is cooler and paler than dusk so the two read differently
+  horDawn: mixed('dusk', 'bone', 0.55), topDawn: mixed('haze', 'daySky', 0.5), sunDawn: mixed('amber', 'bone', 0.6),
+  hemiSkyNight: mixed('moon', 'haze', 0.8), hemiSkyDay: mixed('daySky', 'bone', 0.45), hemiGroundNight: lin('soil'), hemiGroundDay: mixed('moss', 'soil', 0.45),
+  sunLow: mixed('amber', 'ember', 0.35), sunHigh: mixed('bone', 'gold', 0.08).multiplyScalar(1.2), moon: lin('moon'),
+  teal: lin('teal'), tealDeep: lin('tealDeep'), bone: lin('bone'),
 };
 
 export const PHASES = [
-  { name: 'Night', p: 0.02 }, { name: 'Dawn', p: 0.26 }, { name: 'Day', p: 0.45 }, { name: 'Dusk', p: 0.74 },
+  { name: 'Night', p: 0.02 }, { name: 'Dawn', p: 0.26 }, { name: 'Day', p: 0.45 }, { name: 'Dusk', p: 0.752 },   // dusk: twilight just after sunset (lamps lit, afterglow in the sky)
 ];
 
 export class DayNight {
@@ -37,7 +42,11 @@ export class DayNight {
     this.tmp = { a: new THREE.Color(), b: new THREE.Color() };
     // ambient floor at night and dusk (look v2 lifts it so the dark reads as
     // blue-grey air rather than a void; ?amb= scales it)
-    this.amb = +(new URLSearchParams(location.search).get('amb') ?? 1);
+    // (0.35 by default: enough to read the far forms as blue-grey air, low
+    // enough that the glyphs, not the lit surfaces, carry the dusk frame)
+    const q = new URLSearchParams(location.search);
+    this.amb = +(q.get('amb') ?? 0.35);
+    this.expo = +(q.get('expo') ?? 1);   // ?expo=: scales the exposure (look v2)
   }
 
   setMode(mode) { this.mode = mode; }
@@ -50,17 +59,19 @@ export class DayNight {
   daylight(d) {
     const u = this.ascii.mat.uniforms;
     if (!this.base) {
-      this.base = { black: u.uBlack.value, sky: u.uSky.value, bone: u.uBone.value.clone(), sgBase: SG.base.value, sgBone: SG.bone.value.clone(),
+      this.base = { black: u.uBlack.value, sky: u.uSky.value, bone: u.uBone.value.clone(), sgBase: SG.base.value, sgBone: SG.bone.value.clone(), fgBase: FG.base.value, fgLeaf: FG.leafBase.value,
         mist: this.mist && this.mist.uniforms.uCol.value.clone(), mistDen: this.mist && this.mist.uniforms.uDen.value };
-      this.dayBone = new THREE.Color(0.92, 0.88, 0.76);
-      this.dayHaze = new THREE.Color(0.34, 0.40, 0.46);
+      this.dayBone = mixed('bone', 'gold', 0.06);
+      this.dayHaze = lin('dayHaze').multiplyScalar(1.3);
     }
     const b = this.base;
     u.uBlack.value = b.black * (1 - 0.45 * d);
     u.uSky.value = b.sky * (1 + 0.75 * d);
     u.uBone.value.copy(b.bone).lerp(this.dayBone, d);
     // surfaces printed with glyphs: the lit stone under the ink shows through more
-    SG.base.value = b.sgBase * (1 + 0.6 * d);
+    // (dusk and night keep the bases low, so day lifts them further to stay readable)
+    SG.base.value = b.sgBase * (1 + 1.2 * d);
+    FG.base.value = b.fgBase * (1 + 1.5 * d); FG.leafBase.value = b.fgLeaf * (1 + 1.2 * d);
     SG.bone.value.copy(b.sgBone).lerp(this.dayBone, d);
     if (this.mist) {
       this.mist.uniforms.uCol.value.copy(b.mist).lerp(this.dayHaze, d);
@@ -119,12 +130,13 @@ export class DayNight {
     SHARED.uMoonDir.value.set(-moonDir.x * 0.55, 0.62, -0.78).normalize();
     SHARED.uPathGlow.value = 0.15 + 0.85 * night;
     const wu = this.ascii.mat.uniforms;
-    if (wu.uLook.value > 0.5) {   // look v2 palette: teal water
-      wu.uWaterCol.value.setRGB(0.24 + 0.1 * day, 0.9 + 0.08 * day, 0.8 + 0.1 * day);
-      wu.uWaterDeep.value.setRGB(0.0, 0.02 + 0.04 * day, 0.025 + 0.05 * day);
-      // the water's own glyphs (js/world.js): luminous cyan over near-black water
-      SHARED.uWaterCol.value.setRGB(0.1 + 0.08 * day, 0.82 + 0.1 * day, 0.76 + 0.12 * day);
-      SHARED.uWaterDeep.value.setRGB(0.0, 0.012 + 0.03 * day, 0.018 + 0.04 * day);
+    if (wu.uLook.value > 0.5) {   // look v2 palette: teal water (palette teal over tealDeep; a little paler by day)
+      const T = PAL.teal, D = PAL.tealDeep, B = PAL.bone;
+      wu.uWaterCol.value.copy(T).lerp(B, 0.12 + 0.1 * day).multiplyScalar(1.3);
+      wu.uWaterDeep.value.copy(D).multiplyScalar(3.5 + 8 * day);
+      // the water's own glyphs (js/world.js): luminous teal over near-black water
+      SHARED.uWaterCol.value.copy(T).lerp(B, 0.04 + 0.1 * day).multiplyScalar(1.2 + 0.15 * day);
+      SHARED.uWaterDeep.value.copy(D).multiplyScalar(2.4 + 6 * day);
     } else {
       wu.uWaterCol.value.setRGB(0.62 + 0.1 * day, 0.76 + 0.14 * day, 1.0);
       wu.uWaterDeep.value.setRGB(0.006 + 0.03 * day, 0.014 + 0.06 * day, 0.04 + 0.1 * day);
@@ -171,7 +183,8 @@ export class DayNight {
       this.bloom.threshold = this.bloomThr + 0.5 * day;
     }
     if (v2) this.daylight(day * gloom);
-    this.renderer.toneMappingExposure = 1.45 - (v2 ? 0.1 : ENV.night ? 0.4 : 0.2) * day;
+    // (look v2: 1.0 at dusk and night so the frame stays glyph-dominant, 1.35 by day as before)
+    this.renderer.toneMappingExposure = v2 ? (1.0 + 0.35 * day) * this.expo : 1.45 - (ENV.night ? 0.4 : 0.2) * day;
 
     // sun and moon discs, kept far away around the focus point
     this.sunMesh.position.copy(focus).addScaledVector(sunDir, 330);

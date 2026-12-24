@@ -1,0 +1,42 @@
+import * as THREE from 'three';
+
+// The one colour scheme for the world, its glyphs and its effects. The CSS
+// mirrors it as custom properties in css/style.css (:root) and in Runemere's
+// stylesheets; docs/colour.md explains the roles and the proportion rule.
+//
+// Hex values are sRGB (what a designer picks). Shaders work in linear light,
+// so use lin(name) (a THREE.Color in the working, linear space) or rgb(name)
+// for uniforms, and multiply when a value must glow past 1 for the bloom.
+
+export const HEX = {
+  // the nine shared colours (kept in step with the hero in js/ronin.js)
+  ink: 0x07080c,        // negative space, the darkest value
+  indigo: 0x0b0e18,     // night air, sky top, fog
+  haze: 0x2a3342,       // blue-grey mist and veil, the cool shadow
+  bone: 0xe8dcc4,       // glyph ink, UI text: carries every form
+  teal: 0x3ad6b8,       // water glyphs, links (the cool accent)
+  vermilion: 0xe0391c,  // cords, torii, cape, active/primary (the warm accent)
+  amber: 0xffb24a,      // lanterns, fire, windows: the warm key light
+  gold: 0xffcf5a,       // sparks, confetti, glints (the hottest accent)
+  moss: 0x4f6a3a,       // foliage, kept dark and desaturated
+  // derived tints and shades (see docs/colour.md)
+  ash: 0xa39a88,        // bone pulled down: muted text, stone glyphs, tags
+  tealDeep: 0x03100f,   // the dark water between the teal glyphs
+  ember: 0xff7a2e,      // amber pushed to red: fire light, flame emissive
+  moon: 0xa9b6d6,       // haze lifted: cool moonlight and the night ambient sky
+  dusk: 0xc8643a,       // vermilion-amber afterglow on the dusk horizon
+  soil: 0x121410,       // the ground half of the ambient light: moss sunk into ink
+  dayHaze: 0x8e9aa8,    // the haze by day (same hue as haze, lighter)
+  daySky: 0x6f8fb8,     // the day sky: haze's blue, desaturated, never cyan
+  blossom: 0xe6ab91,    // bone 70 % + vermilion 30 %: petals and blossom, a pale tint of the warm accent
+};
+
+const _c = {};
+// linear-space THREE.Color for a palette name (a fresh copy each call)
+export const lin = (name) => new THREE.Color(HEX[name]);
+// linear [r, g, b], scaled (k > 1 makes it glow past the bloom threshold)
+export const rgb = (name, k = 1) => { const c = _c[name] || (_c[name] = lin(name)); return [c.r * k, c.g * k, c.b * k]; };
+// a GLSL vec3 literal of the same, for shader strings
+export const glsl = (name, k = 1) => `vec3(${rgb(name, k).map((v) => v.toFixed(4)).join(', ')})`;
+// a mix of two palette colours in linear light
+export const mixed = (a, b, t) => lin(a).lerp(lin(b), t);

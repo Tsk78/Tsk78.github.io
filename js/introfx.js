@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glsl, lin, mixed } from './palette.js';
 import { rawUniforms } from './ascii.js';
 
 // Sky dressing for the intro, chosen by the visitor's time of day. Everything
@@ -54,7 +55,7 @@ export function createIntroFx(scene, SHARED) {
       vec3 v = vec3(position.x * c - position.y * s * 0.4, position.y * c * 0.6, position.x * s + position.y * c * 0.5) * uFade * near;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(v + iP.xyz, 1.0); }`,
     fragmentShader: MASK + /* glsl */`uniform float uLight; void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-      gl_FragColor = vec4(vec3(1.0, 0.5, 0.68) * mix(1.0, uLight, 0.12), 1.0); }`,
+      gl_FragColor = vec4(${glsl('blossom', 1.2)} * mix(1.0, uLight, 0.12), 1.0); }`,
     side: THREE.DoubleSide,
   }));
   petals.userData.raw = true; petals.frustumCulled = false; group.add(petals);
@@ -75,7 +76,7 @@ export function createIntroFx(scene, SHARED) {
     fragmentShader: MASK + /* glsl */`uniform float uOn; varying float vA;
       void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0); return; }
         float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
-        float core = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vec3(1.0, 0.9, 0.45) * vA * uOn * core * core * 1.6, 1.0); }`,
+        float core = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(${glsl('gold', 1.1)} * vA * uOn * core * core * 1.6, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   flies.userData.raw = true; flies.frustumCulled = false; group.add(flies);
@@ -107,11 +108,11 @@ export function createIntroFx(scene, SHARED) {
       glint.position.copy(hilt);
       const low = variant === 'Dawn' || variant === 'Dusk';
       clouds.forEach((m) => { m.visible = variant !== 'Night'; });
-      cloudMat.uniforms.uTint.value.set(low ? 0xffc79a : 0xffffff);
-      cloudMat.uniforms.uShade.value.set(low ? 0x8a5a78 : 0x9fb0cc);
+      cloudMat.uniforms.uTint.value.copy(low ? mixed('amber', 'bone', 0.55) : mixed('bone', 'moon', 0.3));
+      cloudMat.uniforms.uShade.value.copy(low ? mixed('haze', 'dusk', 0.35).multiplyScalar(2.2) : lin('moon'));
       petals.visible = variant === 'Day';
       flies.visible = variant === 'Night';
-      glintMat.uniforms.uCol.value.set(variant === 'Night' ? 0xcfe0ff : 0xffe2b0);
+      glintMat.uniforms.uCol.value.copy(variant === 'Night' ? mixed('moon', 'bone', 0.5) : mixed('gold', 'bone', 0.5));
       group.visible = true; fade.value = 1; fadeTo = 1;
     },
     glint(size = 0.75, dur = 0.5) { glintT = 0; glintDur = dur; glintSize = size; },

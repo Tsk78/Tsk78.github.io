@@ -3,6 +3,7 @@ import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
 import { plantForest } from './trees.js';
 import { loadPieces, plantPieces, wallSegment, pieceMesh } from './props.js';
 import { rawUniforms, FG } from './ascii.js';
+import { HEX, lin, glsl, mixed } from './palette.js';
 import { loadBuildingMats, buildChurch, buildMarket, buildTower, buildMill, glass } from './buildings.js';
 
 // ----------------------------------------------------------------- layout
@@ -148,21 +149,21 @@ const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 21474836
 
 export const SHARED = {
   uTime: { value: 0 },
-  uFogColor: { value: new THREE.Color(0x070a16) },
+  uFogColor: { value: lin('indigo') },
   uFogDensity: { value: 0.016 },
   uKnight: { value: new THREE.Vector3() },
   uKnightHead: { value: new THREE.Vector3() },             // grass parts round the feet-to-head capsule
   // day/night (driven by js/daynight.js)
   uLight: { value: 1 },                                   // brightness of raw things (grass, blossom, water)
   uNight: { value: 1 },                                   // 1 = full night: stars, fireflies
-  uSkyTop: { value: new THREE.Color(0.01, 0.015, 0.04) },
-  uSkyHorizon: { value: new THREE.Color(0.045, 0.035, 0.075) },
+  uSkyTop: { value: lin('indigo') },
+  uSkyHorizon: { value: mixed('indigo', 'haze', 0.6) },
   uSunDir: { value: new THREE.Vector3(0, -1, 0) },
   uSunCol: { value: new THREE.Color(0, 0, 0) },
   uMoonDir: { value: new THREE.Vector3(0.2, 0.7, -0.7) },     // the moon as the water reflects it
   uRain: { value: 0.3 },                                     // share of the river grid with falling drops
-  uWaterCol: { value: new THREE.Color(0.12, 0.85, 0.78) },   // look v2 water glyphs: luminous cyan (set by js/daynight.js)
-  uWaterDeep: { value: new THREE.Color(0.0, 0.016, 0.022) }, // look v2: the dark water between them
+  uWaterCol: { value: lin('teal').multiplyScalar(1.2) },   // look v2 water glyphs: luminous teal (set by js/daynight.js)
+  uWaterDeep: { value: lin('tealDeep').multiplyScalar(2.4) }, // look v2: the dark water between them
   uPathGlow: { value: 1 },                                   // moonlit gravel on the roads at night
 };
 // ripple rings on the river: petals landing, splashes (x, z, start time, strength)
@@ -289,13 +290,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const buildingAt = {};
   const TEX_ON = !!TEX.grass;
 
-  scene.background = new THREE.Color(0x05070e);
-  scene.fog = new THREE.FogExp2(0x070a16, 0.016);
+  scene.background = lin('ink');
+  scene.fog = new THREE.FogExp2(HEX.indigo, 0.016);
 
   // lights: cool moonlight + dim sky fill; warm lanterns are added per stop
-  const hemi = new THREE.HemisphereLight(0x4a5c9a, 0x10140c, 0.75);
+  const hemi = new THREE.HemisphereLight(HEX.moon, HEX.soil, 0.75);   // colours set by js/daynight.js
   scene.add(hemi);
-  const moon = new THREE.DirectionalLight(0xb4c4ff, 2.2);
+  const moon = new THREE.DirectionalLight(HEX.moon, 2.2);
   moon.position.set(22, 40, 34);
   moon.castShadow = true;
   moon.shadow.mapSize.set(quality.shadow, quality.shadow);
@@ -308,7 +309,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   const tg = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   tg.rotateX(-Math.PI / 2);
   const pos = tg.attributes.position, colors = new Float32Array(pos.count * 3), pathA = new Float32Array(pos.count), splat = new Float32Array(pos.count * 2);
-  const grassC = new THREE.Color(0x1d3a22), dirt = new THREE.Color(0x76654c), mud = new THREE.Color(0x2a2a30);
+  const grassC = mixed('moss', 'ink', 0.45), dirt = new THREE.Color(0x76654c), mud = new THREE.Color(0x2a2a30);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     pos.setY(i, heightAt(x, z));
@@ -341,7 +342,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     sh.uniforms.uPathGlow = SHARED.uPathGlow;
     sh.vertexShader = 'attribute float aPath;\nvarying float vPath;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPath = aPath;');
     sh.fragmentShader = 'uniform float uPathGlow;\nvarying float vPath;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.05, 0.043, 0.032) * vPath * uPathGlow;');
+      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += ' + glsl('bone', 0.06) + ' * vPath * uPathGlow;');
   };
   const ground = new THREE.Mesh(tg, groundMat);
   ground.receiveShadow = true;
@@ -498,9 +499,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             float gl = jGlyph(gi, g, gx, gy, sc, off) * on;
             float tw = 0.65 + 0.35 * sin(uTime * (2.0 + 3.0 * fract(hc * 11.0)) + hc * 40.0);
             vec3 ink = cyan * (0.55 + 2.9 * band * band + 0.8 * glint) * tw;   // highlights pass the bloom threshold, the rest stay under it
-            if (fract(hc * 91.7) < 0.08 + glint * 0.4) ink = mix(ink, vec3(0.85, 1.0, 1.0) * (0.7 + 0.9 * band + 0.6 * glint), 0.8);   // white foam specks
+            if (fract(hc * 91.7) < 0.08 + glint * 0.4) ink = mix(ink, mix(${glsl('bone')}, ${glsl('teal')}, 0.3) * 1.25 * (0.7 + 0.9 * band + 0.6 * glint), 0.8);   // bone-white foam specks
             // (from afar the channel itself glows a little more, so it still reads as water)
-            col = uWaterDeep * 0.5 + cyan * (0.003 + 0.1 * band * band + 0.03 * glint + 0.03 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + vec3(0.02, 0.03, 0.035) * sky * 0.1;
+            col = uWaterDeep * 0.5 + cyan * (0.003 + 0.1 * band * band + 0.03 * glint + 0.03 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + ${glsl('haze')} * sky * 0.1;
             col += ink * gl;
             col *= mix(0.3, 1.0, edge);
           } else {
@@ -528,7 +529,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
               float g0 = wGlyph(gi, fq, vec2(abs(dqx.x), 0.0), vec2(0.0, abs(dqy.y)));
               refl = texture2D(tMirror, muv).rgb * 0.018 + mix(hue, cyan, 0.3) * 0.6 * sqrt(t) * g0;
             } else {
-              refl = vec3(0.05, 0.08, 0.1) * sky * 0.3 + cyan * glint * 0.5;
+              refl = ${glsl('haze', 2.0)} * sky * 0.3 + cyan * glint * 0.5;
             }
             col = base + refl * mix(0.45, 1.0, smoothstep(0.0, 0.25, vUv.x));
             // a few slow cyan glyphs drifting toward the outlet
@@ -560,7 +561,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
               vec2 nx = vec2(-hd.y, hd.x) / (L * 0.05), ax = -hd * 8.0 / L;
               float kgl = wGlyph(kgi, fract(kg), vec2(dot(dpx, ax), dot(dpx, nx)), vec2(dot(dpy, ax), dot(dpy, nx)));
               float pat = step(0.5, vnoise(vec2(u * 3.5, v * 14.0) + fi * 11.0)) * step(0.15, s);
-              vec3 kc = mix(vec3(0.95, 0.9, 0.82), vec3(1.0, 0.3, 0.07), pat);
+              vec3 kc = mix(${glsl('bone', 1.15)}, ${glsl('vermilion', 1.3)}, pat);   // koi: bone and vermilion
               col = mix(col, kc * 0.08 + uWaterDeep, 0.6) + kc * (0.35 + 0.35 * (1.0 - u)) * kgl;
             }
           }
@@ -571,7 +572,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             float fsc = 0.45 + 0.5 * fract(hf * 13.7);
             vec2 fo = (vec2(fract(hf * 7.3), fract(hf * 3.9)) - 0.5) * (1.0 - fsc);
             float fgl = jGlyph(hf < 0.08 ? 16.0 : hf < 0.2 ? 14.0 : hf < 0.35 ? 2.0 : 1.0, fg, vec2(wx.x, wx.z) / (0.2 * lod), vec2(wy.x, wy.z) / (0.26 * lod), fsc, fo);
-            col += vec3(0.8, 0.95, 1.0) * (fk * 0.1 + fgl * step(hf, 0.5 * fk) * 1.5 * fk);
+            col += ${glsl('moon', 1.5)} * (fk * 0.1 + fgl * step(hf, 0.5 * fk) * 1.5 * fk);
           }
           // raindrops (coarser than look v1's) and rings
           vec2 rg = vW.xz / (0.3 * lod);
@@ -667,7 +668,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           float st = vnoise(vec2(xe * 36.0, y * 2.4 + sp)) * 0.5 + vnoise(vec2(xe * 75.0 + 5.0, y * 4.5 + sp * 1.4)) * 0.3
                    + vnoise(vec2(xe * 12.0 + 9.0, y * 1.3 + sp * 0.7)) * 0.4;
           st = smoothstep(0.3, 1.05, st);
-          vec3 col = vec3(0.62, 0.8, 1.0) * side * (0.12 + 1.1 * st * st) * smoothstep(0.0, 0.05, 1.0 - y);
+          vec3 col = ${glsl('moon', 1.45)} * side * (0.12 + 1.1 * st * st) * smoothstep(0.0, 0.05, 1.0 - y);
           // falling streak glyphs | : i . 0
           vec2 g = vec2(x * 24.0, y * 30.0 + uTime * 9.0);
           float ci = floor(g.x);
@@ -675,9 +676,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           float hc = h21(floor(g));
           float gi = hc < 0.35 ? 18.0 : hc < 0.55 ? 3.0 : hc < 0.7 ? 23.0 : hc < 0.85 ? 1.0 : 27.0;
           float on = step(hc, 0.1 + 0.45 * side * st);
-          col += vec3(0.85, 0.95, 1.0) * 1.5 * side * on * gGlyph(gi, fract(g));
+          col += mix(${glsl('moon')}, ${glsl('bone')}, 0.4) * 1.9 * side * on * gGlyph(gi, fract(g));
           // spray and mist where it lands
-          col += vec3(0.55, 0.7, 0.85) * side * smoothstep(0.3, 0.0, y) * 0.35;
+          col += ${glsl('moon', 1.25)} * side * smoothstep(0.3, 0.0, y) * 0.35;
           gl_FragColor = vec4(col * (1.0 - clamp(f, 0.0, 1.0)), 1.0);
         }`,
     });
@@ -729,11 +730,11 @@ export async function buildWorld(scene, loader, quality, onProgress) {
         void main(){ vA = 0.4 + 0.6 * (0.5 + 0.5 * sin(uTime * (0.6 + fract(aPh) * 2.0) + aPh * 7.0));
           gl_PointSize = 1.5 + fract(aPh * 3.1) * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       /* glsl */`uniform float uMask; uniform float uNight; varying float vA;
-        void main(){ if (uNight < 0.02) discard; if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; } gl_FragColor = vec4(vec3(0.75,0.8,1.0) * vA * uNight, 1.0); }`));
+        void main(){ if (uNight < 0.02) discard; if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; } gl_FragColor = vec4(mix(${glsl('moon')}, ${glsl('bone')}, 0.5) * 1.3 * vA * uNight, 1.0); }`));
     stars.userData.raw = true; stars.frustumCulled = false;
     scene.add(stars);
 
-    const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(9, 32, 16), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
+    const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(9, 32, 16), new THREE.MeshBasicMaterial({ color: mixed('moon', 'bone', 0.5), fog: false }));
     moonMesh.position.set(120, 110, -260);
     scene.add(moonMesh);
     env.moonMesh = moonMesh;
@@ -847,7 +848,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     block(mill, [[0, 2.3, 2.4]]);
     // night: windows glow, the signal fire burns, the wheel turns, the flag flies
     const fire = towerB.userData.fire, flag = towerA.userData.flag;
-    const fireLight = new THREE.PointLight(0xff8a3a, 0, 22, 1.6);
+    const fireLight = new THREE.PointLight(HEX.ember, 0, 22, 1.6);
     fireLight.position.copy(fire.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3(0, 0.4, 0)); scene.add(fireLight);
     const flagPos = flag.geometry.attributes.position, flag0 = Float32Array.from(flagPos.array);
     updaters.push((dt, t) => {
@@ -1091,7 +1092,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
 
   // lanterns at every stop: stone body (ASCII), warm light
   const lanternMat = triMaterial('blocks', { scale: 1.6, color: 0x9a968e, rough: 0.9, bump: 0.6 });
-  const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb060, emissive: 0xff8a2a, emissiveIntensity: 3.2 });
+  const flameMat = new THREE.MeshStandardMaterial({ color: HEX.amber, emissive: HEX.ember, emissiveIntensity: 3.2 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x1d1b19, metalness: 0.7, roughness: 0.45 });
   const lanterns = [];
   for (const n of [0, 2, 5, 6, 7, 10, 11, 9, 1, 12]) {
@@ -1114,7 +1115,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       bar.position.set(bx * 0.18, 1.3, bz * 0.18); g.add(bar);
     }
     g.position.set(lx, heightAt(lx, lz), lz);
-    const light = new THREE.PointLight(0xff9a40, 14, 11, 1.6);
+    const light = new THREE.PointLight(HEX.amber, 14, 11, 1.6);   // the warm key against the indigo night
     light.position.set(0, 1.35, 0);
     g.add(light);
     scene.add(g);
@@ -1171,7 +1172,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     const per = quality.blossom, total = blossomPts.length * per;
     const g = new THREE.PlaneGeometry(0.21, 0.035);
     const off = new Float32Array(total * 3), rot = new Float32Array(total * 4), col = new Float32Array(total * 3);
-    const q = new THREE.Quaternion(), e = new THREE.Euler(), cA = new THREE.Color(0xff9ec4), cB = new THREE.Color(0xffd7e6), cC = new THREE.Color(0xc4507e);
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), cA = lin('blossom'), cB = mixed('blossom', 'bone', 0.5), cC = mixed('blossom', 'vermilion', 0.45);
     let k = 0;
     for (const { c, r } of blossomPts) for (let i = 0; i < per; i++) {
       const u = rand() * 2 - 1, th = rand() * 6.28, rr = r * Math.cbrt(rand());
@@ -1291,17 +1292,18 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             vF = 1.0;
           #endif
           vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
-    const FRAG = FOG_GLSL + /* glsl */` uniform float uFgOn; varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
+    const FRAG = FOG_GLSL + /* glsl */` uniform float uFgOn, uFgGrass; varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(uFgOn > 0.5 ? 0.22 : 0.035), 1.0); return; }
-          vec3 base = vec3(0.006, 0.01, 0.004);
-          // natural greens: deep green, grey-green, a little straw; a few pale highlights
-          vec3 tip = mix(vec3(0.07, 0.115, 0.03), vec3(0.17, 0.16, 0.07), smoothstep(0.82, 0.99, vR));
-          tip = mix(tip, vec3(0.05, 0.1, 0.035), step(fract(vR * 7.31), 0.3));
-          tip = mix(tip, vec3(0.11, 0.14, 0.1), step(0.55, fract(vR * 3.17)) * 0.6);
-          tip = mix(tip, vec3(0.3, 0.34, 0.26), (step(0.93, fract(vR * 11.3)) + vF * 0.35) * uFgOn);
+          vec3 base = ${glsl('soil', 1.2)};
+          // palette moss, desaturated: deep moss, haze-grey moss, a little straw; a few bone-pale highlights
+          vec3 M = ${glsl('moss')};
+          vec3 tip = mix(M * 0.8, mix(M, ${glsl('gold')}, 0.12) * 1.05, smoothstep(0.82, 0.99, vR));
+          tip = mix(tip, M * 0.62, step(fract(vR * 7.31), 0.3));
+          tip = mix(tip, mix(M, ${glsl('haze')}, 0.45) * 1.35, step(0.55, fract(vR * 3.17)) * 0.6);
+          tip = mix(tip, mix(M, ${glsl('bone')}, 0.3), (step(0.93, fract(vR * 11.3)) + vF * 0.35) * uFgOn);
           vec3 c = mix(base, tip, smoothstep(0.0, 0.9, vH));
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
-          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight * (1.0 + 0.25 * uFgOn);
+          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight * mix(1.0, uFgGrass, uFgOn);   // (?fggrass=: blade brightness with world glyphs on)
           c *= mix(1.0, 0.5, smoothstep(5.0, 22.0, vDepth) * uFgOn);   // the far field sinks back so near strokes read   // thin strokes need a little more light
           gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`;
     for (const f of [0, 1]) {
@@ -1312,7 +1314,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       ig.setAttribute('iOff', new THREE.InstancedBufferAttribute(new Float32Array(offs[f]), 4));
       ig.setAttribute('iRnd', new THREE.InstancedBufferAttribute(new Float32Array(rnds[f]), 2));
       const mat = rawMaterial((f ? '#define FORK\n' : '') + VERT, FRAG, { side: THREE.DoubleSide });
-      mat.uniforms.uFgOn = FG.on;
+      mat.uniforms.uFgOn = FG.on; mat.uniforms.uFgGrass = FG.grass;
       const mesh = new THREE.Mesh(ig, mat);
       mesh.userData.raw = true; mesh.frustumCulled = false;
       scene.add(mesh);
@@ -1346,8 +1348,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec4 mv = modelViewMatrix * vec4(v + iP.xyz, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + GFX_GLSL + /* glsl */` varying float vDepth; varying vec2 vUv0; varying float vSeed;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          vec3 pc = vec3(1.25, 0.72, 0.9) * mix(1.0, uLight, 0.5);
-          if (uGlyphs > 0.5) {   // look v2: each petal is a pink glyph
+          vec3 pc = ${glsl('blossom', 1.35)} * mix(1.0, uLight, 0.5);
+          if (uGlyphs > 0.5) {   // look v2: each petal is a pale coral glyph (palette blossom)
             if (gHidden() || vDepth < 3.0) discard;   // no giant petals on the lens
             float h = fract(vSeed * 0.618);
             float g = gGlyph(h < 0.4 ? 8.0 : h < 0.7 ? 2.0 : 14.0, vUv0);
@@ -1421,17 +1423,17 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           if (uGlyphs > 0.5) {
             if (d > 0.5 || gHidden()) discard;
             float fog = 1.0 - clamp(1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth), 0.0, 1.0);
-            if (vKind > 0.5) { gl_FragColor = vec4(vec3(0.6, 0.74, 0.9) * vA * 0.09 * exp(-d * d * 14.0) * fog, 1.0); return; }
+            if (vKind > 0.5) { gl_FragColor = vec4(${glsl('moon', 1.3)} * vA * 0.09 * exp(-d * d * 14.0) * fog, 1.0); return; }
             float gi = vSeed < 0.5 ? 1.0 : vSeed < 0.75 ? 2.0 : vSeed < 0.9 ? 3.0 : 14.0;   // . , : o
-            gl_FragColor = vec4(vec3(0.8, 0.92, 1.0) * vA * 1.3 * gGlyph(gi, vec2(pc.x, 1.0 - pc.y)) * fog, 1.0);
+            gl_FragColor = vec4(mix(${glsl('moon')}, ${glsl('bone')}, 0.35) * 1.75 * vA * gGlyph(gi, vec2(pc.x, 1.0 - pc.y)) * fog, 1.0);
             return;
           }
           if (d > 0.5) discard;
-          gl_FragColor = vec4(vec3(0.75, 0.85, 1.0) * vA * (1.0 - d * 2.0) * (0.35 + 0.2 * uLight), 1.0); }`,
+          gl_FragColor = vec4(${glsl('moon', 1.5)} * vA * (1.0 - d * 2.0) * (0.35 + 0.2 * uLight), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     spray.position.set(FOAM.x, -0.25, FOAM.y);
     // cold light off the white water, so the cliff and rocks show at night
-    const glow = new THREE.PointLight(0xa8c0ff, 9, 16, 1.5);
+    const glow = new THREE.PointLight(HEX.moon, 9, 16, 1.5);
     glow.position.set(FOAM.x, 1.6, FOAM.y + 1.2);
     scene.add(glow);
     spray.userData.raw = true; spray.userData.glyphFx = true; spray.frustumCulled = false;
@@ -1463,9 +1465,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             if (gHidden()) discard;
             float g = gGlyph(fract(vSeed * 13.1) < 0.5 ? 3.0 : 4.0, vUv0);
             if (g < 0.06) discard;
-            gl_FragColor = vec4(vec3(0.6, 0.66, 0.78) * vA * g * (0.9 + 0.3 * uLight), 1.0); return;
+            gl_FragColor = vec4(${glsl('moon', 1.4)} * vA * g * (0.9 + 0.3 * uLight), 1.0); return;
           }
-          gl_FragColor = vec4(vec3(0.55, 0.62, 0.78) * vA * (0.22 + 0.1 * uLight), 1.0); }`,
+          gl_FragColor = vec4(${glsl('moon', 1.3)} * vA * (0.22 + 0.1 * uLight), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     mat.uniforms.uRainVis = { value: 0.3 };
     const mesh = new THREE.Mesh(g, mat);
@@ -1475,7 +1477,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     // the bolt: a jagged raw line from the sky to the ground, shown for a blink
     const boltGeo = new THREE.BufferGeometry();
     boltGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(40 * 3), 3));
-    const bolt = new THREE.Line(boltGeo, new THREE.LineBasicMaterial({ color: 0xdfe8ff, fog: false }));
+    const bolt = new THREE.Line(boltGeo, new THREE.LineBasicMaterial({ color: mixed('moon', 'bone', 0.4), fog: false }));
     bolt.userData.raw = true; bolt.frustumCulled = false; bolt.visible = false;
     scene.add(bolt);
     const strike = (k) => {
@@ -1522,14 +1524,14 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec4 mv = modelViewMatrix * vec4(p, 1.0); vDepth = -mv.z; gl_PointSize = uGlyphs > 0.5 ? 6.0 + 85.0 / vDepth : 2.0 + 30.0 / vDepth; gl_Position = projectionMatrix * mv; }`,
       FOG_GLSL + GFX_GLSL + /* glsl */` varying float vA; varying float vDepth; varying float vPh;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(0.0,0.0,0.0,1.0); return; }
-          if (uGlyphs > 0.5) {   // look v2: an amber '*' or '+' that winks on and off, bright enough to bloom
+          if (uGlyphs > 0.5) {   // look v2: a gold '*' or '+' that winks on and off, bright enough to bloom
             if (gHidden()) discard;
             float g = gGlyph(fract(vPh * 0.37) < 0.5 ? 8.0 : 7.0, vec2(gl_PointCoord.x, 1.0 - gl_PointCoord.y));
             if (g < 0.05 || vA < 0.01) discard;
-            gl_FragColor = vec4(vec3(2.7, 1.9, 0.5) * vA * uNight * g, 1.0); return;
+            gl_FragColor = vec4(${glsl('gold', 2.8)} * vA * uNight * g, 1.0); return;
           }
           float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
-          gl_FragColor = vec4(vec3(0.6, 0.8, 1.6) * vA * uNight * (1.0 - d * 2.0), 1.0); }`,
+          gl_FragColor = vec4(${glsl('moon', 2.2)} * vA * uNight * (1.0 - d * 2.0), 1.0); }`,
       { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     pts.userData.raw = true; pts.userData.glyphFx = true; pts.frustumCulled = false;
     scene.add(pts);

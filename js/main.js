@@ -19,6 +19,7 @@ import { Pixie } from './pixie.js';
 import { buildingMatsReady } from './buildings.js';
 import { addWaystone } from './waystone.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
+import { HEX, lin, mixed } from './palette.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
@@ -87,7 +88,7 @@ const worldGlyphs = () => {
   if (!SG.on.value || SG.v.value < 2.5 || params.get('sgall') === '0') return;
   FG.on.value = params.get('fg') === '0' ? 0 : 1;   // ground, grass, leaves and bark print their own glyphs (?fg=0: the old foliage look)
   for (const k of ['base', 'ink', 'gain', 'cell']) if (params.has('fg' + k)) FG[k].value = +params.get('fg' + k);
-  for (const [k, u] of [['leaf', 'leafBase'], ['bark', 'barkBase']]) if (params.has('fg' + k)) FG[u].value = +params.get('fg' + k);
+  for (const [k, u] of [['leaf', 'leafBase'], ['bark', 'barkBase'], ['grass', 'grass']]) if (params.has('fg' + k)) FG[u].value = +params.get('fg' + k);
   scene.traverse((m) => {
     const u = m.userData;
     if (FG.on.value && m.isMesh && u.ground) { foliageGlyphs(m.material, 'ground'); return; }
@@ -156,15 +157,15 @@ const state = { mode: 'loading', t: 0, introT: 0, pendingStop: null, openStop: n
 
 // ------------------------------------------------------------ effects (raw)
 const fx = new THREE.Group(); scene.add(fx);
-const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd38a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const ringMat = new THREE.MeshBasicMaterial({ color: mixed('amber', 'bone', 0.5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const marker = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.48, 32), ringMat);
 marker.rotation.x = -Math.PI / 2; marker.userData.raw = true; marker.visible = false; fx.add(marker);
 let markerT = 0;
 
-const burstMat = new THREE.MeshBasicMaterial({ color: 0xfff0c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const burstMat = new THREE.MeshBasicMaterial({ color: mixed('gold', 'bone', 0.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 const burst = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.0, 64), burstMat);
 burst.rotation.x = -Math.PI / 2; burst.userData.raw = true; burst.visible = false; fx.add(burst);
-const burstLight = new THREE.PointLight(0xffe2a0, 0, 14, 1.5); fx.add(burstLight);
+const burstLight = new THREE.PointLight(mixed('gold', 'bone', 0.4), 0, 14, 1.5); fx.add(burstLight);
 
 // sword in the stone
 let stoneSword = null;
@@ -1017,10 +1018,10 @@ async function boot() {
     const capeMats = new Set();
     for (const g of [knight.group, knight.extras]) g.traverse((m) => { if (m.isMesh) for (const x of [].concat(m.material)) if (/cloth|crimson/i.test(x.name || '')) capeMats.add(x); });
     if (knight.cape) capeMats.add(knight.cape.mesh.material);
-    for (const x of capeMats) { x.color.setHex(0xe2441c); if (x.emissive) x.emissive.setHex(0x3a0c02); }
+    for (const x of capeMats) { x.color.setHex(HEX.vermilion); if (x.emissive) x.emissive.copy(lin('vermilion').multiplyScalar(0.06)); }
   }
   heroGlyphs(knight.group, +(params.get('sgk') || CONFIG.look2.glyph.knight)); heroGlyphs(knight.extras, +(params.get('sgk') || CONFIG.look2.glyph.knight));
-  const hero = new THREE.PointLight(0xc8d6ff, 12, 8, 1.5); hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
+  const hero = new THREE.PointLight(mixed('moon', 'bone', 0.35), 12, 8, 1.5);   // a cool key on the hero: warm lanterns against cool shade hero.position.set(0.5, 2.9, 1.6); knight.group.add(hero);
   knight.canStand = canStand;
   dayNight = new DayNight({ scene, renderer, env: world.env, ascii, hero });
   dayNight.mist = mist;
@@ -1033,12 +1034,12 @@ async function boot() {
   timeBtn.hidden = false;
   // ?time=day|dusk|night|dawn starts at that time, held
   const tq = (params.get('time') || '').toLowerCase();
-  const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.74 }[tq];
+  const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.752 }[tq];
   if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
   else {
-    // opens at dusk (low sun, warm sky); ?time=local uses the visitor's own clock instead.
+    // opens at dusk (twilight just after sunset: afterglow, lamps lit); ?time=local uses the visitor's own clock instead.
     // Held still during the intro, then the cycle carries on from there.
-    if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.74;
+    if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.752;
     dayNight.setMode('hold');
   }
   setTimeLabel();
@@ -1223,6 +1224,7 @@ function frame(now) {
 // ?cam=x,y,z,lookX,lookY,lookZ pins the camera (for screenshots)
 const DEBUG_CAM = params.has('cam') ? params.get('cam').split(',').map(Number) : null;
 const _sunV = new THREE.Vector3();
+const SHAFT_LO = mixed('amber', 'bone', 0.4), SHAFT_HI = mixed('bone', 'gold', 0.1).multiplyScalar(1.1);
 function updateShafts() {
   const u = shafts.uniforms;
   if (!dayNight || params.has('flat') || !dayNight.sunMesh.visible) { u.uStrength.value = 0; return; }
@@ -1237,7 +1239,7 @@ function updateShafts() {
   const low = THREE.MathUtils.smoothstep(el, -0.03, 0.08) * (1 - 0.45 * THREE.MathUtils.smoothstep(el, 0.3, 0.7));
   const rain = world?.weather ? world.weather.rain : 0;
   u.uStrength.value = 1.1 * low * (1 - THREE.MathUtils.smoothstep(off, 0, 0.7)) * (1 - THREE.MathUtils.smoothstep(rain, 0.05, 0.5));
-  u.uTint.value.setRGB(1.0, 0.72 + 0.2 * Math.min(1, el * 3), 0.45 + 0.35 * Math.min(1, el * 3));
+  u.uTint.value.copy(SHAFT_LO).lerp(SHAFT_HI, Math.min(1, el * 3));   // amber when low, bone when high
 }
 
 // half the grass and frozen shadows

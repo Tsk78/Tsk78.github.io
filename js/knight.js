@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lin } from './palette.js';
 import { heightAt, riverX, RIVER_HW, NODES, BRIDGE, onBridge } from './world.js';
 import { PoseLayer, reach } from './poses.js';
 import { dressRonin, updateRonin } from './ronin.js';
@@ -16,7 +17,7 @@ import { dressRonin, updateRonin } from './ronin.js';
 // knight surface, so his silhouette separates from the dark world behind him.
 // One shared uniform: RIM.value = 0 turns it off (the old look).
 export const RIM = { value: 0 };
-const RIM_COL = { value: new THREE.Color(1.0, 0.9, 0.72) };
+const RIM_COL = { value: lin('bone').multiplyScalar(1.24) };   // bone rim: the outline keeps its ink at night
 function addRim(mat) {
   if (!mat || mat.userData.rim || !mat.isMeshStandardMaterial) return;
   mat.userData.rim = true;

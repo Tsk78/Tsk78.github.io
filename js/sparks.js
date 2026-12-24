@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { rawUniforms } from './ascii.js';
+import { rgb, glsl } from './palette.js';
 
 // Glowing glyph effects (look v2).
 //
@@ -61,7 +62,8 @@ export class FxPass extends Pass {
 // ------------------------------------------------------------ bursts
 const MAX = 480;
 const PAL = {
-  gold: [4.2, 2.8, 0.8], white: [3.8, 3.6, 3.2], spark: [5.0, 3.8, 1.0], amber: [4.4, 2.2, 0.5],
+  // palette gold, bone, amber pushed past the bloom threshold; sparks are gold run hot
+  gold: rgb('gold', 4.4), white: rgb('bone', 4.6), spark: rgb('gold', 5.2).map((v, i) => v + [0, 0.6, 0.4][i]), amber: rgb('amber', 4.4),
 };
 
 export class GlyphBursts {
@@ -176,7 +178,7 @@ export function lanternHalos(points, lamp) {
       void main() { if (vF < 0.01 || gHidden()) discard;
         float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
         float k = exp(-d * d * 9.0) * 0.8 + exp(-d * d * 60.0) * 1.2;
-        gl_FragColor = vec4(vec3(2.6, 1.35, 0.4) * k * vF, 1.0); }`,
+        gl_FragColor = vec4(${glsl('amber', 2.6)} * k * vF, 1.0); }`,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   pts.frustumCulled = false; pts.userData.raw = true;

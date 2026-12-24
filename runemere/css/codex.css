@@ -2,15 +2,20 @@
    prefers-color-scheme; also the print stylesheet (prints as a short CV). */
 
 :root {
-  --bg: #04040a; --page: #0f0f14; --ink: #e9e3d6; --muted: #9c96a6; --line: #3a3744;
-  --gold: #f2b23a; --accent: #f2b23a; --teal: #5fe0d0; --red: #c8262c;
+  /* shared palette (js/palette.js, docs/colour.md in the main site) */
+  --c-ink: #07080c; --c-indigo: #0b0e18; --c-haze: #2a3342; --c-bone: #e8dcc4; --c-ash: #a39a88;
+  --c-teal: #3ad6b8; --c-teal-dim: #23796b; --c-vermilion: #e0391c; --c-amber: #ffb24a; --c-gold: #ffcf5a; --c-moss: #4f6a3a;
+  --ink-rgb: 7 8 12; --indigo-rgb: 11 14 24; --haze-rgb: 42 51 66; --bone-rgb: 232 220 196;
+  --teal-rgb: 58 214 184; --vermilion-rgb: 224 57 28; --amber-rgb: 255 178 74; --gold-rgb: 255 207 90;
+  --bg: var(--c-ink); --page: var(--c-indigo); --ink: var(--c-bone); --muted: var(--c-ash); --line: var(--c-haze);
+  --gold: var(--c-gold); --accent: var(--c-vermilion); --teal: var(--c-teal); --red: var(--c-vermilion);
   --display: 'Cormorant SC', 'Cormorant Garamond', Georgia, serif;
   --body: 'EB Garamond', Garamond, Georgia, serif;
   --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
   color-scheme: dark light;
 }
 @media (prefers-color-scheme: light) {
-  :root { --bg: #e9e3d6; --page: #f6f1e6; --ink: #1d1a22; --muted: #5d566a; --line: #cfc6b4; --gold: #8a5a00; --accent: #9b1c20; --teal: #1d6b67; }
+  :root { --bg: #e8dcc4; --page: #f6f1e6; --ink: #1d1a22; --muted: #5d566a; --line: #cfc6b4; --gold: #8a5a00; --accent: #9b1c20; --teal: #1d6b67; }
 }
 
 * { box-sizing: border-box; }
@@ -22,8 +27,8 @@ body {
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 @media (max-width: 600px) { body { font-size: 17px; border: 0; } }
-a { color: inherit; text-decoration-color: var(--gold); text-underline-offset: 3px; }
-a:hover { color: var(--gold); }
+a { color: inherit; text-decoration-color: var(--teal); text-underline-offset: 3px; }
+a:hover { color: var(--teal); }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 main:focus { outline: none; }
 
