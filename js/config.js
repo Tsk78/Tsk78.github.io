@@ -8,12 +8,17 @@ export const CONFIG = {
   // finer grid of his own (CSS px) and a fresnel rim light on him
   look2: { cell: mobile ? 7 : 9, knightCell: mobile ? 4 : 4.5, rim: 2.2,
     glyph: { knight: 0.03, landmark: 0.035 },
-    // chase camera: close and looking down on the knight (dist from the pivot at
-    // his chest, pitch in degrees; P = portrait). stop: the wider, lower shot
-    // when a card is open (dist as a factor; toward: how far the pivot moves
-    // towards the building)
-    cam: { fov: 34, fovP: 44, dist: 6.3, distP: 8.0, pitch: 34, pitchP: 40, lookY: 1.0, ahead: 0.5,
-      stop: { dist: 1.6, distP: 1.5, pitch: 20, pitchP: 26, lookY: 1.7, toward: 0.3 } },
+    // chase camera: a low three-quarter view over his shoulder (dist from the
+    // pivot at his chest, pitch in degrees; P = portrait). screen: where his
+    // chest sits in the frame (0..1 from the top left), off-centre and low so
+    // the world fills the top; lead: how far he slides across to leave room
+    // ahead when he walks sideways; yawRate: how lazily the camera swings in
+    // behind his walk; drift: handheld sway (degrees, Hz). Each stop has its
+    // own authored shot (world.js SHOTS), eased in over shotS seconds when he
+    // stands at it; a card opening dollies in to dolly x the distance.
+    cam: { fov: 40, fovP: 50, dist: 10.4, distP: 8.8, pitch: 24, pitchP: 28, lookY: 1.0,
+      screen: [0.4, 0.62], screenP: [0.45, 0.63], lead: 0.12, yawRate: 0.8,
+      drift: 0.25, driftHz: 0.4, shotR: 3.2, shotS: 1.2, dolly: 0.86 },
     // bloom: the threshold sits just above the brightest bone-white glyphs, so
     // lanterns, sparks, glints and fireflies glow and the ink stays crisp
     bloom: { threshold: 1.1, radius: 0.6, strength: 0.85 } },   // glyph: surface glyph width in metres
