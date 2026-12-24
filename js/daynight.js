@@ -149,7 +149,8 @@ export class DayNight {
       // heading eases after the camera's (about 6 s), so shadows drift rather
       // than swing; 55 degrees to one side so walls still get raking light
       cam.getWorldDirection(this._v);
-      const az = Math.atan2(this._v.x, this._v.z) + 0.96;
+      // (phones: 75 degrees, so the wall a phone's higher camera faces still catches some light)
+      const az = Math.atan2(this._v.x, this._v.z) + (CONFIG.mobile ? 1.3 : 0.96);
       if (this.rimAz === null) this.rimAz = az;
       let d = az - this.rimAz; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
       this.rimAz += d * Math.min(1, dt / 6);
