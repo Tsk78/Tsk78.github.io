@@ -1150,6 +1150,7 @@ async function loadTheRest() {
 // ------------------------------------------------------------ loop
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
+window.__goTo = goTo;   // for tests: walk to a stop, e.g. __goTo(0, 0, 12)
 window.__dbg = () => ({ mode: state.mode, introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3(), tmpB = new THREE.Vector3();
 function frame(now) {
