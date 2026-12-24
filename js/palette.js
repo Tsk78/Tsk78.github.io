@@ -46,10 +46,11 @@ export const mixed = (a, b, t) => lin(a).lerp(lin(b), t);
 // night. Black is the canvas; lanterns, the moon's rim, the water and the hero
 // are the light. URL flags still override each one (?sgbase=, ?fgbase=, ...).
 export const VALUE = {
-  sgBase: 0.11,      // stone and landmarks: the lit surface under its glyphs (x0.72 for landmarks, so ~8 %)
-  fgBase: 0.1,       // the ground under its glyphs
+  sgBase: 0.07,      // stone and landmarks: the lit surface under its glyphs (x0.72 for world surfaces, so ~5 %)
+  fgBase: 0.06,      // the ground under its glyphs (x1.2 at dusk from daylight(), so ~7 %)
   leafBase: 0.18,    // leaf cards under their strokes
   barkBase: 0.13,    // bark under its contour hatching
+  grass: 0.42,       // grass blade brightness (?fggrass=)
   base: 0.05,        // anything unclassified (composite uBase)
   amb: 0.15,         // extra dusk and night ambient (daynight ?amb=)
   envFloor: 0.02,    // the HDR sky's light at night (scaled up by day)

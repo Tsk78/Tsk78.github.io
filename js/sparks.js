@@ -182,6 +182,33 @@ export function lanternHalos(points, lamp) {
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   pts.frustumCulled = false; pts.userData.raw = true;
+  // look v4: dust in each lantern's pool, a dozen warm motes rising slowly
+  // through the light within a metre of the flame and fading at the edge of
+  // the pool, so the light reads as air with something in it
+  const D = 12, dp = [], dr = [];
+  points.forEach((p, i) => { for (let k = 0; k < D; k++) { dp.push(p.x, p.y, p.z); dr.push(Math.random(), Math.random(), Math.random(), i * 2.1); } });
+  const dg = new THREE.BufferGeometry();
+  dg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
+  dg.setAttribute('aR', new THREE.Float32BufferAttribute(dr, 4));
+  const dust = new THREE.Points(dg, new THREE.ShaderMaterial({
+    uniforms: { uLamp: lamp, uTime, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen, uPx: pts.material.uniforms.uPx },
+    vertexShader: /* glsl */`attribute vec4 aR; uniform float uTime, uLamp, uPx; varying float vF;
+      void main() {
+        float a = aR.x * 6.2832 + uTime * (0.15 + 0.2 * aR.y), r = 0.25 + 0.85 * aR.z;
+        float y = fract(aR.y + uTime * (0.025 + 0.03 * aR.x));            // rises, then starts again at the bottom
+        vec3 p = position + vec3(cos(a) * r, -1.1 + y * 1.9, sin(a) * r);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vF = uLamp * smoothstep(0.0, 0.15, y) * (1.0 - smoothstep(0.75, 1.0, y)) * (1.0 - smoothstep(0.6, 1.1, r)) * (0.6 + 0.4 * sin(uTime * 3.0 + aR.w + aR.x * 9.0));
+        gl_PointSize = uPx * clamp(9.0 / -mv.z, 1.5, 3.5);
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: DEPTH_GLSL + /* glsl */`varying float vF;
+      void main() { if (vF < 0.02 || gHidden()) discard;
+        float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
+        gl_FragColor = vec4(${glsl('amber', 0.9)} * (1.0 - d * d) * vF, 1.0); }`,
+    transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  dust.frustumCulled = false; dust.userData.raw = true;
+  pts.add(dust);
   pts.userData.tick = (t, px) => { uTime.value = t; pts.material.uniforms.uPx.value = px; };
   return pts;
 }
