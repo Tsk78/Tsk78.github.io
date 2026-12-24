@@ -87,6 +87,7 @@ const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse
 const worldGlyphs = () => {
   if (!SG.on.value || SG.v.value < 2.5 || params.get('sgall') === '0') return;
   FG.on.value = params.get('fg') === '0' ? 0 : 1;   // ground, grass, leaves and bark print their own glyphs (?fg=0: the old foliage look)
+  SG.look4 && SG.look4(params, CONFIG.mobile, ascii);   // look v4: glyphs as the material, black as the canvas (js/ascii.js lookV4)
   for (const k of ['base', 'ink', 'gain', 'cell']) if (params.has('fg' + k)) FG[k].value = +params.get('fg' + k);
   for (const [k, u] of [['leaf', 'leafBase'], ['bark', 'barkBase'], ['grass', 'grass']]) if (params.has('fg' + k)) FG[u].value = +params.get('fg' + k);
   scene.traverse((m) => {
@@ -96,6 +97,15 @@ const worldGlyphs = () => {
     for (const x of [].concat(m.material)) {
       if (x && FG.on.value && !x.transparent && (x.userData.fgKind || (x.alphaTest > 0 && x.map && !/glass/i.test(x.name)))) { foliageGlyphs(x, x.userData.fgKind || 'leaf', m); continue; }
       if (!x || !x.isMeshStandardMaterial || x.transparent || (x.alphaTest > 0 && x.map)) continue;
+      // v4: the buildings' photo sets tell the glyphs their vocabulary (stone, roof, timber, plaster, slate)
+      // and the scanned props theirs, by name (fort walls stone, trim timber, crates and barrels timber, boulders rock)
+      {
+        const k = x.userData.tile !== undefined && x.map ? (x.map.isCanvasTexture ? 'plaster' : (/\/([a-z]+)_c\.jpg/.exec((x.map.image && x.map.image.src) || '') || [])[1]) : null;
+        const n = x.name || '';
+        const kind = k ? { churchstone: 1, towerstone: 1, found: 1, cobble: 1, tiles: 2, thatch: 2, beam: 3, boards: 3, door: 3, plaster: 4, slate: 7 }[k] || 0
+          : /fort_01_wall|fire_pit/.test(n) ? 1 : /plaster/.test(n) ? 4 : /trim|crate|barrel|bucket|lantern|door|stump|basket/.test(n) ? 3 : /boulder|rock/.test(n) ? 5 : 0;
+        if (kind || x.userData.sgm) (x.userData.sgm = x.userData.sgm || { value: 0 }).value = kind;
+      }
       surfaceGlyphs(x, +(params.get('sgl') || CONFIG.look2.glyph.landmark), +(params.get('sgd') || 0.7), m);
     }
   });

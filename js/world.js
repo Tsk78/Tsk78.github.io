@@ -1117,7 +1117,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       bar.position.set(bx * 0.18, 1.3, bz * 0.18); g.add(bar);
     }
     g.position.set(lx, heightAt(lx, lz), lz);
-    const light = new THREE.PointLight(HEX.amber, 14, 11, 1.6);   // the warm key against the indigo night
+    // the warm key against the indigo night: a pool that falls off (inverse
+    // square, gone by 6 m) instead of a wash over the whole courtyard
+    const light = new THREE.PointLight(HEX.amber, 19, 6, 2);
     light.position.set(0, 1.35, 0);
     g.add(light);
     scene.add(g);
@@ -1125,7 +1127,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     lanterns.push(light);
   }
   const lamp = { value: 1 };
-  updaters.push((dt, t) => lanterns.forEach((l, i) => { l.intensity = lamp.value * (13 + Math.sin(t * 7 + i * 2) * 1.2 + Math.sin(t * 13 + i) * 0.8); }));
+  updaters.push((dt, t) => lanterns.forEach((l, i) => { l.intensity = lamp.value * (18 + Math.sin(t * 7 + i * 2) * 1.6 + Math.sin(t * 13 + i) * 1.1); }));
+  env.lanterns = lanterns;   // js/daynight.js reads them for the exposure
   flameMat.userData.lamp = lamp;
 
   for (const n of [2, 5, 6, 7, 8, 9]) stops.push({ node: n, x: NODES[n].x, z: NODES[n].z });
