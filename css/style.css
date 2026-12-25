@@ -445,3 +445,10 @@ html.look-v2 .simple-list .tags { font: 500 11px var(--mono); letter-spacing: 0.
 html.look-v2 #simple-close, html.look-v2 #loader-simple { font: 600 12px/1 var(--serif); letter-spacing: 0.22em; text-transform: uppercase; color: var(--bone); background: none; border: 1px solid rgb(var(--bone-rgb) / 0.4); border-radius: 0; padding: 12px 16px; }
 html.look-v2 #simple-close:hover, html.look-v2 #simple-close:focus-visible { border-color: var(--bone); }
 html.look-v2 .simple-msg { border-radius: 0; border-color: rgb(var(--bone-rgb) / 0.3); color: var(--bone); }
+
+/* the card's links: the project first, its address second and quieter */
+.p-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 26px; }
+#p-copy { font: 500 11px/1 var(--mono); letter-spacing: 0.04em; color: var(--muted); background: none; border: 0; padding: 14px 0; min-width: 9ch; text-align: left; cursor: pointer; }
+#p-copy:hover, #p-copy:focus-visible { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+.simple-list li:target h3 a { text-decoration-color: var(--c-vermilion); text-decoration-thickness: 2px; }
+.simple-list li { scroll-margin-top: 24px; }

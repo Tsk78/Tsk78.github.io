@@ -13,6 +13,7 @@ import { Knight3D, walkHeight, makeSword, RIM, RONIN } from './knight.js';
 import { makeKatana } from './ronin.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
+import { createRoute } from './route.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
@@ -642,7 +643,7 @@ function pushOut(x, z) {
 function goTo(x, z, stopNode = null, fast = false) {
   const k = knight.pos;
   state.pendingStop = stopNode;
-  if (!fast) { arriveFocus = false; toast(''); }
+  if (!fast) { arriveFocus = false; toast(''); route.cancelled(); }
   if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
   else {
     // clicked into the river: walk to the nearest road point instead
@@ -676,6 +677,25 @@ function travelTo(p) {
   goTo(0, 0, p.node, true);
   arriveFocus = true;
   toast(`Travelling to ${p.title}…`);
+}
+
+// put him at a stop at once, facing its landmark, with the camera already in
+// that stop's shot (SHOTS, world.js): no walk, no swing
+function standAt(n) {
+  const N = NODES[n], S = SHOTS[n] && shotFor(n, innerWidth < innerHeight);
+  state.pendingStop = null; marker.visible = false;
+  knight.cancelCut(); knight.setPath([]); knight.speed = 0;
+  knight.pos.set(N.x, N.z);
+  if (S) {
+    const dx = S.face[0] - N.x, dz = S.face[1] - N.z;
+    knight.yaw = Math.atan2(dx, dz);
+    cam.yaw = Math.atan2(dx, -dz) + THREE.MathUtils.degToRad(S.swing); cam.dragYaw = 0;
+    chase.shot = n; chase.shotT = 1; chase.dollyT = 0; chase.lead = 0;
+  }
+  knight.update(0);
+  camRig.on = false;
+  followTargets(camPos, camLook);
+  for (let i = 0; i < 16; i++) exploreCamera(0.05);   // let it find a clear view before anyone sees it
 }
 
 // ------------------------------------------------------------ view toggle
@@ -777,7 +797,7 @@ function readKeys() {
   knight.input.x = x; knight.input.z = z;
   knight.input.run = held.size > 0 && (window.__shift || false);
   if (x || z) {
-    if (!steering) { steering = true; state.pendingStop = null; arriveFocus = false; toast(''); closePanel(); marker.visible = false; }
+    if (!steering) { steering = true; state.pendingStop = null; arriveFocus = false; toast(''); route.cancelled(); closePanel(); marker.visible = false; }
   } else if (steering) {
     // released next to a building: open its card
     steering = false;
@@ -793,9 +813,33 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
+// each card has an address (js/route.js); Back and Forward close and reopen it
+const PAGE_TITLE = document.title;
+const route = createRoute({
+  slugs: PROJECTS.map((p) => p.slug),
+  onRoute(slug) {
+    const p = PROJECTS.find((q) => q.slug === slug);
+    if (!p) { closePanel(true); return; }
+    if (state.mode === 'loading') return;
+    if (state.mode !== 'explore') skipIntro();
+    travelTo(p);
+  },
+});
+const copyEl = document.querySelector('#p-copy span');
+let copyT = 0;
+function setCopy(text) { clearTimeout(copyT); if (copyEl.textContent !== text) copyEl.textContent = text; }
+document.getElementById('p-copy').addEventListener('click', async () => {
+  const p = PROJECTS.find((q) => q.node === state.openStop); if (!p) return;
+  try { await navigator.clipboard.writeText(route.href(p.slug)); setCopy('Copied'); }
+  catch (e) { setCopy('Copy it from the address bar'); }   // (clipboard blocked: the address is this card's already)
+  copyT = setTimeout(() => setCopy('Copy link'), 2400);
+});
 function openPanel(p, { focus = true, returnTo = null } = {}) {
   state.openStop = p.node;
   markVisited(p);
+  route.opened(p.slug);
+  document.title = `${p.title} · Suraj Kumar (Tsk78)`;
+  setCopy('Copy link');
   pEls['p-landmark'].textContent = p.landmark;
   pEls['p-title'].textContent = p.title;
   pEls['p-desc'].textContent = p.desc;
@@ -818,6 +862,8 @@ function closePanel(restore = false) {
   if (!panel.classList.contains('open')) return;
   const hadFocus = panel.contains(document.activeElement);
   state.openStop = null; panel.classList.remove('open'); panel.inert = true;
+  route.closed();
+  document.title = PAGE_TITLE;
   if (hadFocus && document.activeElement && document.activeElement.blur) document.activeElement.blur();
   if (panelReturn === reachEl) updateReach();   // the prompt comes back first, so focus can return to it
   if ((restore || hadFocus) && panelReturn && panelReturn !== document.body && document.contains(panelReturn)) panelReturn.focus({ preventScroll: true });
@@ -1380,7 +1426,8 @@ async function boot() {
   // &introfreeze to hold it there)
   let seen = false;
   try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch (e) { /* storage blocked */ }
-  if (params.has('skip') || params.has('at')) { startIntro(); skipIntro(false); }
+  const linked = PROJECTS.find((p) => p.slug === route.first);   // opened on a card's address: straight to its stop
+  if (linked || params.has('skip') || params.has('at')) { startIntro(); skipIntro(false); }
   else if (reduceMotion) { intro.still = true; startIntro(); state.introT = 0; }
   else if (params.has('introt')) {
     startIntro(); state.introT = 0;
@@ -1394,7 +1441,8 @@ async function boot() {
     const l = Math.hypot(dx, dz) || 1;
     knight.pos.set(n.x + (dx / l) * 1.5, n.z + (dz / l) * 1.5); knight.update(0);
   }
-  followTargets(camPos, camLook);
+  if (linked) { standAt(linked.node); openPanel(linked); }
+  else followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
   loaderEl.classList.add('done');
   setTimeout(() => loaderEl.remove(), 900);

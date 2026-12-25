@@ -66,7 +66,10 @@
     <h2 id="p-title" tabindex="-1"></h2>
     <p id="p-desc"></p>
     <div id="p-tags"></div>
-    <a id="p-link" target="_blank" rel="noopener"></a>
+    <div class="p-act">
+      <a id="p-link" target="_blank" rel="noopener"></a>
+      <button id="p-copy" type="button"><span aria-live="polite">Copy link</span></button>
+    </div>
     <button id="p-close" type="button" aria-label="Close project card">&times;</button>
   </aside>
 
@@ -79,38 +82,39 @@
   <script src="js/loader.js"></script>
 
   <!-- The plain portfolio: shown without JavaScript or WebGL, if the world is
-       slow to load, and from the List button. Keep in step with js/projects.js. -->
+       slow to load, and from the List button. Keep in step with js/projects.js.
+       The ids are the cards' addresses (/#/keyglance), so a link still lands here. -->
   <section id="simple" hidden aria-labelledby="simple-title">
     <div class="simple-inner">
       <p id="simple-msg" class="simple-msg" hidden></p>
-      <header class="simple-head">
+      <header class="simple-head" id="/about">
         <h2 id="simple-title" tabindex="-1">Suraj Kumar <span class="handle">Tsk78</span></h2>
         <p>Senior prompt engineer. Junior everything else. I study Computer Science and Design at SUTD. Every project below also sits in the 3D world as a building you can walk to.</p>
         <p class="simple-links"><a href="https://github.com/Tsk78">GitHub</a> · <a href="https://www.linkedin.com/in/surajthesun">LinkedIn</a></p>
         <button id="simple-close" type="button">Back to the world</button>
       </header>
       <ol class="simple-list">
-        <li>
+        <li id="/keyglance">
           <h3><a href="https://github.com/Tsk78/keyglance">Keyglance</a></h3>
           <p>A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away. It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co.</p>
           <p class="tags">Swift · Raycast · macOS</p>
         </li>
-        <li>
+        <li id="/wifi-fall-detection">
           <h3><a href="https://github.com/Tsk78/MVP">Wi-Fi fall detection</a></h3>
           <p>A hackathon prototype that senses movement through Wi-Fi. A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. Includes tools to log and label data.</p>
           <p class="tags">ESP32 · Wi-Fi CSI · C · Python</p>
         </li>
-        <li>
+        <li id="/mandai-wilddex">
           <h3><a href="https://4-fingers.vercel.app">Mandai WildDex</a></h3>
           <p>Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal. It runs fully on the device, honours reduced motion, and installs to the home screen.</p>
           <p class="tags">TypeScript · PWA · Hackathon</p>
         </li>
-        <li>
+        <li id="/telebot">
           <h3><a href="https://github.com/Tsk78/TELEBOT">TELEBOT</a></h3>
           <p>Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline.</p>
           <p class="tags">Python · Telegram · Claude</p>
         </li>
-        <li>
+        <li id="/mylifeos">
           <h3><a href="https://github.com/Tsk78/MyLifeOS-releases/releases">MyLifeOS</a></h3>
           <p>A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach. Everything you enter stays on your Mac.</p>
           <p class="tags">macOS · App</p>
