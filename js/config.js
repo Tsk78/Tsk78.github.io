@@ -16,7 +16,7 @@ export const CONFIG = {
     // behind his walk; drift: handheld sway (degrees, Hz). Each stop has its
     // own authored shot (world.js SHOTS), eased in over shotS seconds when he
     // stands at it; a card opening dollies in to dolly x the distance.
-    cam: { fov: 40, fovP: 50, dist: 10.4, distP: 8.8, pitch: 24, pitchP: 28, lookY: 1.0,
+    cam: { fov: 40, fovP: 50, dist: 10.4, distP: 6.8, pitch: 24, pitchP: 28, lookY: 1.0,
       screen: [0.4, 0.62], screenP: [0.45, 0.63], lead: 0.12, yawRate: 0.8,
       drift: 0.25, driftHz: 0.4, shotR: 3.2, shotS: 1.2, dolly: 0.86 },
     // bloom: the threshold sits just above the brightest bone-white glyphs, so

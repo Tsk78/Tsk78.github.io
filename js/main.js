@@ -535,7 +535,9 @@ function findClearTarget(dt) {
   chase.okT = ok0 ? chase.okT + dt : 0; chase.badT = ok0 ? 0 : chase.badT + dt;
   let c = chase.choice;
   if (c !== 0 && chase.okT > 0.6) c = 0;
-  else if ((chase.searchT -= dt) <= 0 && (c === 0 ? chase.badT > 0.12 : !spotClear(c))) {
+  // (an overhead, low-close or far-swung spot is a last resort: while it is in use, look
+  // again every half second for a plainer one)
+  else if ((chase.searchT -= dt) <= 0 && (c === 0 ? chase.badT > 0.12 : !spotClear(c) || (CANDS[c][2] < 0.7 || Math.abs(CANDS[c][0]) > 1.5) && (chase.searchT = 0.5))) {
     // nothing clear (he is in a corner): take the least blocked spot, and
     // look again in a moment rather than every frame
     const [cy, cl] = CANDS[c], curRatio = c === 0 ? 0 : spotRatio;
