@@ -389,6 +389,7 @@ window.__cam = {
   shots: SHOTS, chase, node12: [NODES[12].x, NODES[12].z], yaw(y) { cam.yaw = y; },
   hero: () => ({ ...heroRect() }),   // his box on screen, CSS px
   place(n, dx = 0, dz = 0) { knight.setPath([], true); state.pendingStop = null; knight.pos.set(NODES[n].x + dx, NODES[n].z + dz); knight.update(0); },
+  stand: () => canStand(knight.pos.x, knight.pos.y),   // is he clear of buildings and the river here?
   settle(sec = 4) { for (let t = 0; t < sec; t += 0.05) exploreCamera(0.05); },
   // walk him and run the camera for sec seconds without rendering, sampling
   // frame() every `every` seconds (e.g. after __goTo(0, 0, 12))
@@ -642,6 +643,7 @@ function pushOut(x, z) {
 
 function goTo(x, z, stopNode = null, fast = false) {
   const k = knight.pos;
+  leaveRoad();
   state.pendingStop = stopNode;
   if (!fast) { arriveFocus = false; toast(''); route.cancelled(); }
   if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
@@ -664,12 +666,13 @@ function goTo(x, z, stopNode = null, fast = false) {
   closePanel();
 }
 
-// picking a stop from the menu, keys or About: run there, then open its card
-// on arrival (with focus, since a control asked for it)
+// Following the pixie walks him there: he runs, then the card opens on
+// arrival (with focus, since a control asked for it). The menu, the keys and
+// the addresses take the lantern road instead (below).
 const toastEl = document.getElementById('toast');
 function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('show', !!text); }
 let arriveFocus = false, arriveReturn = null;
-function travelTo(p) {
+function walkTo(p) {
   const a = document.activeElement;
   arriveReturn = menu.contains(a) ? menuBtn : a;
   const N = NODES[p.node];
@@ -677,6 +680,55 @@ function travelTo(p) {
   goTo(0, 0, p.node, true);
   arriveFocus = true;
   toast(`Travelling to ${p.title}…`);
+}
+
+// The lantern road: ink is brushed in from both edges of the screen, a lamp
+// burns in it, and when it draws back he is standing at the stop. The world
+// behind is only cut (standAt): no extra render pass, just these DOM strokes.
+// A newer trip, a walk or Escape takes over from one under way (roadT).
+const road = document.createElement('div');
+road.className = 'road'; road.setAttribute('aria-hidden', 'true');
+const ROAD_ROWS = 10;
+road.innerHTML = Array.from({ length: ROAD_ROWS * 2 }, (_, i) => {
+  const left = i % 2 === 0, row = i >> 1;
+  const line = (k) => {   // ragged bristle ends, two lines to a stroke
+    const n = [7, 4, 9, 5, 8, 3, 6, 10, 4, 7][(row * 3 + k * 7 + (left ? 0 : 5)) % 10], t = '/'.repeat(n) + ' ' + '/'.repeat(n % 3 + 1) + (n > 6 ? '  /' : '');
+    return left ? t : [...t].reverse().join('');
+  };
+  return `<i class="${left ? 'l' : 'r'}" style="top:${row * 100 / ROAD_ROWS}%;--d:${(left ? row : ROAD_ROWS - 1 - row) * 11}ms"><b>${line(0)}\n${line(1)}</b></i>`;
+}).join('') + '<pre> _|_\n/ <b>*</b> \\\n\\___/</pre>';
+document.body.appendChild(road);
+const ROAD = { shut: 400, hold: 110, open: 380 };   // ms
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const nextFrame = () => new Promise((ok) => requestAnimationFrame(ok));
+let roadT = 0, onRoad = false;
+function leaveRoad() { roadT++; onRoad = false; road.classList.remove('shut', 'lit'); }
+async function travelTo(p) {
+  const a = document.activeElement, back = menu.contains(a) ? menuBtn : panel.contains(a) ? panelReturn : a;
+  const N = NODES[p.node], here = Math.hypot(knight.pos.x - N.x, knight.pos.y - N.z) < 1.2 && !knight.moving && !onRoad;
+  const my = ++roadT;
+  closePanel();
+  if (here) { openPanel(p, { returnTo: back }); return; }
+  onRoad = true;
+  state.pendingStop = null; arriveFocus = false;
+  toast(`Lantern road: ${p.title}`);
+  sound.clip('swish', { vol: 0.16, rate: 0.7, filter: -1800 });
+  if (!reduceMotion) {
+    road.classList.add('shut', 'lit');
+    await wait(ROAD.shut);
+    if (my !== roadT) return;
+  }
+  standAt(p.node);
+  if (!reduceMotion) {
+    await Promise.all([wait(ROAD.hold), nextFrame().then(nextFrame)]);   // the new place is drawn before the ink opens
+    if (my !== roadT) return;
+    road.classList.remove('shut');
+    await wait(ROAD.open);
+    if (my !== roadT) return;
+  }
+  leaveRoad();
+  toast('');
+  openPanel(p, { returnTo: back });
 }
 
 // put him at a stop at once, facing its landmark, with the camera already in
@@ -749,7 +801,7 @@ addEventListener('keydown', (e) => {
   const inMenu = e.target.closest && e.target.closest('.menu, [role="menu"]');
   if ((MOVE_KEYS[code] || ORBIT_KEYS.has(code)) && !inMenu && !e.metaKey && !e.ctrlKey && !e.altKey) { held.add(code); e.preventDefault(); return; }
   if (k === 'v' && !onControl) { setView(!cam.map); return; }
-  if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
+  if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else if (onRoad) { leaveRoad(); toast(''); route.cancelled(); } else closePanel(true); return; }
   if (onControl) return;
   if (e.key === 'Enter' && reachP && state.mode === 'explore') { openPanel(reachP); return; }   // the floating prompt
   const p = PROJECTS.find((q) => q.key === e.key);
@@ -797,7 +849,7 @@ function readKeys() {
   knight.input.x = x; knight.input.z = z;
   knight.input.run = held.size > 0 && (window.__shift || false);
   if (x || z) {
-    if (!steering) { steering = true; state.pendingStop = null; arriveFocus = false; toast(''); route.cancelled(); closePanel(); marker.visible = false; }
+    if (!steering) { steering = true; leaveRoad(); state.pendingStop = null; arriveFocus = false; toast(''); route.cancelled(); closePanel(); marker.visible = false; }
   } else if (steering) {
     // released next to a building: open its card
     steering = false;
@@ -819,7 +871,7 @@ const route = createRoute({
   slugs: PROJECTS.map((p) => p.slug),
   onRoute(slug) {
     const p = PROJECTS.find((q) => q.slug === slug);
-    if (!p) { closePanel(true); return; }
+    if (!p) { if (onRoad) { leaveRoad(); toast(''); } closePanel(true); return; }
     if (state.mode === 'loading') return;
     if (state.mode !== 'explore') skipIntro();
     travelTo(p);
@@ -1118,13 +1170,13 @@ const nextProject = () => PROJECTS.find((p) => !visited.has(p.id)) || null;
 const guide = (window.__guide = { idle: 0, cheer: 0, done: 0 });
 const tipEl = document.createElement('button');
 tipEl.type = 'button'; tipEl.id = 'pixie-tip'; tipEl.className = 'pixie-tip';
-tipEl.addEventListener('click', () => { const p = nextProject(); if (p && state.mode === 'explore') travelTo(p); });
+tipEl.addEventListener('click', () => { const p = nextProject(); if (p && state.mode === 'explore') walkTo(p); });
 document.body.appendChild(tipEl);
 function pixieTapped(x, y) {
   const s = pixie && pixie.visible && pixie.screen();
   if (!s || Math.hypot(s.x - x, s.y - y) > 40) return false;
   const p = nextProject();
-  if (p) travelTo(p); else guide.cheer = 1.2;
+  if (p) walkTo(p); else guide.cheer = 1.2;
   return true;
 }
 const _g = new THREE.Vector3(), _gr = new THREE.Vector3(), _gd = new THREE.Vector3();
@@ -1226,7 +1278,7 @@ function updateGuide(dt) {
   if (!guide.placed || pixie.pos.distanceTo(pixie.target) > 14) { pixie.setTarget(pixie.target, true); guide.placed = true; }
   pixie.update(reduceMotion ? dt * 0.5 : dt);
   // the label rides above her (not while the Read prompt is up: one label at a time)
-  if (reachP) tip = '';
+  if (reachP || onRoad) tip = '';
   const s = tip && pixie.screen();
   // (only below the top bar, so the label never sits on the nav)
   if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 110 && s.y < innerHeight - 40) {
@@ -1289,6 +1341,7 @@ function updateReach() {
     _rv.project(camera);
     if (_rv.z > 1) p = null;
   }
+  if (onRoad) p = null;
   if (p !== reachP) {
     reachP = p;
     if (p) {
@@ -1497,6 +1550,7 @@ async function loadTheRest() {
 // ------------------------------------------------------------ loop
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
+window.__travelTo = (slug) => travelTo(PROJECTS.find((p) => p.slug === slug));   // tests
 window.__goTo = goTo;   // for tests: walk to a stop, e.g. __goTo(0, 0, 12)
 window.__dbg = () => ({ mode: state.mode, introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3(), tmpB = new THREE.Vector3();
