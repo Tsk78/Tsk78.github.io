@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { WORLD, SKIRT, LAKE, ISLE, POOL, FALLS, RIVERS, HILLS, RIDGE, PATHS, segDist, lakeD, smooth, toWorld } from './geo.js';
 import { rawMaterial, index as gIndex, RUNE0, RUNE_N } from './glyphs.js';
+import { lin } from '../../js/palette.js';
 
 const _n = new THREE.Vector3();
 const g = (x, y, cx, cy, sx, sy, h) => h * Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2));
@@ -305,7 +306,14 @@ export class Terrain {
   // ---------------------------------------------------------------- water
   buildWater() {
     const grp = new THREE.Group(); grp.name = 'water';
-    const W = WATER_GLSL;
+    // whitewater spots (world x, z, radius): Koi Bridge's piers, rapids on the
+    // falls river, the mill wheel, the weir under the Weir Bridge
+    const W = (x, y, r) => [x, -y, r];
+    const spots = {
+      falls: [W(285.6, 259.1, 0.7), W(282.4, 260.9, 0.7), W(297.5, 286, 1.0), W(290.5, 270.5, 0.8), W(293.2, 278, 0.6), W(279.5, 252, 0.7), W(272, 237, 0.6)],
+      millrace: [W(107, 175, 1.6), W(104, 177, 0.8)],
+      outflow: [W(361, 104.6, 1.4), W(363.5, 103, 1.4), W(358.5, 106.2, 1.2), W(365.8, 101.6, 1.2), W(334, 124.5, 0.8)],
+    };
     // the Mere: an ellipse a little larger than the shore (the ground hides the rim)
     {
       const geo = new THREE.CircleGeometry(1, 96, 0, Math.PI * 2);
@@ -318,7 +326,7 @@ export class Terrain {
     // plunge pool
     {
       const geo = new THREE.CircleGeometry(POOL.r + 4, 40); geo.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(geo, waterMaterial({ kind: 0, cell: 0.3, flow: 0.4, churn: 1 }));
+      const m = new THREE.Mesh(geo, waterMaterial({ kind: 0, cell: 0.24, flow: 0.4, churn: 0.6, shore: [POOL.x, -POOL.y, 0, 0], foam: [FALLS.x, -FALLS.yFoot - 1, 6.5], koiAt: 0 }));
       m.position.set(POOL.x, POOL.level, -POOL.y);
       grp.add(m);
     }
@@ -335,7 +343,10 @@ export class Terrain {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(ix); geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, waterMaterial({ kind: 1, cell: 0.15, flow: r.flow, width: w * 2 }));
+      // koi hold in the current under Koi Bridge (distance downstream of the bridge)
+      let koiAt = -1;
+      if (r.name === 'falls') { let bd = 1e9; for (const p of r.S) { const d = Math.hypot(p.x - 284, p.y - 260); if (d < bd) { bd = d; koiAt = p.dist + 4; } } }
+      const m = new THREE.Mesh(geo, waterMaterial({ kind: 1, cell: 0.13, flow: r.flow, width: w * 2, ww: spots[r.name], koiAt }));
       m.material.side = THREE.DoubleSide;
       m.position.y = 0.02;
       grp.add(m);
@@ -361,14 +372,13 @@ export class Terrain {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(ix); geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, waterMaterial({ kind: 2, cell: 0.32, flow: 9.0, width: FALLS.width }));
+      const m = new THREE.Mesh(geo, waterMaterial({ kind: 2, cell: 0.26, flow: 9.0, width: FALLS.width * 1.25, shore: [len, 0, 0, 0] }));
       m.material.side = THREE.DoubleSide;
       grp.add(m);
       this.fallsTop = new THREE.Vector3(FALLS.x, this.heightPlan(FALLS.x, lipY), -lipY);
     }
     grp.traverse((o) => { if (o.isMesh) { o.userData.raw = true; o.userData.water = false; o.receiveShadow = false; } });
     this.water = grp;
-    void W;
     return grp;
   }
 
@@ -395,82 +405,272 @@ export class Terrain {
     const tex = new THREE.DataTexture(half, nx, ny, THREE.RGBAFormat, THREE.HalfFloatType);
     tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
-    return { tex, x0: x0 - step / 2, y0: y0 - step / 2, w: nx * step, h: ny * step };   // texel centres
+    return { tex, x0: x0 - step / 2, y0: y0 - step / 2, w: nx * step, h: ny * step, plants: this.plants(blockers) };   // texel centres
+  }
+
+  // where the reeds grow (pampas and susuki along the river banks, round the
+  // Mere's shore and the plunge pool) and the bamboo stands either side of the
+  // falls: world [x, y, z, height] per stem plus [angle, seed], for grass.js
+  plants(blockers = []) {
+    let seed = 90127;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const n = new THREE.Vector3();
+    const ok = (x, y, minH = 0.08) => {
+      if (x < 2 || x > WORLD.w - 2 || y < 2 || y > WORLD.h - 2) return false;
+      const h = this.heightPlan(x, y);
+      const w = this.waterAt(x, -y);
+      if (w !== null && w > h - minH) return false;
+      if (this.sampleF(this.F.path, x, y) > 0.15) return false;
+      if (this.normalAt(x, -y, n).y < 0.82) return false;
+      for (const b of blockers) if (Math.hypot(x - b.x, y - b.y) < b.r + 1) return false;
+      return true;
+    };
+    const reeds = [], reedRnd = [], bamboo = [], bambooRnd = [];
+    const clump = (out, rnd, cx, cy, k, spread, h0, h1) => {
+      for (let i = 0; i < k; i++) {
+        const a = rand() * 6.283, r = spread * Math.sqrt(rand());
+        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+        if (!ok(x, y)) continue;
+        out.push(x, this.heightPlan(x, y) - 0.03, -y, h0 + rand() * (h1 - h0));
+        rnd.push(rand() * 6.283, rand());
+      }
+    };
+    // river banks, just off the water's edge
+    for (const r of this.rivers) {
+      for (let i = 0; i < r.S.length; i += 2) {
+        if (rand() > 0.34) continue;
+        const p = r.S[i], side = rand() < 0.5 ? -1 : 1, off = r.hw + 0.5 + rand() * 1.4;
+        clump(reeds, reedRnd, p.x - p.ty * off * side, p.y + p.tx * off * side, 3 + Math.floor(rand() * 4), 0.45, 1.0, 1.9);
+      }
+    }
+    // the Mere's shore (the shallows ring) and round the plunge pool, leaving the cliff side open
+    for (let k = 0; k < 150; k++) {
+      const a = rand() * 6.283, d = 1.0 + rand() * 0.07;
+      clump(reeds, reedRnd, LAKE.cx + Math.cos(a) * LAKE.rx * d, LAKE.cy + Math.sin(a) * LAKE.ry * d, 3 + Math.floor(rand() * 4), 0.5, 0.9, 1.7);
+    }
+    for (let k = 0; k < 24; k++) {
+      const a = rand() * 6.283;
+      if (Math.sin(a) > 0.3) continue;
+      const r = POOL.r + 1 + rand() * 2;
+      clump(reeds, reedRnd, POOL.x + Math.cos(a) * r, POOL.y + Math.sin(a) * r, 3 + Math.floor(rand() * 3), 0.4, 1.0, 1.6);
+    }
+    // bamboo either side of the falls: stands on whatever level ground lies
+    // within about 30 m of the pool, south of the cliff, away from the river
+    for (let k = 0, stands = 0; k < 900 && stands < 26; k++) {
+      const x = POOL.x - 30 + rand() * 60, y = POOL.y - 26 + rand() * 30;
+      if (Math.abs(x - POOL.x) < 6 || !ok(x, y)) continue;
+      if (this.rivers.some((r) => segDist(x, y, r.pts).d < r.hw + 2.5)) continue;
+      clump(bamboo, bambooRnd, x, y, 3 + Math.floor(rand() * 3), 0.8, 3.6, 6.2); stands++;
+    }
+    return { reeds, reedRnd, bamboo, bambooRnd };
   }
 }
 
 // ------------------------------------------------------- glyph water shader
-// kind 0: still water (the Mere, the pool): black, mirror-like, sparse teal
-//         digits drifting, brighter in the shallows and on the moon's path
-// kind 1: rivers: teal digits flowing downstream and counting up (plan §1.3)
-// kind 2: the falls: white-blue digits racing down
-const WATER_GLSL = 0;
-function waterMaterial({ kind, cell, flow, width = 1, churn = 0, shore = [0, 0, 0, 0] }) {
+// The luminous current (after the main site's river, pond and waterfall):
+// kind 0: still water (the Mere, the plunge pool): dark, with upright teal
+//         digits drifting, brighter in the shallows and on the moon's road;
+//         whitewater where the falls land, koi circling in the pool
+// kind 1: rivers: a lane of upright glyphs per column across the channel,
+//         each streaming downstream at its own pace (fastest mid-channel),
+//         digits counting up as they go (plan §1.3), threads of highlight
+//         drifting with the current, dark eddies, whitewater o O 0 at piers,
+//         rocks and the weir; koi holding in the current under Koi Bridge
+// kind 2: the falls: columns of white-teal glyphs racing down at their own
+//         pace with bright heads, over a veil of streaks; ragged, swaying sides
+// Glyphs turn to stay upright on screen (snapped to quarter turns), so they
+// read from anywhere the camera roams.
+const GI = Object.fromEntries(['o', 'O', '0', '8', '.', '·', ':', '~', '-', '=', '|', "'", 'i', 'v'].map((c) => [c, gIndex(c)]));
+const G = (c) => GI[c].toFixed(1);
+const WATER_FRAG = /* glsl */`
+  uniform float uKind, uCell, uFlow, uWidth, uChurn, uRune0, uRuneN, uKoiOn, uKoiAt, uWWOn;
+  uniform vec3 uTeal, uDeep, uBone, uRed; uniform vec4 uShore; uniform vec3 uWW[12]; uniform vec3 uFoam;
+  varying vec2 vUv; varying vec3 vW; varying float vDepth;
+  float fbm(vec2 p) { return 0.55 * rmNoise(p) + 0.3 * rmNoise(p * 2.1 + 3.7) + 0.15 * rmNoise(p * 4.3 + 1.3); }
+  // one glyph at f (0-1 in its cell, y down), mip from a smooth gradient length
+  float wGlyph(float gi, vec2 f, float gl) {
+    if (f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) return 0.0;
+    vec2 d = vec2(gl / uGlyphCols, gl / uGlyphRows);
+    return textureGrad(tGlyph, glyphUv(gi, f), vec2(d.x, 0.0), vec2(0.0, d.y)).r;
+  }
+  // the position in a cell turned so the glyph's top points up the screen;
+  // gx, gy: screen derivatives of the (smooth) cell coordinate
+  vec2 upright(vec2 f, vec2 gx, vec2 gy) {
+    if (abs(gy.y) >= abs(gy.x)) return vec2(gx.x >= 0.0 ? f.x : 1.0 - f.x, gy.y >= 0.0 ? 1.0 - f.y : f.y);
+    return vec2(gx.y >= 0.0 ? f.y : 1.0 - f.y, gy.x >= 0.0 ? 1.0 - f.x : f.x);
+  }
+  // a glyph scaled by s and nudged by o inside its cell
+  float jGlyph(float gi, vec2 f, float gl, float s, vec2 o) { return wGlyph(gi, (f - 0.5 - o) / s + 0.5, gl / s); }
+  // a koi: a long body printed with upright 8 0 o scales, heads toward its head;
+  // p: the point relative to the fish's centre, hd: heading (unit), L: length, k: seed
+  vec4 koi(vec2 p, vec2 hd, float L, float k, float gpx) {
+    float u = dot(p, hd) / L * -1.0 + 0.5;                    // 0 head .. 1 tail
+    if (u < -0.05 || u > 1.25) return vec4(0.0);
+    vec2 nx = vec2(-hd.y, hd.x);
+    float v = dot(p, nx) / L;
+    v += sin(u * 4.0 - uTime * 5.0 * (0.8 + 0.4 * k)) * 0.07 * u * u;   // the body undulates, most at the tail
+    float w = 0.34 * sqrt(clamp(u + 0.04, 0.0, 1.0)) * pow(clamp(1.0 - u, 0.0, 1.0), 1.25);
+    w = max(w, u > 0.86 ? 0.22 * (u - 0.86) / 0.37 : 0.0);         // tail fin
+    if (abs(v) > w) return vec4(0.0);
+    vec2 kg = vec2(v * L / 0.11, u * L / 0.13);                     // cells about 11 x 13 cm on the body
+    float kh = rmHash(floor(kg) + k * 9.1);
+    float gi = kh < 0.4 ? ${G('8')} : kh < 0.75 ? ${G('0')} : ${G('o')};
+    float a = wGlyph(gi, fract(kg), gpx / 0.11);                   // glyph y runs head to tail: upright toward the head
+    float pat = step(0.5, rmNoise(vec2(u * 3.5, v * 14.0) + k * 11.0)) * step(0.2, k);
+    vec3 c = mix(uBone * 1.1, uRed * 1.5, pat);
+    return vec4(c * (0.55 + 0.45 * (1.0 - u)), max(a, 0.35));
+  }
+  void main() {
+    RM_MASK_CLEAR
+    float t = uTime;
+    vec3 wx = dFdx(vW), wy = dFdy(vW);
+    float mpp = sqrt(length(wx) * length(wy));
+    // cells double in size with distance, so a glyph stays about uCamPx wide
+    float lod = exp2(clamp(ceil(log2(uCamPx * mpp / uCell)), uKind < 0.5 ? -1.0 : 0.0, 4.0));
+    vec3 col = vec3(0.0);
+    if (uKind > 1.5) {
+      // ---- the falls (uv.x across 0-1, uv.y metres down from the lip)
+      vec2 cs = vec2(uCell, uCell * 1.4) * lod;
+      vec2 gc = vec2(vUv.x * uWidth, vUv.y) / cs;
+      vec2 gx = dFdx(gc), gy = dFdy(gc);                            // (before the discard)
+      float x = vUv.x;
+      float xe = x + (rmNoise(vec2(vUv.y * 0.35 - t * 0.9, 3.0)) - 0.5) * 0.14;
+      float side = smoothstep(0.0, 0.2, xe) * smoothstep(1.0, 0.8, xe);
+      if (side < 0.04) discard;                                     // ragged sides: the cliff shows through
+      float sp = t * 1.7;
+      float st = rmNoise(vec2(xe * 30.0, vUv.y * 0.18 - sp)) * 0.5 + rmNoise(vec2(xe * 64.0 + 5.0, vUv.y * 0.32 - sp * 1.4)) * 0.3
+               + rmNoise(vec2(xe * 10.0 + 9.0, vUv.y * 0.1 - sp * 0.7)) * 0.4;
+      st = smoothstep(0.3, 1.05, st);
+      col = uDeep + mix(uBone, uTeal, 0.25) * side * (0.01 + 0.07 * st * st);
+      // columns of falling white digits (and | : o), each at its own pace (6-9 m/s)
+      float ci = floor(gc.x);
+      vec2 g = vec2(gc.x, gc.y - rmHash(vec2(ci, 2.0)) * 20.0 - t * (6.0 + 3.0 * rmHash(vec2(ci, 5.0))) / cs.y);
+      float hc = rmHash(floor(g) + lod * 3.7);
+      float gi = hc < 0.62 ? floor(fract(hc * 41.7) * 10.0) : hc < 0.76 ? ${G('|')} : hc < 0.88 ? ${G(':')} : ${G('o')};
+      float on = step(hc, 0.42 + 0.5 * side * (0.5 + 0.5 * st));
+      float head = 0.7 + 0.6 * step(0.8, fract(g.y * 0.125 + rmHash(vec2(ci, 9.0))));   // brighter heads on each falling run
+      float a = wGlyph(gi, upright(fract(g), gx, gy), sqrt(length(gx) * length(gy))) * on;
+      col += mix(uBone, uTeal, 0.18) * 2.1 * head * side * a;
+      // spray where it lands
+      float foot = smoothstep(6.0, 0.0, uShore.x - vUv.y);
+      col += mix(uBone, uTeal, 0.3) * side * foot * 0.2;
+    } else if (uKind > 0.5) {
+      // ---- rivers (uv.x across 0-1, uv.y metres downstream)
+      float ac = vUv.x * uWidth;
+      float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+      vec2 cs = vec2(uCell, uCell * 1.3) * lod;                  // across, along the flow
+      float ln = floor(ac / cs.x);
+      float lm = 1.0 - abs((ln + 0.5) * cs.x / uWidth - 0.5) * 2.0;     // the lane's distance from the banks (1 mid-channel)
+      float spd = uFlow * (0.5 + 0.75 * lm) * (0.8 + 0.4 * rmHash(vec2(ln, 3.1 + lod)));
+      vec2 gc = vec2(ac / cs.x, vUv.y / cs.y);                    // smooth cell coordinate (derivatives, orientation)
+      vec2 g = vec2(gc.x, gc.y - t * spd / cs.y + rmHash(vec2(ln, 7.7 + lod)) * 31.0);
+      vec2 gx = dFdx(gc), gy = dFdy(gc);
+      float gl = sqrt(length(gx) * length(gy));
+      vec2 c = floor(g);
+      float hc = rmHash(c + vec2(lod * 13.1, ln * 0.37));
+      // threads of highlight, long along the current, drifting with it
+      float hl = fbm(vec2(ac * 1.1 + 0.4 * sin(vUv.y * 0.21), (vUv.y - t * uFlow * 0.9) * 0.16));
+      float band = smoothstep(0.42, 0.72, hl) * edge;
+      // slow dark eddies between the threads, so the current has black in it
+      float eddy = smoothstep(0.22, 0.5, fbm(vec2(ac * 0.8 + 7.0, (vUv.y - t * uFlow * 0.7) * 0.3)));
+      // whitewater: piers, rocks and the weir break the current, churn trailing downstream
+      float ww = 0.0;
+      for (int k = 0; k < 12; k++) {
+        vec2 d = vW.xz - uWW[k].xy;
+        ww = max(ww, 1.0 - smoothstep(uWW[k].z * 0.5, uWW[k].z + 0.6, length(d)));
+      }
+      ww *= uWWOn * (0.75 + 0.25 * sin(t * 7.0 + vUv.y * 5.0));
+      float core = lm * lm;
+      float dens = (0.34 + 0.34 * core + 0.5 * band) * mix(0.4, 1.0, eddy) * edge + ww * 0.9;
+      float on = step(hc, dens);
+      // digits counting up as they travel (rivers counting to the sea); the banks
+      // carry . : ~ and the odd rune rides the brightest threads
+      float k = floor(fract(hc * 53.17) * 10.0);
+      float gi = mod(floor(hc * 10.0) + floor(vUv.y / cs.y), 10.0);
+      if (lm < 0.4) gi = k < 3.0 ? ${G('.')} : k < 5.0 ? ${G(':')} : k < 7.0 ? ${G('~')} : gi;
+      if (band > 0.6 && fract(hc * 71.3) < 0.08) gi = uRune0 + floor(fract(hc * 31.1) * uRuneN);
+      float wwOn = step(fract(hc * 37.3), ww);
+      gi = wwOn > 0.5 ? (k < 4.0 ? ${G('o')} : k < 7.0 ? ${G('O')} : ${G('0')}) : gi;     // whitewater: o O 0
+      float sc = 0.85 + 0.15 * fract(hc * 17.3);
+      vec2 off = (vec2(fract(hc * 7.1), fract(hc * 3.3)) - 0.5) * (1.0 - sc);
+      vec2 f = upright(fract(g), gx, gy);
+      float a = jGlyph(gi, f, gl, sc, off) * on;
+      vec2 hq = (f - 0.5 - off) * vec2(1.0, 0.8);
+      float halo = on * exp(-dot(hq, hq) * 9.0);                   // a soft glow under each glyph, so the current reads as light
+      float tw = 0.7 + 0.3 * sin(t * (2.0 + 3.0 * fract(hc * 11.0)) + hc * 40.0);
+      vec3 ink = uTeal * (0.45 + 1.0 * core + 1.4 * band * band) * tw;
+      if (fract(hc * 91.7) < 0.06) ink = mix(ink, mix(uBone, uTeal, 0.3) * (0.9 + 0.8 * band), 0.8);   // bone-white foam specks
+      ink = mix(ink, uBone * 1.3 * (0.8 + 0.4 * ww), wwOn);
+      col = uDeep * 0.6 + uTeal * (0.004 + 0.018 * core + 0.035 * band * band) + uBone * ww * 0.04;
+      col += ink * (a + halo * 0.2);
+      col *= mix(0.3, 1.0, edge);
+      // koi holding in the current under the bridge, heads upstream
+      if (uKoiOn > 0.5) {
+        for (int i = 0; i < 4; i++) {
+          float fi = float(i), s = rmHash(vec2(fi, 4.2));
+          vec2 ctr = vec2(uWidth * (0.3 + 0.4 * s) + sin(t * 0.4 + fi * 2.0) * 0.35, uKoiAt + (fi - 1.5) * 2.2 + sin(t * 0.23 + fi) * 0.6);
+          vec4 kc = koi(vec2(ac, vUv.y) - ctr, vec2(0.0, -1.0), 1.1 + 0.4 * s, s, gl * cs.x);
+          col = mix(col, kc.rgb * kc.a, step(0.01, kc.a) * 0.92);
+        }
+      }
+    } else {
+      // ---- still water (world xz)
+      vec2 cs = vec2(uCell, uCell * 1.3) * lod;
+      vec2 gc = vW.xz / cs;
+      vec2 g = gc + vec2(t * 0.05, t * 0.02) * uFlow / cs;
+      vec2 gx = dFdx(gc), gy = dFdy(gc);
+      float gl = sqrt(length(gx) * length(gy));
+      vec2 cid = floor(g);
+      float h = rmHash(cid + lod * 13.0), h2 = rmHash(cid * 1.7 + 4.1);
+      float gi = mod(floor(h * 10.0) + floor(t * 0.6 + h2 * 10.0), 10.0);
+      // slow swells light a few cells; the shallows and the moon's road light more
+      float swell = rmNoise(vW.xz * 0.05 + vec2(t * 0.03, -t * 0.02)) * 0.7 + rmNoise(vW.xz * 0.18 - t * 0.06) * 0.3;
+      vec3 V = normalize(vW - cameraPosition);
+      vec3 R = reflect(V, vec3(0.0, 1.0, 0.0));
+      float md = max(dot(R, normalize(uMoonDir)), 0.0);
+      float moon = pow(md, 220.0) * 2.0 + pow(md, 18.0) * 0.35;
+      float shallow = uShore.z > 0.0 ? smoothstep(0.78, 1.02, length((vW.xz - uShore.xy) / uShore.zw)) : 0.0;
+      // whitewater where the falls land
+      float fk = uFoam.z > 0.0 ? 1.0 - smoothstep(uFoam.z * 0.25, uFoam.z, length(vW.xz - uFoam.xy)) : 0.0;
+      float p = swell * 0.42 + shallow * 0.35 + moon * 0.9 + uChurn * 0.3;
+      float on = step(h2, 0.06 + p * p * 1.1 + fk * 0.8);
+      if (h > 0.9) gi = uRune0 + floor(h2 * uRuneN);              // the odd rune at the glow peak
+      float wwOn = step(fract(h2 * 37.3), fk);
+      if (wwOn > 0.5) gi = h < 0.4 ? ${G('o')} : h < 0.75 ? ${G('O')} : ${G('0')};
+      vec2 f = upright(fract(g), gx, gy);
+      float a = on * jGlyph(gi, f, gl, 0.9, vec2(0.0));
+      float halo = on * exp(-dot(f - 0.5, f - 0.5) * 9.0);
+      vec3 ink = mix(uTeal, mix(uTeal, uBone, 0.4), smoothstep(0.3, 0.9, p)) * (0.6 + 1.6 * p) + vec3(0.6, 0.7, 0.8) * moon * 0.6;
+      ink = mix(ink, uBone * (1.0 + 0.4 * fk), wwOn);
+      col = uDeep * 0.5 + uTeal * 0.008 + ink * (a + halo * 0.1) + uBone * fk * 0.05;
+      // koi circling in the plunge pool, glyphs upright toward each head
+      if (uKoiOn > 0.5) {
+        vec2 pl = vW.xz - uShore.xy;
+        for (int i = 0; i < 5; i++) {
+          float fi = float(i), s = rmHash(vec2(fi, 4.2));
+          float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
+          float an = t * (0.1 + 0.05 * s) * dir + fi * 1.7;
+          float rr = 2.0 + 3.0 * s + 0.4 * sin(t * 0.21 + fi);
+          vec2 ctr = vec2(cos(an), sin(an)) * rr;
+          vec2 hd = normalize(vec2(-sin(an), cos(an)) * dir);
+          vec4 kc = koi(pl - ctr, hd, 1.1 + 0.4 * s, s, gl * cs.x);
+          col = mix(col, kc.rgb * kc.a, step(0.01, kc.a) * 0.92);
+        }
+      }
+    }
+    col *= uLight;
+    gl_FragColor = vec4(rmFog(col, vDepth), 1.0);
+  }`;
+function waterMaterial({ kind, cell, flow, width = 1, churn = 0, shore = [0, 0, 0, 0], ww = null, foam = [0, 0, 0], koiAt = -1 }) {
+  const WW = Array.from({ length: 12 }, (_, k) => (ww && ww[k] ? new THREE.Vector3(...ww[k]) : new THREE.Vector3(1e5, 1e5, 0)));
   return rawMaterial({
     uniforms: { uKind: { value: kind }, uCell: { value: cell }, uFlow: { value: flow }, uWidth: { value: width }, uChurn: { value: churn }, uShore: { value: new THREE.Vector4(...shore) },
-      uTeal: { value: new THREE.Color(0x2f8f8a) }, uGlow: { value: new THREE.Color(0x5fe0d0) }, uRune0: { value: RUNE0 }, uRuneN: { value: RUNE_N } },
+      uTeal: { value: lin('teal') }, uDeep: { value: lin('tealDeep') }, uBone: { value: lin('bone') }, uRed: { value: lin('vermilion') },
+      uRune0: { value: RUNE0 }, uRuneN: { value: RUNE_N }, uWW: { value: WW }, uWWOn: { value: ww ? 1 : 0 }, uFoam: { value: new THREE.Vector3(...foam) },
+      uKoiOn: { value: koiAt >= 0 ? 1 : 0 }, uKoiAt: { value: koiAt } },
     vertexShader: /* glsl */`
       varying vec2 vUv; varying vec3 vW; varying float vDepth;
       void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: /* glsl */`
-      uniform float uKind, uCell, uFlow, uWidth, uChurn, uRune0, uRuneN; uniform vec3 uTeal, uGlow; uniform vec4 uShore;
-      varying vec2 vUv; varying vec3 vW; varying float vDepth;
-      void main() {
-        RM_MASK_CLEAR
-        // cell grid: world xz for still water, (across, along) for flowing water
-        vec2 q = uKind < 0.5 ? vW.xz * vec2(1.0, 1.0) : vec2(vUv.x * uWidth, vUv.y);
-        // cells double in size with distance so a glyph stays about uCamPx wide
-        // (geometric mean of the two screen directions: at grazing angles the
-        // depth direction alone would blow the cells up into long smears)
-        float mpp = sqrt(length(dFdx(vW)) * length(dFdy(vW)));
-        float lod = exp2(clamp(ceil(log2(uCamPx * mpp / uCell)), 0.0, 4.0));
-        vec2 cs = vec2(uCell, uCell * 1.45) * lod;
-        float t = uTime;
-        vec2 gq = q / cs;
-        if (uKind > 0.5) gq.y -= t * uFlow / cs.y;      // flow downstream
-        else gq += vec2(t * 0.05, t * 0.02) * uFlow / cs;
-        vec2 cid = floor(gq), f = fract(gq);
-        f.y = uKind > 0.5 ? 1.0 - f.y : f.y;            // upright to a viewer looking upstream
-        if (uKind > 1.5) f.x = 1.0 - f.x;                // the falls face the valley (south)
-        float h = rmHash(cid + lod * 13.0), h2 = rmHash(cid * 1.7 + 4.1);
-        // which digit: counts up as the water travels (rivers counting to the sea)
-        float along = uKind > 0.5 ? floor(vUv.y / cs.y) : 0.0;
-        float gi = mod(floor(h * 10.0) + along + floor(t * (uKind > 1.5 ? 6.0 : 0.6) + h2 * 10.0), 10.0);
-        float a = 0.0; vec3 col;
-        if (uKind < 0.5) {
-          // still water: most cells empty; slow swells light a few
-          float swell = rmNoise(vW.xz * 0.05 + vec2(t * 0.03, -t * 0.02)) * 0.7 + rmNoise(vW.xz * 0.18 - t * 0.06) * 0.3;
-          float shoreLight = 0.0;
-          // the moon's road on the water: cells toward the moon's reflection
-          vec3 V = normalize(vW - cameraPosition);
-          vec3 R = reflect(V, vec3(0.0, 1.0, 0.0));
-          float moon = pow(max(dot(R, normalize(uMoonDir)), 0.0), 220.0) * 2.0 + pow(max(dot(R, normalize(uMoonDir)), 0.0), 18.0) * 0.35;
-          float shallow = uShore.z > 0.0 ? smoothstep(0.78, 1.02, length((vW.xz - uShore.xy) / uShore.zw)) : 0.0;
-          float p = swell * 0.42 + shallow * 0.35 + moon * 0.9 + uChurn * 0.5;
-          float on = step(h2, 0.06 + p * p * 1.3);
-          if (h > 0.9) gi = uRune0 + floor(h2 * uRuneN);    // the odd rune at the glow peak
-          a = on * glyphG(gi, f, gq);
-          col = mix(uTeal, uGlow, smoothstep(0.3, 0.9, p)) * (0.6 + 1.8 * p) + vec3(0.6, 0.7, 0.8) * moon * 0.6;
-          col = col * a + uTeal * 0.012;
-        } else if (uKind < 1.5) {
-          // river: dense, bright in the middle of the stream, darker at the banks
-          float across = abs(vUv.x - 0.5) * 2.0;
-          float lane = smoothstep(1.0, 0.55, across);
-          float pulse = rmNoise(vec2(vUv.x * 3.0, vUv.y * 0.15 - t * uFlow * 0.15));
-          float p = lane * (0.45 + 0.75 * pulse);
-          float on = step(h2, 0.15 + p * 0.85);
-          a = on * glyphG(gi, f, gq);
-          col = mix(uTeal, uGlow, smoothstep(0.35, 1.0, p)) * (0.45 + 1.5 * p) * a + uTeal * 0.03 * lane;
-        } else {
-          // falls: white water racing down, the edges thinning out
-          float across = abs(vUv.x - 0.5) * 2.0;
-          float side = smoothstep(1.0, 0.65, across);
-          float on = step(h2, 0.25 + 0.65 * side);
-          a = on * glyphG(gi, f, gq);
-          col = mix(uGlow, vec3(0.92, 0.97, 1.0), 0.55 + 0.4 * h) * (0.6 + 0.9 * side) * a + vec3(0.25, 0.4, 0.45) * 0.08 * side;
-        }
-        col *= uLight;
-        gl_FragColor = vec4(rmFog(col, vDepth), 1.0);
-      }`,
+    fragmentShader: WATER_FRAG,
   });
 }
