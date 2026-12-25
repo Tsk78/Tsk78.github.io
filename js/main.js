@@ -1251,6 +1251,7 @@ function finishIntro(seen) {
   knight.spin = 0;
   if (introTrail) { introTrail.stop(); introTrail.S.length = 0; introTrail.mesh.visible = false; }
   knight.fadeTo('idle', 0.4);
+  followTargets(camPos, camLook);   // the chase camera starts from its own aim (him), not from the intro's far look point
   showHud();
   // the cycle carries on from the visitor's time (reduced motion: held there)
   if (dayNight.mode === 'hold') dayNight.setMode(reduceMotion ? dayNight.label : 'auto');
