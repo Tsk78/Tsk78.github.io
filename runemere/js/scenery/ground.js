@@ -1,0 +1,76 @@
+// Idea 7, cartography (contour lines): the ground carries faint contour
+// lines, one every 4 m of height and a stronger index line every 20 m, so a
+// hillside shows its shape (spurs, hollows, the steepness in the spacing)
+// instead of one even field of dashes. The lines only lift the light under
+// the surface glyphs, so they come out as threads of brighter glyphs, not as
+// drawn strokes. They fade with distance before they would alias.
+//
+// The same hook reads a light-pool map (the lanterns, idea 8): a small
+// texture over the valley, baked once, that warms the ground round each
+// lantern. One texture read per ground pixel, no extra draw calls.
+import * as THREE from 'three';
+import { WORLD } from '../geo.js';
+import { lin } from '../../../js/palette.js';
+import { GU } from '../glyphs.js';
+
+const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
+export const GROUND = {
+  uCtOn: { value: 1 }, uCtStep: { value: 4 }, uCtAmt: { value: 0.35 },
+  tPool: { value: blank }, uPool: { value: new THREE.Vector4(0, 0, 1, 1) }, uPoolAmt: { value: 0 },
+  uBoneC: { value: lin('bone') }, uAmberC: { value: lin('amber') },
+};
+
+export function shadeGround(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, GROUND, { uNight: GU.uNight });
+    sh.vertexShader = 'varying vec3 vCtW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCtW = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = `uniform float uCtOn, uCtStep, uCtAmt, uPoolAmt, uNight; uniform vec4 uPool; uniform sampler2D tPool; uniform vec3 uBoneC, uAmberC;
+      varying vec3 vCtW;
+` + sh.fragmentShader.replace('#include <fog_fragment>', `
+      {
+        // contours: a line about 5 px wide (a band of brighter glyphs) wherever the height crosses a step
+        float hgt = vCtW.y, fw = max(fwidth(hgt), 1e-4);
+        float d = abs(fract(hgt / uCtStep + 0.5) - 0.5) * uCtStep;
+        float di = abs(fract(hgt / (uCtStep * 5.0) + 0.5) - 0.5) * uCtStep * 5.0;
+        float line = 1.0 - smoothstep(1.0 * fw, 2.5 * fw, d);
+        float idx = 1.0 - smoothstep(1.5 * fw, 3.5 * fw, di);
+        // gone where lines would crowd closer than a few pixels, and under water
+        float keep = (1.0 - smoothstep(uCtStep * 0.05, uCtStep * 0.14, fw)) * smoothstep(0.2, 0.8, hgt) * uCtOn;
+        float ct = max(line * 0.6, idx) * keep;
+        // (scaled by the ground's own colour: the glyph layer reads light over
+        // albedo, so this lifts the glyph tier the same on dark and pale ground)
+        gl_FragColor.rgb += (diffuseColor.rgb + uBoneC * 0.02) * uCtAmt * ct;
+        // lantern light pools
+        vec2 pu = (vec2(vCtW.x, -vCtW.z) - uPool.xy) / uPool.zw;
+        float pool = texture2D(tPool, pu).r * step(0.0, pu.x) * step(pu.x, 1.0) * step(0.0, pu.y) * step(pu.y, 1.0);
+        gl_FragColor.rgb += (diffuseColor.rgb + 0.02) * uAmberC * pool * uPoolAmt * uNight;
+      }
+      #include <fog_fragment>`);
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+  mat.customProgramCacheKey = () => key() + '|rmground';
+  mat.needsUpdate = true;
+}
+
+// bake the lantern pools: plan points [x, y] -> a 2 m texel map over the valley
+export function bakePools(points, radius = 6) {
+  const step = 2, x0 = -10, y0 = -10, nx = Math.ceil((WORLD.w + 20) / step), ny = Math.ceil((WORLD.h + 20) / step);
+  const data = new Uint8Array(nx * ny * 4);
+  const R = Math.ceil(radius * 1.6 / step);
+  for (const [px, py] of points) {
+    const ci = Math.round((px - x0) / step), cj = Math.round((py - y0) / step);
+    for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
+      if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
+      const d = Math.hypot(x0 + i * step - px, y0 + j * step - py) / radius;
+      const v = Math.exp(-d * d * 2.2) * 255;
+      const k = (j * nx + i) * 4;
+      data[k] = Math.min(255, data[k] + v); data[k + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, nx, ny, THREE.RGBAFormat);
+  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
+  GROUND.tPool.value = tex; GROUND.uPool.value.set(x0 - step / 2, y0 - step / 2, nx * step, ny * step);
+  return tex;
+}
