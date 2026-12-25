@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt } from './world.js';
 import { lin } from './palette.js';
+import { liteUrl, upgrade } from './lite.js';
 
 // The Waystone Arch: two weathered monoliths and a lintel carved with
 // "SURAJ KUMAR / CS & DESIGN · SUTD" in Elder Futhark, whose runes glow at
@@ -42,7 +43,10 @@ export function addWaystone(scene, loader, world) {
     off.needsUpdate = true;
   }
 
-  const ready = loader.loadAsync('assets/waystone/waystone.glb').then((g) => {
+  // a stand-in first (256 px textures, js/lite.js); world.upgrades brings the
+  // full textures in once the valley is up
+  const SRC = 'assets/waystone/waystone.glb';
+  const ready = loader.loadAsync(liteUrl(SRC)).then((g) => {
     const arch = g.scene;
     arch.name = 'waystone';
     arch.scale.setScalar(s);
@@ -68,6 +72,7 @@ export function addWaystone(scene, loader, world) {
       }
     });
     scene.add(arch);
+    (world.upgrades = world.upgrades || []).push(() => upgrade(loader, arch, SRC));
     return arch;
   }).catch((e) => { console.warn('waystone', e); return null; });
 

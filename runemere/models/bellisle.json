@@ -1,7 +1,9 @@
 {
   "id": "bellisle",
   "name": "Isle of the Drowned Bell",
-  "file": "drowned_bell_isle.glb",
+  "file": "drowned_bell_isle.lite.glb",
+  "full": "drowned_bell_isle.glb",
+  "fileNote": "a stand-in first (same model, 256 px textures); runemere/js/main.js swaps in the textures of \"full\" (js/lite.js)",
   "version": 1,
   "source": "baked from a sculpted islet and tower; nodes: isle (rocks, tower, timbers, fallen blocks; one 2048 px material) and bell (its own 512 px material, origin at the headstock so it can swing)",
   "scale": 1,

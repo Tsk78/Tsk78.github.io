@@ -1,7 +1,9 @@
 {
   "id": "beacon",
   "name": "Beacon Keep",
-  "file": "beacon_keep.glb",
+  "file": "beacon_keep.lite.glb",
+  "full": "beacon_keep.glb",
+  "fileNote": "a stand-in first (same model, 256 px textures); runemere/js/main.js swaps in the textures of \"full\" (js/lite.js)",
   "version": 1,
   "source": "tools/towers",
   "scale": 1,

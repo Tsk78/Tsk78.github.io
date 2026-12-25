@@ -1,7 +1,9 @@
 {
   "id": "inkhold",
   "name": "Inkhold Ruin",
-  "file": "inkhold_ruin.glb",
+  "file": "inkhold_ruin.lite.glb",
+  "full": "inkhold_ruin.glb",
+  "fileNote": "a stand-in first (same model, 256 px textures); runemere/js/main.js swaps in the textures of \"full\" (js/lite.js)",
   "version": 1,
   "source": "a clean low-poly silhouette (one node, flat-shaded) with colour, normal and AO baked from a weathered remesh (1024 px). inkhold_ruin_card.glb is a 2-triangle impostor of the same ruin (alpha card) for the far tier.",
   "scale": 1,

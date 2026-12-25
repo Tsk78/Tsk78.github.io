@@ -24,6 +24,7 @@ import { Pixie } from './pixie.js';
 import { createLife } from './life.js';
 import { buildingMatsReady } from './buildings.js';
 import { addWaystone } from './waystone.js';
+import { upgradePieces } from './props.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
@@ -1857,7 +1858,9 @@ async function loadTheRest() {
   try {
     // props get their glyphs as soon as they are placed, without waiting for the building textures
     const props = world.more ? world.more().then(() => { worldGlyphs(); ascii.collect(); }) : null;
-    await Promise.all([props, buildingMatsReady]);
+    // the stand-ins (fort, door, waystone: js/lite.js) get their full textures
+    const full = Promise.all([upgradePieces(loader), props && props.then(() => Promise.all((world.upgrades || []).map((f) => f())))]);
+    await Promise.all([props, buildingMatsReady, full]);
   } catch (e) { console.warn('extras', e); }
   loads.tick = null;
   clearTimeout(cap);

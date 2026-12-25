@@ -1,7 +1,9 @@
 {
   "id": "koibridge",
   "name": "koi_bridge",
-  "file": "koi_bridge.glb",
+  "file": "koi_bridge.lite.glb",
+  "full": "koi_bridge.glb",
+  "fileNote": "a stand-in first (same model, 256 px textures); runemere/js/main.js swaps in the textures of \"full\" (js/lite.js)",
   "version": 1,
   "source": "tools/kit",
   "scale": 1,

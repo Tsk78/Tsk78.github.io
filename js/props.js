@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { liteUrl, materialsOf, upgrade } from './lite.js';
 
 // Scanned real-world models (Poly Haven, CC0) in assets/real/. Each file holds
 // a few variants (six rocks, four ferns...). They are split into pieces, each
@@ -6,6 +7,10 @@ import * as THREE from 'three';
 // times as instanced meshes.
 
 const sets = new Map();
+// big sets come first as stand-ins (same geometry, 256 px textures; js/lite.js)
+// and get their full textures from upgradePieces(), after the first frame
+const LITE = new Set(['modular_fort_01', 'large_castle_door']);
+const lite = new Map();   // name -> { mats, done }
 const UP = new THREE.Vector3(0, 1, 0);
 
 // The GLBs are quantized (normalized integer attributes); baking a scale
@@ -28,7 +33,9 @@ function toFloat(src) {
 export async function loadPieces(loader, name, { raw = false, whole = false } = {}) {
   const key = name + (raw ? ':raw' : '') + (whole ? ':whole' : '');
   if (!sets.has(key)) {
-    sets.set(key, loader.loadAsync(`assets/real/${name}.glb`).then((g) => {
+    const url = `assets/real/${name}.glb`;
+    sets.set(key, loader.loadAsync(LITE.has(name) ? liteUrl(url) : url).then((g) => {
+      if (LITE.has(name) && !lite.has(name)) lite.set(name, { url, mats: materialsOf(g.scene), done: null });
       const out = [];
       g.scene.updateMatrixWorld(true);
       for (const node of whole ? [g.scene] : g.scene.children) {
@@ -57,6 +64,11 @@ export async function loadPieces(loader, name, { raw = false, whole = false } = 
     }));
   }
   return sets.get(key);
+}
+
+// swaps the full textures into every stand-in set loaded so far
+export function upgradePieces(loader) {
+  return Promise.all([...lite.values()].map((l) => (l.done = l.done || upgrade(loader, null, l.url, l.mats).catch((e) => console.warn('stand-in', l.url, e)))));
 }
 
 // a plain (non-instanced) copy of a piece

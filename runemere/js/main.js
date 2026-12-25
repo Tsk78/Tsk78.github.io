@@ -21,6 +21,7 @@ import { Sky } from './sky.js';
 import { makeGrass } from './grass.js';
 import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
 import { UI } from './ui.js';
+import { upgrade } from '../../js/lite.js';
 
 const params = new URLSearchParams(location.search);
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
@@ -610,7 +611,15 @@ const intro = (async () => {
 await zone0;
 ascii.collect();
 const rest = landmarks.list.filter((s) => s.id !== 'A').map((s) => s.id);
-(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => ascii.collect()), { timeout: 2500 });
+(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => { ascii.collect(); return upgradeLandmarks(); }), { timeout: 2500 });
+// the landmarks arrive as stand-ins (manifest "file": 256 px textures); then,
+// nearest first, each gets the textures of its full model ("full", js/lite.js)
+async function upgradeLandmarks() {
+  const slots = landmarks.list.filter((s) => s.real && s.manifest && s.manifest.full && s.modelRoot);
+  slots.sort((a, b) => a.position.distanceToSquared(player.position) - b.position.distanceToSquared(player.position));
+  for (const s of slots) await upgrade(loader, s.modelRoot, 'models/' + s.manifest.full).catch((e) => console.warn('[runemere] full textures', s.model, e));
+  window.__fullTextures = true;
+}
 await intro;
 progress(1);
 if (params.has('at')) travelTo(params.get('at').toUpperCase());
