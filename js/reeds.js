@@ -172,7 +172,7 @@ export function plantReeds(scene, { graph, obstacles, phone, material, FOG }) {
     && !NODES.some((n) => (n.x - x) ** 2 + (n.z - z) ** 2 < 6.25);
   const reeds = [], bamboo = [];
   const clump = (out, cx, cz, n, spread, hMin, hMax) => {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n && out.length / 4 < out.max; i++) {
       const a = rand() * 6.283, r = spread * Math.sqrt(rand());
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       if (!clear(x, z, 0.9)) continue;
@@ -180,8 +180,8 @@ export function plantReeds(scene, { graph, obstacles, phone, material, FOG }) {
       out.rnd.push(rand() * 6.283, rand());
     }
   };
-  reeds.rnd = []; bamboo.rnd = [];
   const maxReeds = phone ? 120 : 300, maxBamboo = phone ? 20 : 40;
+  reeds.rnd = []; bamboo.rnd = []; reeds.max = maxReeds; bamboo.max = maxBamboo;
   // along both river banks, just off the water's edge, downstream of the pond
   let tries = 0;
   while (reeds.length / 4 < maxReeds * 0.55 && tries++ < 400) {
@@ -196,6 +196,11 @@ export function plantReeds(scene, { graph, obstacles, phone, material, FOG }) {
     const x = POND.x + Math.cos(a) * r, z = POND.z + Math.sin(a) * r;
     if (Math.sin(a) < -0.55 || (Math.sin(a) > 0.75 && Math.abs(Math.cos(a)) < 0.5)) continue;
     if (clear(x, z, 1.2)) clump(reeds, x, z, 4 + Math.floor(rand() * 4), 0.3, 1.0, 1.7);
+  }
+  // a few set clumps that frame two stops: either side of the castle gate
+  // (outside the fort), and on the pond's shore beside the pond stop
+  for (const [x, z] of [[-3.0, -4.6], [2.4, -5.6], [-3.4, -5.8], [6.0, -23.5], [4.8, -18.3]]) {
+    if (clear(x, z, 1.2)) clump(reeds, x, z, 5, 0.3, 1.0, 1.6);
   }
   // susuki clumps in the meadows near the stops, mostly on the far (north)
   // side, where the camera behind him sees them
