@@ -29,7 +29,7 @@ function rock(seed, sx, sy, sz, detail = 1) {
 }
 
 export function makeStones({ placer, glyphs, mobile }) {
-  const geo = rock(11, 1, 1, 1, mobile ? 0 : 1);   // (phones: 20 faces a stone instead of 80)
+  const geo = rock(11, 1, 1, 1, 0);   // 20 faces: flat-shaded facets read well under glyphs, at a quarter of the triangles
   const r = rng(777);
   const GROUPS = mobile ? 55 : 140;
   const list = [];   // [x, y, size, [sx, sy, sz], yaw]
