@@ -14,6 +14,7 @@ import { makeKatana } from './ronin.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { createRoute } from './route.js';
+import { firstHit, warm } from './bvh.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
@@ -511,7 +512,7 @@ function smoothChase(pos, tgt, k, dt = 1 / 60) {
 }
 
 // Camera collision: the solid scene meshes the camera keeps its view of the
-// knight clear of (see clearAlong).
+// knight clear of (see clearAlong). Rays go through js/bvh.js.
 const colliders = [];
 function collectColliders() {
   colliders.length = 0;
@@ -525,6 +526,7 @@ function collectColliders() {
     if (!o.castShadow) return;                                 // decals, glows, sky, the ground (swept below)
     colliders.push(o);
   });
+  warm(colliders);
 }
 const camRay = new THREE.Raycaster(), _head = new THREE.Vector3(), _dir = new THREE.Vector3(), _o = new THREE.Vector3();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _hits = [0, 0, 0, 0, 0];
@@ -549,9 +551,7 @@ function clearAlong(p) {
   for (let i = 0; i < 5; i++) {
     const sx = i === 0 ? 0 : (i % 2 ? R : -R), sy = i === 0 ? 0 : (i < 3 ? R : -R);
     _o.copy(_head).addScaledVector(_right, sx * 0.5).addScaledVector(_up, sy * 0.5);
-    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = len;   // (ignore what he is brushing against)
-    const hit = camRay.intersectObjects(colliders, false)[0];
-    hits[i] = hit ? hit.distance : len;
+    hits[i] = Math.min(len, firstHit(_o, _dir, 0.4, len, colliders));   // (from 0.4 m: ignore what he is brushing against)
   }
   hits.sort((a, b) => a - b);
   let best = hits[0] > len - 0.8 ? hits[0] : hits[2];
@@ -590,9 +590,7 @@ function keepCameraClear(pos, dt = 0) {
     pos.copy(_head).addScaledVector(_dir, clampLen);
     if (clampLen < 2.2) {
       lift = (2.2 - clampLen) * 1.8;
-      camRay.set(pos, camera.up); camRay.near = 0; camRay.far = lift + 0.4;
-      const hit = camRay.intersectObjects(colliders, false)[0];
-      if (hit) lift = Math.max(0, hit.distance - 0.4);
+      lift = Math.max(0, Math.min(lift, firstHit(pos, camera.up, 0, lift + 0.4, colliders) - 0.4));
     }
   }
   clampLift += Math.max(-dt * 8, Math.min(dt * 8, lift - clampLift));   // eased, so a flickering hit cannot pop it
@@ -640,9 +638,7 @@ function spotClear(i) {
     const k = knight.group.position;
     _o.set(k.x, k.y + 0.8, k.z); _dir.subVectors(_cand, _o);
     const len = _dir.length(); _dir.divideScalar(len);
-    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = len;
-    const hit = camRay.intersectObjects(colliders, false)[0];
-    if (hit && hit.distance < len * 0.85) spotRatio = Math.min(spotRatio, 0.9);
+    if (firstHit(_o, _dir, 0.4, len, colliders) < len * 0.85) spotRatio = Math.min(spotRatio, 0.9);
   }
   return spotRatio >= 0.92;
 }
@@ -665,8 +661,7 @@ function findClearTarget(dt) {
     let best = -1, bestCost = Infinity, most = c, mostRatio = curRatio + 0.15;
     // the low close spots are for a gateway or a roof over him; in the open
     // (beside a wall, say) they drop the lens to his knees, so skip them there
-    camRay.set(_hn.set(k.x, k.y + 1.6, k.z), camera.up); camRay.near = 0.2; camRay.far = 6;
-    const roofed = camRay.intersectObjects(colliders, false).length > 0;
+    const roofed = firstHit(_hn.set(k.x, k.y + 1.6, k.z), camera.up, 0.2, 6, colliders) < 6;
     for (let i = 1; i < CANDS.length; i++) {
       if (CANDS[i][1] < 0 && !roofed) continue;
       const [y, l, hs] = CANDS[i], cost = Math.abs(y - cy) + 0.3 * Math.abs(l - cl) + 0.25 * Math.abs(y) + 0.15 * Math.abs(l) + (hs < 0.5 ? 1.5 : l < 0 ? 0.6 : 0);
