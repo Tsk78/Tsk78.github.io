@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Tree } from '../vendor/ez-tree/index.js';
 import { SHARED } from './world.js';   // circular, but only read at run time
+import { lin } from './palette.js';
 
 // Real-looking trees grown by ez-tree (procedural branches with bark texture
 // and alpha-cut leaf cards). A few variants are grown once, then planted many
@@ -33,7 +34,11 @@ function grow(preset, seed, height, leafUrl) {
   n.needsUpdate = true;
   const bm = t.branchesMesh.material, lm = t.leavesMesh.material;
   const bark = new THREE.MeshStandardMaterial({ map: bm.map, normalMap: bm.normalMap, color: 0xb8aea4, roughness: 0.95 });
-  let map = lm.map, tint = new THREE.Color(t.options.leaves.tint).multiplyScalar(0.8);
+  // leaves: the palette's dark moss hue at a little under the preset's brightness,
+  // so the crowns sit back as dark masses and their glyph strokes carry them
+  const pre = new THREE.Color(t.options.leaves.tint), moss = lin('moss');
+  const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  let map = lm.map, tint = moss.multiplyScalar((lum(pre) * 0.62) / lum(moss));
   if (leafUrl) { map = texLoader.load(leafUrl); map.colorSpace = THREE.SRGBColorSpace; tint = new THREE.Color(0.9, 0.9, 0.9); }
   const leaves = new THREE.MeshStandardMaterial({
     map, color: tint, side: THREE.DoubleSide,

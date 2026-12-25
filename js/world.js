@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
 import { plantForest } from './trees.js';
+import { plantReeds } from './reeds.js';
 import { loadPieces, plantPieces, wallSegment, pieceMesh } from './props.js';
 import { rawUniforms, FG } from './ascii.js';
 import { HEX, lin, glsl, mixed } from './palette.js';
@@ -172,6 +173,12 @@ export const SHARED = {
 const RIPS = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, -99, 0));
 let ripI = 0;
 const FOAM = new THREE.Vector3(POND.x, CLIFF.z + 2.1, 2.6);          // where the waterfall churns the pond (x, z, radius)
+// whitewater spots on the river (x, z, radius), unused ones far away
+const WW = Array.from({ length: 12 }, () => new THREE.Vector3(-999, -999, 0));
+let wwN = 0;
+function addWhitewater(x, z, r) { if (wwN < WW.length) WW[wwN++].set(x, z, r); }
+// where the koi gather (x, z, 0..1): toward him when he stands on the pond's shore
+const KOI = new THREE.Vector3(POND.x, POND.z, 0);
 export function addRipple(x, z, strength = 1) { RIPS[ripI].set(x, z, SHARED.uTime.value, strength); ripI = (ripI + 1) % RIPS.length; }
 function rawMaterial(vertex, fragment, extra = {}) {
   return new THREE.ShaderMaterial({
@@ -380,13 +387,18 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     // Pond: a dark mirror of the scene (printed as dim glyphs), koi, foam where
     // the fall lands. Look v1 keeps the data channels described above.
     const mirror = makeMirror(-0.29, quality.grass < 1e5 ? 0.33 : 0.5);   // lower res on phones
+    // whitewater spots (x, z, radius): the bridge piers and the mill wheel now,
+    // rocks that reach into the current once they are placed (see the spray block)
+    for (const sp of [-BRIDGE.L * 0.17, BRIDGE.L * 0.17]) addWhitewater(BRIDGE.x + BRIDGE.dx * sp, BRIDGE.z + BRIDGE.dz * sp, 0.55);
+    addWhitewater(riverX(-1) + RIVER_HW - 0.45, -1, 0.6);
     const makeWaterMat = (flow, wid = 2 * (RIVER_HW + 0.5), pond = 0) => new THREE.ShaderMaterial({
       uniforms: { uTime: SHARED.uTime, uFogDensity: SHARED.uFogDensity, uFogColor: SHARED.uFogColor, uLight: SHARED.uLight, uNight: SHARED.uNight,
         uSkyTop: SHARED.uSkyTop, uSkyHorizon: SHARED.uSkyHorizon, uSunDir: SHARED.uSunDir, uSunCol: SHARED.uSunCol,
         uMoonDir: SHARED.uMoonDir, uRain: SHARED.uRain, uRip: { value: RIPS }, uFlow: { value: flow }, uFoam: { value: FOAM },
         uGlyphs: rawUniforms.uGlyphs, tGlyphA: rawUniforms.tGlyphA, uGAN: rawUniforms.uGAN, uScreen: rawUniforms.uScreen, uCellPx: rawUniforms.uCellPx,
         uWaterCol: SHARED.uWaterCol, uWaterDeep: SHARED.uWaterDeep, uWid: { value: wid }, uPond: { value: pond },
-        uPondC: { value: new THREE.Vector2(POND.x, POND.z) },
+        uPondC: { value: new THREE.Vector2(POND.x, POND.z) }, uWW: { value: WW }, uWWOn: { value: flow > 0.5 && wid > 3 ? 1 : 0 },
+        uKoi: { value: KOI },
         // only the pond reads the mirror (the river is drawn into it)
         ...(pond ? mirror.u : { tMirror: { value: null }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } }) },
       vertexShader: /* glsl */`uniform mat4 uMirrorMat; varying vec2 vUv; varying float vDepth; varying vec3 vW; varying vec4 vMirror;
@@ -395,7 +407,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
         uniform float uTime, uFogDensity, uLight, uNight, uRain;
         uniform vec3 uSkyTop, uSkyHorizon, uSunDir, uSunCol, uMoonDir, uFogColor, uWaterCol, uWaterDeep;
         uniform vec4 uRip[24];
-        uniform float uFlow; uniform vec3 uFoam;
+        uniform float uFlow; uniform vec3 uFoam; uniform vec3 uWW[12]; uniform float uWWOn;
+        uniform vec3 uKoi;
         uniform float uGlyphs, uGAN, uWid, uPond, uMirrorOn; uniform sampler2D tGlyphA, tMirror; uniform vec2 uScreen, uCellPx, uPondC;
         varying vec2 vUv; varying float vDepth; varying vec3 vW; varying vec4 vMirror;
         float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -479,32 +492,58 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec3 col;
           vec3 cyan = uWaterCol;
           if (uPond < 0.5) {
+            // a luminous current of upright glyphs: columns across the channel
+            // (one lane each), each streaming downstream at its own speed,
+            // fastest and brightest mid-channel, with whitewater where it
+            // breaks on rocks and piers
             float ac = vUv.x * uWid;                                  // metres across the channel
-            vec2 csz = vec2(0.22, 0.13) * lod;                         // cell: along the flow, across it
-            float ln = floor(ac / csz.y);
-            float lm = 1.0 - abs((ln + 0.5) * csz.y / uWid - 0.5) * 2.0;    // the lane's distance from the banks
-            float spd = uFlow * (0.35 + 1.25 * lm) * (0.75 + 0.5 * h21(vec2(ln, 3.1 + lod)));
-            float al = (vW.z - uTime * spd) / csz.x + h21(vec2(ln, 7.7 + lod)) * 31.0;
-            vec2 g = vec2(al, ac / csz.y);
-            vec2 gx = vec2(wx.z / csz.x, dFdx(ac) / csz.y), gy = vec2(wy.z / csz.x, dFdy(ac) / csz.y);
+            float rlod = exp2(max(0.0, ceil(log2(8.0 * mpp / 0.085))));  // (finer cells than the pond's, still whole glyphs of 8 px or more)
+            vec2 csz = vec2(0.085, 0.13) * rlod;                       // cell: across, along the flow
+            float ln = floor(ac / csz.x);
+            float lm = 1.0 - abs((ln + 0.5) * csz.x / uWid - 0.5) * 2.0;    // the lane's distance from the banks (1 mid-channel)
+            float spd = uFlow * (0.5 + 0.75 * lm) * (0.8 + 0.4 * h21(vec2(ln, 3.1 + rlod)));   // 0.5 m/s at the banks, about 1.2 mid-channel
+            float al = (vW.z - uTime * spd) / csz.y + h21(vec2(ln, 7.7 + rlod)) * 31.0;
+            vec2 g = vec2(ac / csz.x, -al);                           // glyph up = upstream (up the screen)
+            vec2 gx = vec2(dFdx(ac) / csz.x, -wx.z / csz.y), gy = vec2(dFdy(ac) / csz.x, -wy.z / csz.y);
             vec2 c = floor(g);
-            float hc = h21(c + vec2(lod * 13.1, ln * 0.37));
+            float hc = h21(c + vec2(rlod * 13.1, ln * 0.37));
             // threads of highlight, long along the current and drifting with it
-            float hl = fbm(vec2(ac * 1.3 + 0.4 * sin(vW.z * 0.21), (vW.z - uTime * uFlow * 0.8) * 0.16));
-            float band = smoothstep(0.48, 0.78, hl) * edge;
-            float dens = (0.07 + 0.7 * band) * edge + glint * 0.5 + fk * 0.6;
+            float hl = fbm(vec2(ac * 1.3 + 0.4 * sin(vW.z * 0.21), (vW.z - uTime * uFlow * 0.9) * 0.16));
+            float band = smoothstep(0.42, 0.72, hl) * edge;
+            // slow dark eddies between the threads, so the current has black in it
+            float eddy = smoothstep(0.25, 0.5, fbm(vec2(ac * 0.9 + 7.0, (vW.z - uTime * uFlow * 0.7) * 0.32)));
+            // whitewater: rocks, piers and the mill wheel break the current; the
+            // churn trails downstream (+z)
+            float ww = 0.0;
+            for (int k = 0; k < 12; k++) {
+              vec2 d = vW.xz - uWW[k].xy;
+              d.y = d.y > 0.0 ? d.y / 3.0 : d.y * 1.4;
+              ww = max(ww, 1.0 - smoothstep(uWW[k].z * 0.6, uWW[k].z + 0.55, length(d)));
+            }
+            ww *= step(0.5, uWWOn) * (0.75 + 0.25 * sin(uTime * 7.0 + vW.z * 5.0));
+            float core = lm * lm;
+            float dens = (0.3 + 0.3 * core + 0.55 * band) * mix(0.35, 1.0, eddy) * edge + glint * 0.5 + fk * 0.6 + ww * 0.9;
             float on = step(hc, dens);
-            float k = floor(fract(hc * 53.17) * 9.0);
-            float gi = k < 1.0 ? 17.0 : k < 2.0 ? 6.0 : k < 3.0 ? 5.0 : k < 4.0 ? 16.0 : k < 5.0 ? 14.0 : k < 6.0 ? 1.0 : k < 7.0 ? 23.0 : k < 8.0 ? 26.0 : 17.0;   // ~ = - 0 o . i c ~
-            float sc = 0.55 + 0.45 * fract(hc * 17.3);
+            float k = floor(fract(hc * 53.17) * 10.0);
+            // ~ - = mid-stream, bubbles o 0 . : toward the banks
+            float gi = lm > 0.45 ? (k < 2.0 ? 17.0 : k < 3.0 ? 5.0 : k < 5.0 ? 6.0 : k < 7.0 ? 14.0 : k < 9.0 ? 16.0 : 1.0)
+                                 : (k < 1.0 ? 17.0 : k < 4.0 ? 14.0 : k < 6.0 ? 16.0 : k < 8.0 ? 1.0 : k < 9.0 ? 3.0 : 6.0);
+            float wwOn = step(fract(hc * 37.3), ww);
+            gi = wwOn > 0.5 ? (k < 4.0 ? 14.0 : k < 7.0 ? 15.0 : 16.0) : gi;   // whitewater: o O 0
+            float sc = 0.85 + 0.15 * fract(hc * 17.3);
             vec2 off = (vec2(fract(hc * 7.1), fract(hc * 3.3)) - 0.5) * (1.0 - sc);
             float gl = jGlyph(gi, g, gx, gy, sc, off) * on;
-            float tw = 0.65 + 0.35 * sin(uTime * (2.0 + 3.0 * fract(hc * 11.0)) + hc * 40.0);
-            vec3 ink = cyan * (0.55 + 2.9 * band * band + 0.8 * glint) * tw;   // highlights pass the bloom threshold, the rest stay under it
-            if (fract(hc * 91.7) < 0.08 + glint * 0.4) ink = mix(ink, mix(${glsl('bone')}, ${glsl('teal')}, 0.3) * 1.25 * (0.7 + 0.9 * band + 0.6 * glint), 0.8);   // bone-white foam specks
-            // (from afar the channel itself glows a little more, so it still reads as water)
-            col = uWaterDeep * 0.5 + cyan * (0.003 + 0.1 * band * band + 0.03 * glint + 0.03 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + ${glsl('haze')} * sky * 0.1;
-            col += ink * gl;
+            vec2 hq = (fract(g) - 0.5 - off) * vec2(1.0, 0.75);
+            float halo = on * exp(-dot(hq, hq) * 14.0);                // a soft glow under each glyph, so the current reads as light
+            float tw = 0.7 + 0.3 * sin(uTime * (2.0 + 3.0 * fract(hc * 11.0)) + hc * 40.0);
+            // the centre channel rides past the bloom threshold, the banks stay dim
+            vec3 ink = cyan * (0.38 + 1.05 * core + 1.5 * band * band + 0.8 * glint) * tw;
+            if (fract(hc * 91.7) < 0.06 + glint * 0.4) ink = mix(ink, mix(${glsl('bone')}, ${glsl('teal')}, 0.3) * 1.25 * (0.7 + 0.9 * band + 0.6 * glint), 0.8);   // bone-white foam specks
+            ink = mix(ink, ${glsl('bone', 1.35)} * (0.8 + 0.4 * ww), wwOn);
+            // (the channel glows faintly under its glyphs, more so from afar, so it still reads as water)
+            col = uWaterDeep * 0.5 + cyan * (0.004 + 0.02 * core + 0.04 * band * band + 0.03 * glint + 0.04 * smoothstep(1.0, 4.0, 9.0 * mpp / 0.13)) + ${glsl('haze')} * sky * 0.06;
+            col += ${glsl('bone')} * ww * 0.04;
+            col += ink * (gl + halo * 0.16);
             col *= mix(0.3, 1.0, edge);
           } else {
             // the pond: a dark mirror
@@ -534,37 +573,44 @@ export async function buildWorld(scene, loader, quality, onProgress) {
               refl = ${glsl('haze', 2.0)} * sky * 0.3 + cyan * glint * 0.5;
             }
             col = base + refl * mix(0.45, 1.0, smoothstep(0.0, 0.25, vUv.x));
-            // a few slow cyan glyphs drifting toward the outlet
-            vec2 gp = vec2(pl.x, pl.y - uTime * 0.12) / (vec2(0.3, 0.42) * lod);
+            // slow cyan glyphs drifting toward the outlet (upright on screen)
+            vec2 gp = vec2(pl.x, -(pl.y - uTime * 0.12)) / (vec2(0.24, 0.36) * lod);
             float hp = h21(floor(gp) + lod * 7.0);
-            float gl = jGlyph(hp < 0.015 ? 17.0 : hp < 0.03 ? 14.0 : 1.0, gp, vec2(wx.x, wx.z) / (0.3 * lod), vec2(wy.x, wy.z) / (0.3 * lod), 0.45, vec2(0.0)) * step(hp, 0.05);
-            col += cyan * 0.8 * gl * (0.6 + 0.4 * sin(uTime * 1.7 + hp * 50.0));
-            // koi: glyph-scaled bodies, orange and white, circling slowly
+            vec2 gpx = vec2(wx.x, -wx.z) / (vec2(0.24, 0.36) * lod), gpy = vec2(wy.x, -wy.z) / (vec2(0.24, 0.36) * lod);
+            float pr = length(pl) / ${(POND.r).toFixed(2)};
+            float pd = 0.1 + 0.16 * smoothstep(0.5, 1.0, pr);           // a little livelier toward the shore
+            float gl = jGlyph(hp < 0.02 ? 17.0 : hp < 0.05 ? 14.0 : hp < 0.09 ? 5.0 : 1.0, gp, gpx, gpy, 0.6, vec2(0.0)) * step(hp, pd);
+            col += cyan * 0.9 * gl * (0.6 + 0.4 * sin(uTime * 1.7 + hp * 50.0));
+            // koi: long bodies printed with 8 0 o scales, vermilion and bone,
+            // circling slowly; when he stands on the shore they gather toward him
             vec2 dpx = dFdx(pl), dpy = dFdy(pl);
-            for (int i = 0; i < 5; i++) {
+            vec2 kt = uKoi.xy - uPondC;
+            for (int i = 0; i < 6; i++) {
               float fi = float(i), s = h21(vec2(fi, 4.2));
               float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
               float a = uTime * (0.1 + 0.05 * s) * dir + fi * 1.7;
-              float rr = 1.1 + 1.4 * s + 0.25 * sin(uTime * 0.21 + fi);
-              vec2 ctr = vec2(cos(a) * rr, sin(a) * rr * 0.85 + 0.5);
+              float rr = mix(1.1 + 1.4 * s + 0.25 * sin(uTime * 0.21 + fi), 0.55 + 0.6 * s, uKoi.z);
+              vec2 oc = mix(vec2(0.0, 0.5), kt, uKoi.z);
+              vec2 ctr = oc + vec2(cos(a) * rr, sin(a) * rr * 0.85);
               vec2 hd = normalize(vec2(-sin(a) * rr, cos(a) * rr * 0.85) * dir);
               vec2 d = pl - ctr;
-              float L = 0.8 + 0.35 * s;
+              float L = 0.95 + 0.3 * s;
               float u = dot(d, -hd) / L;                                // 0 head .. 1 tail
               if (u < -0.1 || u > 1.3) continue;
               float v = dot(d, vec2(-hd.y, hd.x)) / L;
-              v += sin(u * 5.0 - uTime * 6.0 * (0.8 + s)) * 0.05 * u;     // the tail sways
-              float w = 0.26 * sqrt(clamp(u + 0.06, 0.0, 1.0)) * pow(clamp(1.0 - u, 0.0, 1.0), 0.9);
-              w = max(w, u > 0.88 ? 0.2 * (u - 0.88) / 0.37 : 0.0);        // tail fin
+              v += sin(u * 4.0 - uTime * 5.0 * (0.8 + s)) * 0.07 * u * u;   // the body undulates, most at the tail
+              float w = 0.36 * sqrt(clamp(u + 0.04, 0.0, 1.0)) * pow(clamp(1.0 - u, 0.0, 1.0), 1.25);
+              w = max(w, u > 0.86 ? 0.24 * (u - 0.86) / 0.37 : 0.0);        // tail fin
               if (abs(v) > w || u > 1.25) continue;
-              vec2 kg = vec2(u * 8.0, v / 0.05);
+              vec2 kg = vec2(v / 0.075, -u * 8.0);                       // upright glyphs, heads toward the fish's head
               float kh = h21(floor(kg) + fi * 9.1);
-              float kgi = kh < 0.3 ? 28.0 : kh < 0.55 ? 25.0 : kh < 0.75 ? 26.0 : kh < 0.9 ? 27.0 : 13.0;   // 8 o c 0 @
-              vec2 nx = vec2(-hd.y, hd.x) / (L * 0.05), ax = -hd * 8.0 / L;
-              float kgl = wGlyph(kgi, fract(kg), vec2(dot(dpx, ax), dot(dpx, nx)), vec2(dot(dpy, ax), dot(dpy, nx)));
+              float kgi = kh < 0.4 ? 28.0 : kh < 0.7 ? 27.0 : kh < 0.9 ? 25.0 : 16.0;   // scales: 8 0 o 0
+              vec2 nx = vec2(-hd.y, hd.x) / (L * 0.075), ay = hd * 8.0 / L;
+              float kgl = wGlyph(kgi, fract(kg), vec2(dot(dpx, nx), dot(dpx, ay)), vec2(dot(dpy, nx), dot(dpy, ay)));
               float pat = step(0.5, vnoise(vec2(u * 3.5, v * 14.0) + fi * 11.0)) * step(0.15, s);
-              vec3 kc = mix(${glsl('bone', 1.15)}, ${glsl('vermilion', 1.3)}, pat);   // koi: bone and vermilion
-              col = mix(col, kc * 0.08 + uWaterDeep, 0.6) + kc * (0.35 + 0.35 * (1.0 - u)) * kgl;
+              vec3 kc = mix(${glsl('bone', 1.2)}, ${glsl('vermilion', 1.4)}, pat);   // koi: bone and vermilion
+              float edgeK = smoothstep(w, w * 0.6, abs(v));                  // the body's rim prints a little brighter
+              col = mix(col, kc * 0.07 + uWaterDeep, 0.8) + kc * (0.5 + 0.4 * (1.0 - u)) * kgl * (0.85 + 0.3 * (1.0 - edgeK));
             }
           }
           // churned white water where the fall lands
@@ -615,6 +661,21 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       mirror.render(renderer, sc, camera, pond.position, [pond, env.grass], env.fall && env.fall.parent !== sc ? [env.fall] : []);
     };
     scene.add(pond);
+    // the koi drift toward him while he stands on the shore, and scatter back
+    // to their circuit when he walks off (eased over a few seconds)
+    {
+      let kx = POND.x, kz = POND.z, lx = 0, lz = 0, still = 0;
+      updaters.push((dt) => {
+        if (!dt) return;
+        const k = SHARED.uKnight.value, dx = k.x - POND.x, dz = k.z - POND.z, dd = Math.hypot(dx, dz);
+        const sp = Math.hypot(k.x - lx, k.z - lz) / dt; lx = k.x; lz = k.z;
+        still = sp < 0.6 ? Math.min(1, still + dt * 0.8) : Math.max(0, still - dt * 1.5);
+        const want = dd < POND.r + 3.4 ? still : 0;
+        KOI.z += (want - KOI.z) * Math.min(1, dt * 0.45);
+        if (dd > 1e-3) { const r = Math.max(0, Math.min(dd, POND.r) - 1.9); kx = POND.x + (dx / dd) * r; kz = POND.z + (dz / dd) * r; }
+        KOI.x += (kx - KOI.x) * Math.min(1, dt * 0.6); KOI.y += (kz - KOI.y) * Math.min(1, dt * 0.6);
+      });
+    }
 
     // the stream on the cliff top that feeds the fall
     const sg = new THREE.PlaneGeometry(2.4, 7, 1, 8);
@@ -671,14 +732,16 @@ export async function buildWorld(scene, loader, quality, onProgress) {
                    + vnoise(vec2(xe * 12.0 + 9.0, y * 1.3 + sp * 0.7)) * 0.4;
           st = smoothstep(0.3, 1.05, st);
           vec3 col = ${glsl('moon', 1.45)} * side * (0.12 + 1.1 * st * st) * smoothstep(0.0, 0.05, 1.0 - y);
-          // falling streak glyphs | : i . 0
-          vec2 g = vec2(x * 24.0, y * 30.0 + uTime * 9.0);
+          // the curtain: columns of falling glyphs | : i . 0 racing down at
+          // about 4 m/s, each column at its own pace, densest where the veil is
+          vec2 g = vec2(x * 34.0, y * 40.0);
           float ci = floor(g.x);
-          g.y += h21(vec2(ci, 2.0)) * 20.0 + uTime * 4.0 * h21(vec2(ci, 5.0));
+          g.y += h21(vec2(ci, 2.0)) * 20.0 + uTime * (26.0 + 10.0 * h21(vec2(ci, 5.0)));
           float hc = h21(floor(g));
-          float gi = hc < 0.35 ? 18.0 : hc < 0.55 ? 3.0 : hc < 0.7 ? 23.0 : hc < 0.85 ? 1.0 : 27.0;
-          float on = step(hc, 0.1 + 0.45 * side * st);
-          col += mix(${glsl('moon')}, ${glsl('bone')}, 0.4) * 1.9 * side * on * gGlyph(gi, fract(g));
+          float gi = hc < 0.4 ? 18.0 : hc < 0.6 ? 3.0 : hc < 0.75 ? 23.0 : hc < 0.88 ? 1.0 : 16.0;
+          float on = step(hc, 0.22 + 0.6 * side * st);
+          float head = 0.75 + 0.5 * step(0.8, fract(g.y * 0.125 + h21(vec2(ci, 9.0))));   // brighter heads on each falling run
+          col += mix(${glsl('moon')}, ${glsl('bone')}, 0.5) * 1.8 * head * side * on * gGlyph(gi, fract(g));
           // spray and mist where it lands
           col += ${glsl('moon', 1.25)} * side * smoothstep(0.3, 0.0, y) * 0.35;
           gl_FragColor = vec4(col * (1.0 - clamp(f, 0.0, 1.0)), 1.0);
@@ -1213,7 +1276,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   // thin out. With look v3 world glyphs on (FG.on) the mask marks them 'fg',
   // so the composite shows them as drawn instead of re-gridding them.
   {
-    const n = TEX_ON ? Math.round(quality.grass * 1.8) : quality.grass;
+    // phones: a third fewer blades, each a little taller, so the field stays as full
+    const phone = quality.grass < 1e5;
+    const n = Math.round((TEX_ON ? quality.grass * 1.8 : quality.grass) * (phone ? 2 / 3 : 1)), hk = phone ? 1.2 : 1;
     // a strip along a part of the glyph: x = side (-1, 1), y = t along the part, z = part (0 stem, -1 / 1 arms)
     const strip = (segs, part, v, idx) => {
       const a0 = v.length / 3;
@@ -1228,6 +1293,27 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       g.setIndex(idx);
       return g;
     };
+    // his wake through the grass: the last four spots he passed (x, z, heading x strength)
+    const WAKE = Array.from({ length: 4 }, () => new THREE.Vector4(-999, -999, 0, 0));
+    {
+      const age = [9, 9, 9, 9], dir = WAKE.map(() => new THREE.Vector2());
+      let lx = null, lz = 0;
+      updaters.push((dt) => {
+        const k = SHARED.uKnight.value;
+        if (lx === null) { lx = k.x; lz = k.z; }
+        const dx = k.x - lx, dz = k.z - lz, d = Math.hypot(dx, dz);
+        if (d > 0.3) {
+          WAKE.unshift(WAKE.pop()); age.unshift(age.pop()); dir.unshift(dir.pop());
+          WAKE[0].x = lx; WAKE[0].y = lz; age[0] = 0; dir[0].set(dx / d, dz / d);
+          lx = k.x; lz = k.z;
+        }
+        for (let i = 0; i < 4; i++) {
+          age[i] += dt;
+          const st = Math.max(0, 1 - age[i]);
+          WAKE[i].z = dir[i].x * st; WAKE[i].w = dir[i].y * st;
+        }
+      });
+    }
     const offs = [[], []], rnds = [[], []];
     let k = 0, tries = 0;
     while (k < n && tries < n * 6) {
@@ -1242,12 +1328,12 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       if (dr < 0.9 || (dr < 1.6 && rand() < 0.7)) continue;
       const ds = Math.hypot(x - NODES[0].x, z - NODES[0].z + 0.95);   // clearing around the sword in the stone
       if (ds < 4.2 || (ds < 6.5 && rand() < 0.75)) continue;
-      const f = rand() < 0.14 ? 1 : 0;   // forked: 'Y' or 'V'
-      offs[f].push(x, heightAt(x, z), z, TEX_ON ? 0.2 + rand() * rand() * 0.45 : 0.28 + rand() * 0.42);
+      const f = rand() < 0.2 ? 1 : 0;   // forked: 'Y' or 'V'
+      offs[f].push(x, heightAt(x, z), z, (TEX_ON ? 0.2 + rand() * rand() * 0.45 : 0.28 + rand() * 0.42) * hk);
       rnds[f].push(rand() * 6.28, rand());
       k++;
     }
-    const VERT = /* glsl */`attribute vec4 iOff; attribute vec2 iRnd; uniform float uTime; uniform vec3 uKnight, uKnightHead; uniform vec2 uScreen;
+    const VERT = /* glsl */`attribute vec4 iOff; attribute vec2 iRnd; uniform float uTime; uniform vec3 uKnight, uKnightHead; uniform vec2 uScreen; uniform vec4 uWake[4];
         varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
         float wind; vec2 push; float cs, sn, bendK;
         // a point of the glyph: t along part (0 stem, -1 / 1 arms)
@@ -1273,7 +1359,16 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec2 ab = uKnightHead.xz - uKnight.xz; float ab2 = dot(ab, ab);
           float ct = ab2 > 1e-4 ? clamp(dot(iOff.xz - uKnight.xz, ab) / ab2, 0.0, 1.0) : 0.0;
           vec2 away = iOff.xz - (uKnight.xz + ab * ct); float kd = length(away);
-          push = kd < 1.2 ? normalize(away + 1e-4) * (1.2 - kd) * 0.9 : vec2(0.0);
+          // he parts the blades only close by (0.6 m, falling off squared), and
+          // leaves a short wake: the last few spots he passed, each leaning the
+          // blades outward and along his heading, recovering over a second
+          float pf = clamp(1.0 - kd / 0.6, 0.0, 1.0);
+          push = normalize(away + 1e-4) * pf * pf * 0.55;
+          for (int k = 0; k < 4; k++) {
+            vec2 dw = iOff.xz - uWake[k].xy; float rw = length(dw);
+            float fw = clamp(1.0 - rw / 0.55, 0.0, 1.0); fw *= fw;
+            push += (normalize(dw + 1e-4) * length(uWake[k].zw) * 0.4 + uWake[k].zw * 0.3) * fw;
+          }
           vec3 w = gpt(t, part);
           vec3 tg = gpt(min(t + 0.08, 1.0), part) - gpt(max(t - 0.08, 0.0), part);
           tg = length(tg) > 1e-5 ? normalize(tg) : vec3(0.0, 1.0, 0.0);
@@ -1281,12 +1376,12 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           // far blades thin out (the field stays a texture, not a solid carpet)
           // (decided per blade, from its root, so a blade is never half dropped)
           float d0 = -(viewMatrix * vec4(iOff.xyz, 1.0)).z;
-          float keep = clamp(1.25 - d0 / 16.0, 0.2, 1.0);
+          float keep = clamp(1.3 - d0 / 22.0, 0.35, 1.0);
           if (fract(iRnd.y * 53.7 + iRnd.x) > keep || d0 < 0.3) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           // the stroke faces the camera; its width tapers to the tip but never
           // drops under about a pixel, so thin blades don't break into dots
           float px = 2.0 * d / (projectionMatrix[1][1] * uScreen.y);
-          float hw = max(0.0045 * (1.0 - 0.6 * t), 0.5 * px);
+          float hw = max(BW * (1.0 - 0.6 * t), 0.5 * px);
           vec3 sv = normalize(cross(tg, normalize(cameraPosition - w)) + 1e-5);
           w += sv * side * hw;
           vH = part == 0.0 ? t : 0.5 + 0.5 * t; vR = iRnd.y; vW = w; vF = 0.0;
@@ -1296,17 +1391,21 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
     const FRAG = FOG_GLSL + /* glsl */` uniform float uFgOn, uFgGrass; varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
         void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(uFgOn > 0.5 ? 0.22 : 0.035), 1.0); return; }
-          vec3 base = ${glsl('soil', 1.2)};
-          // palette moss, desaturated: deep moss, haze-grey moss, a little straw; a few bone-pale highlights
+          // near-black moss blades; only the tips catch the light, in bone-green
+          // (a few straw, a few pale), so the field reads as lit strokes on dark
           vec3 M = ${glsl('moss')};
-          vec3 tip = mix(M * 0.8, mix(M, ${glsl('gold')}, 0.12) * 1.05, smoothstep(0.82, 0.99, vR));
-          tip = mix(tip, M * 0.62, step(fract(vR * 7.31), 0.3));
-          tip = mix(tip, mix(M, ${glsl('haze')}, 0.45) * 1.35, step(0.55, fract(vR * 3.17)) * 0.6);
-          tip = mix(tip, mix(M, ${glsl('bone')}, 0.3), (step(0.93, fract(vR * 11.3)) + vF * 0.35) * uFgOn);
-          vec3 c = mix(base, tip, smoothstep(0.0, 0.9, vH));
+          vec3 stem = M * 0.15;
+          vec3 tip = mix(M, ${glsl('bone')}, 0.3) * 1.2;
+          tip = mix(tip, mix(M, ${glsl('gold')}, 0.3) * 1.2, step(0.86, fract(vR * 7.31)));
+          tip = mix(tip, mix(M, ${glsl('bone')}, 0.65) * 1.25, step(0.94, fract(vR * 11.3)));
+          // about one blade in five (and half the forks) catches the light; the rest stay dark strokes
+          float lit = max(step(0.8, fract(vR * 5.13 + 0.17)), vF * step(0.5, fract(vR * 3.7)));
+          tip *= mix(0.1, 0.85 + 0.6 * fract(vR * 13.7), lit);
+          float tk = smoothstep(0.74, 0.97, vH);
+          vec3 c = mix(stem, tip, tk);
           float patchy = 0.55 + 0.45 * sin(vW.x * 0.21 + sin(vW.z * 0.17) * 2.0) * sin(vW.z * 0.23 + 1.3);
-          c *= (0.6 + 0.5 * fract(vR * 13.7)) * (0.55 + 0.6 * patchy) * uLight * mix(1.0, uFgGrass, uFgOn);   // (?fggrass=: blade brightness with world glyphs on)
-          c *= mix(1.0, 0.5, smoothstep(5.0, 22.0, vDepth) * uFgOn);   // the far field sinks back so near strokes read   // thin strokes need a little more light
+          c *= (0.55 + 0.6 * patchy) * uLight * mix(1.0, uFgGrass, uFgOn);   // (?fggrass=: blade brightness with world glyphs on)
+          c *= 1.0 - 0.92 * smoothstep(8.0, 20.0, vDepth);              // the far field fades to black, not to bare ground
           gl_FragColor = vec4(applyFog(c, vDepth), 1.0); }`;
     for (const f of [0, 1]) {
       const cnt = offs[f].length / 4;
@@ -1315,14 +1414,17 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       ig.instanceCount = cnt;
       ig.setAttribute('iOff', new THREE.InstancedBufferAttribute(new Float32Array(offs[f]), 4));
       ig.setAttribute('iRnd', new THREE.InstancedBufferAttribute(new Float32Array(rnds[f]), 2));
-      const mat = rawMaterial((f ? '#define FORK\n' : '') + VERT, FRAG, { side: THREE.DoubleSide });
-      mat.uniforms.uFgOn = FG.on; mat.uniforms.uFgGrass = FG.grass;
+      // (phones: fewer but broader blades, so the dark field still covers the ground)
+      const mat = rawMaterial((f ? '#define FORK\n' : '') + `#define BW ${phone ? '0.0085' : '0.0045'}\n` + VERT, FRAG, { side: THREE.DoubleSide });
+      mat.uniforms.uFgOn = FG.on; mat.uniforms.uFgGrass = FG.grass; mat.uniforms.uWake = { value: WAKE };
       const mesh = new THREE.Mesh(ig, mat);
       mesh.userData.raw = true; mesh.frustumCulled = false;
       scene.add(mesh);
       if (!f) env.grass = mesh;
       else if (env.grass) env.grass.userData.forks = mesh;
     }
+    // pampas and susuki along the water, bamboo by the falls (js/reeds.js)
+    env.reeds = plantReeds(scene, { graph, obstacles, phone, material: rawMaterial, FOG: FOG_GLSL });
   }
 
   // -- petals: fall from the blossoms and drift down the river (raw)
@@ -1400,6 +1502,11 @@ export async function buildWorld(scene, loader, quality, onProgress) {
   // composite (glyphFx): soft mist puffs rolling off the plunge pool and
   // specks of spray as small glyphs
   {
+    // rocks that reach into the current break it into whitewater (nearest the water first)
+    obstacles.map((o) => ({ o, gap: Math.abs(o.x - riverX(o.z)) - o.r - RIVER_HW }))
+      .filter(({ o, gap }) => gap < 0.25 && o.z > POND.z + 2 && o.r < 1.5 && !onBridge(o.x, o.z, 1))
+      .sort((a, b) => a.gap - b.gap)
+      .forEach(({ o }) => addWhitewater(o.x, o.z, Math.min(0.7, o.r)));
     const n = 320, a = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) a.set([(rand() - 0.5) * 3.4, rand(), (rand() - 0.5) * 1.6, rand() * 10], i * 4);
     const g = new THREE.BufferGeometry();
@@ -1426,7 +1533,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             if (d > 0.5 || gHidden()) discard;
             float fog = 1.0 - clamp(1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth), 0.0, 1.0);
             if (vKind > 0.5) { gl_FragColor = vec4(${glsl('moon', 1.3)} * vA * 0.09 * exp(-d * d * 14.0) * fog, 1.0); return; }
-            float gi = vSeed < 0.5 ? 1.0 : vSeed < 0.75 ? 2.0 : vSeed < 0.9 ? 3.0 : 14.0;   // . , : o
+            float gi = vSeed < 0.4 ? 1.0 : vSeed < 0.55 ? 2.0 : vSeed < 0.7 ? 3.0 : vSeed < 0.8 ? 14.0 : vSeed < 0.9 ? 27.0 : 28.0;   // . , : o 0 8
             gl_FragColor = vec4(mix(${glsl('moon')}, ${glsl('bone')}, 0.35) * 1.75 * vA * gGlyph(gi, vec2(pc.x, 1.0 - pc.y)) * fog, 1.0);
             return;
           }
