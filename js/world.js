@@ -1103,11 +1103,17 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     };
     const meadow = () => [-22 + rand() * 44, -20 + rand() * 40];
     const nearTrees = () => { const o = obstacles[Math.floor(rand() * obstacles.length)]; const a = rand() * 6.28, r = o.r + 0.3 + rand() * 2.5; return [o.x + Math.cos(a) * r, o.z + Math.sin(a) * r]; };
-    const lite = quality.grass < 80000 ? 0.5 : 1.6;
+    const lite = quality.grass < 80000 ? 0.5 : 1.6, phone = lite < 1;
+    // phones: the scans are dense (a shrub is 25k triangles, a dandelion head up
+    // to 28k) and every instance is drawn twice (colour + glyph mask), so plant
+    // fewer shrubs and only the light dandelion variants there
+    const tris = (pc) => pc.parts.reduce((n, p) => n + (p.geo.index ? p.geo.index.count : p.geo.attributes.position.count) / 3, 0);
+    const lightest = (pcs, max) => { const l = pcs.filter((pc) => tris(pc) <= max); return l.length ? l : [pcs.reduce((a, b) => (tris(a) <= tris(b) ? a : b))]; };
     plantPieces(scene, await get('fern_02'), scatter(260 * lite, nearTrees, 1.4, () => 0.6 + rand() * 0.6), rand, { shadow: false });
     plantPieces(scene, await get('nettle_plant'), scatter(220 * lite, () => (rand() < 0.5 ? nearTrees() : meadow()), 1.2, () => 0.8 + rand() * 0.6), rand, { shadow: false });
-    plantPieces(scene, await get('shrub_04'), scatter(120 * lite, nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
-    plantPieces(scene, await get('dandelion_01'), scatter(420 * lite, meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
+    plantPieces(scene, await get('shrub_04'), scatter(120 * lite * (phone ? 0.35 : 1), nearTrees, 1.6, () => 1.2 + rand() * 1.2), rand, { shadow: false });
+    const dand = await get('dandelion_01');
+    plantPieces(scene, phone ? lightest(dand, 6000) : dand, scatter(420 * lite * (phone ? 0.7 : 1), meadow, 1.0, () => 1.0 + rand() * 0.5), rand, { shadow: false });
     // red spider lilies in drifts: along both river banks, round the pond, and a few meadow patches
     const lilies = (await get('spider_lily')).filter((p) => /clump/.test(p.name));
     if (lilies.length) {
@@ -1117,13 +1123,13 @@ export async function buildWorld(scene, loader, quality, onProgress) {
         for (const side of [-1, 1]) {
           if (rand() < 0.3) continue;
           const zz = z + rand(), cx = riverX(zz) + side * (RIVER_HW + 0.9 + rand() * 0.8);
-          spots.push(...scatter(3 + Math.floor(rand() * 5), drift(cx, zz, 0, 0.8), 1.0, () => 0.9 + rand() * 0.4));
+          spots.push(...scatter((phone ? 2 : 3) + Math.floor(rand() * (phone ? 3 : 5)), drift(cx, zz, 0, 0.8), 1.0, () => 0.9 + rand() * 0.4));
         }
       }
       for (let a = 0; a < 6.28; a += 0.5 + rand() * 0.4) {
         const cx = POND.x + Math.cos(a) * (POND.r + 1.4), cz = POND.z + Math.sin(a) * (POND.r + 1.4);
         if (cz < CLIFF.z + 0.5) continue;
-        spots.push(...scatter(3 + Math.floor(rand() * 3), drift(cx, cz, 0, 0.6), 1.0, () => 0.9 + rand() * 0.3));
+        spots.push(...scatter((phone ? 2 : 3) + Math.floor(rand() * 3), drift(cx, cz, 0, 0.6), 1.0, () => 0.9 + rand() * 0.3));
       }
       for (let i = 0; i < 7 * lite; i++) {
         const [cx, cz] = meadow();
@@ -1152,7 +1158,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           const p = at(market, lx, lz, tb.y);
           bSpots.push({ x: p.x, y: p.y, z: p.z, s: 1.35, rot: market.rotation.y + rot });
           const kind = k++ % 3;
-          for (let j = 0; j < 16; j++) {
+          for (let j = 0; j < (phone ? 6 : 16); j++) {
             const a = rand() * 6.28, rr = Math.sqrt(rand());
             const q = at(market, lx + Math.cos(a) * rr * 0.19, lz + Math.sin(a) * rr * 0.14, tb.y + 0.06 + (1 - rr) * 0.07 + rand() * 0.03);
             fSpots[kind].push({ x: q.x, y: q.y, z: q.z, s: kind === 0 ? 0.95 : 1.1, rot: rand() * 6.28 });
