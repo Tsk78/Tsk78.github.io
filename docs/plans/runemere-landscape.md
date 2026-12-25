@@ -29,8 +29,10 @@ sightlines in `geo.js` clear.
   close to the horizon sky. Each foot sinks into haze. A faint moonlit
   hairline runs along each crest, and a few dots on the near range read as
   far woods.
-- **Cost:** one merged mesh of about 2,600 triangles. 2 draw calls (colour
-  and mask pass). A cheap shader on sky pixels only.
+- **Cost:** one merged mesh of about 1,700 triangles and 1 draw call. It
+  is left out of the mask pass, so the composite draws no outline strokes on
+  it. It draws before the sky dome, which then skips those pixels by depth,
+  so the fill cost is about even.
 - **File:** `scenery/ranges.js`.
 
 ### 2. Landscape photography: aerial perspective
