@@ -961,7 +961,7 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 
 // ------------------------------------------------------------ panel + HUD
 const panel = document.getElementById('panel');
-const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link', 'p-facts'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
+const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-pitch', 'p-link', 'p-facts'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
 // each card has an address (js/route.js); Back and Forward close and reopen it
 const PAGE_TITLE = document.title;
@@ -997,13 +997,14 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
   pEls['p-landmark'].textContent = p.landmark;
   pEls['p-title'].textContent = p.title;
   pEls['p-desc'].textContent = p.desc;
-  pEls['p-tags'].replaceChildren(...p.tags.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+  pEls['p-pitch'].textContent = p.pitch;
+  showMore(false);
   pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
   const E = (tag, o, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; };
   pEls['p-facts'].replaceChildren(...(p.facts || []).map(([k, v]) => E('div', {}, E('dt', { textContent: k }),
-    E('dd', {}, ...(Array.isArray(v) ? v.flatMap((l) => [E('a', { href: l.url, target: '_blank', rel: 'noopener', textContent: l.label }), ' ']) : [v])))));
+    E('dd', {}, ...(Array.isArray(v) ? v.flatMap((l) => [E('a', { href: l.url, target: '_blank', rel: 'noopener', textContent: l.label }), ' ']) : [/^\[.*\]$/.test(v) ? E('span', { className: 'todo', textContent: v }) : v])))));
   panel.classList.toggle('pass', !!p.pass);   // About: his travel pass (its links are in the Find row)
-  pEls['p-link'].hidden = pEls['p-tags'].hidden = !!p.pass;
+  pEls['p-link'].hidden = !!p.pass;
   panel.inert = false; panel.classList.add('open');
   sound.chime();
   // a small shower of gold digits over the knight as the stop opens
@@ -1017,6 +1018,14 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
     pEls['p-title'].focus({ preventScroll: true });
   } else voiceEl.textContent = `${p.landmark}: ${p.title}. Card open.`;
 }
+// phones: the card leads with one line, and the full text waits behind More
+// (css hides the button on wide screens, where the text always shows)
+const moreBtn = document.getElementById('p-more');
+function showMore(on) {
+  panel.classList.toggle('more', on);
+  moreBtn.setAttribute('aria-expanded', String(on)); moreBtn.textContent = on ? 'Less' : 'More';
+}
+moreBtn.addEventListener('click', () => showMore(!panel.classList.contains('more')));
 function closePanel(restore = false) {
   if (!panel.classList.contains('open')) return;
   const hadFocus = panel.contains(document.activeElement);

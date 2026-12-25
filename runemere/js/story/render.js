@@ -76,7 +76,7 @@ const filled = (v) => v != null && v !== '';
 
 function meta(p) {
   const team = isPlaceholder(p.team) || !filled(p.team) ? text(p.team) : `${esc(p.team)} ${p.team === '1' ? 'person' : 'people'}`;
-  const rows = [['Role', text(p.role), p.role], ['Year', text(p.year), p.year], ['Team', team, p.team]]
+  const rows = [['Kind', text(p.kind), p.kind], ['State', text(p.state), p.state], ['Role', text(p.role), p.role], ['Year', text(p.year), p.year], ['Team', team, p.team]]
     .filter((r) => filled(r[2])).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`);
   return rows.length ? `<dl class="rm-meta">${rows.join('')}</dl>` : '';
 }

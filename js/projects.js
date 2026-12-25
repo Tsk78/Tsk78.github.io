@@ -5,14 +5,18 @@
 // `mark` is its stamp in the stamp book: 3 lines of 5 glyphs, drawn for this site.
 // `facts` are the card's rows, [word, value]; a value may be a list of links.
 // `pass` draws the card as a wooden travel pass. Facts come from the site's own
-// text and runemere/content.json: no levels, no scores, nothing made up.
+// text and runemere/content.json: no levels, no scores, nothing made up. A row
+// in [SQUARE BRACKETS] is waiting for its real value from Suraj; delete the row
+// to leave it out. `pitch` leads the card, `desc` is the full text (on a phone
+// it waits behind More).
 export const PROJECTS = [
   {
     key: '1', node: 2, id: 'about', slug: 'about',
     mark: "n_n_n\n|===|\n|_n_|",
     landmark: 'The Castle',
     title: 'Suraj Kumar',
-    desc: "Senior prompt engineer. Junior everything else. I'm studying Computer Science and Design at SUTD. Every road out of this castle leads to something I've built: walk to a tower, or pick a project from the menu.",
+    pitch: 'Senior prompt engineer. Junior everything else.',
+    desc: "I'm studying Computer Science and Design at SUTD. Every road out of this castle leads to something I've built: walk to a tower, or pick a project from the menu.",
     pass: true,
     facts: [
       ['Studies', 'Computer Science and Design, SUTD'],
@@ -20,7 +24,6 @@ export const PROJECTS = [
       ['Carries', 'Swift, TypeScript, Python, C'],
       ['Find', [{ label: 'GitHub', url: 'https://github.com/Tsk78' }, { label: 'LinkedIn', url: 'https://www.linkedin.com/in/surajthesun' }]],
     ],
-    tags: ['SUTD', 'TypeScript', 'Python', 'Swift'],
     link: { label: 'LinkedIn', url: 'https://www.linkedin.com/in/surajthesun' },
   },
   {
@@ -28,8 +31,9 @@ export const PROJECTS = [
     mark: ".:::.\n:::::\n'---'",
     landmark: 'The Key Tower',
     title: 'Keyglance',
+    pitch: 'A floating cheat-sheet of your keyboard layout, one hotkey away.',
     desc: 'A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away. It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co.',
-    tags: ['Swift', 'Raycast', 'macOS'],
+    facts: [['Kind', 'Raycast command'], ['Made of', 'Swift, Raycast'], ['State', '[STATE]']],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/keyglance' },
   },
   {
@@ -37,8 +41,9 @@ export const PROJECTS = [
     mark: " ))) \n  |  \n /_\\ ",
     landmark: 'The Signal Tower',
     title: 'Wi-Fi fall detection',
+    pitch: 'Sensing movement through Wi-Fi with an ESP32 and a grid of phones.',
     desc: 'A hackathon prototype that senses movement through Wi-Fi. A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. Includes tools to log and label data.',
-    tags: ['ESP32', 'Wi-Fi CSI', 'C', 'Python'],
+    facts: [['Kind', 'Hackathon prototype'], ['Made of', 'ESP32, Wi-Fi CSI, C, Python'], ['State', '[STATE]']],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/MVP' },
   },
   {
@@ -46,8 +51,9 @@ export const PROJECTS = [
     mark: " oOo \no   o\n (_) ",
     landmark: 'The Market',
     title: 'Mandai WildDex',
+    pitch: 'An offline wildlife-spotting web app with a map, a camera scan, quests and a journal.',
     desc: 'Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal. It runs fully on the device, honours reduced motion, and installs to the home screen.',
-    tags: ['TypeScript', 'PWA', 'Hackathon'],
+    facts: [['Kind', 'Offline iOS web app'], ['Made of', 'TypeScript, PWA'], ['State', '[STATE]']],
     link: { label: 'try the demo', url: 'https://4-fingers.vercel.app' },
   },
   {
@@ -55,8 +61,9 @@ export const PROJECTS = [
     mark: ".---.\n| ..|\n'v--'",
     landmark: 'The Bridge',
     title: 'TELEBOT',
+    pitch: 'Picks the events you care about out of busy Telegram group chats.',
     desc: 'Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline.',
-    tags: ['Python', 'Telegram', 'Claude'],
+    facts: [['Kind', 'Telegram bot'], ['Made of', 'Python, Telegram, Claude'], ['State', '[STATE]']],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/TELEBOT' },
   },
   {
@@ -64,8 +71,9 @@ export const PROJECTS = [
     mark: ".-^-.\n| |_|\n'---'",
     landmark: 'The Chapel',
     title: 'MyLifeOS',
+    pitch: 'A personal life dashboard for the Mac that keeps everything on the Mac.',
     desc: 'A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach. Everything you enter stays on your Mac.',
-    tags: ['macOS', 'App'],
+    facts: [['Kind', 'Mac dashboard'], ['Made of', '[MADE OF]'], ['State', '[STATE]']],
     link: { label: 'download for Mac', url: 'https://github.com/Tsk78/MyLifeOS-releases/releases' },
   },
 ];
