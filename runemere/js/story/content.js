@@ -100,6 +100,7 @@ export function normalizeContent(raw, { placeholders = 'show' } = {}) {
 
   return {
     site, about, projects, chronicle, skills, stops,
+    more: (raw.more || []).filter((m) => m && m.title),
     unfinished: raw.unfinished || [],
     warnings,
     project: (slug) => bySlug.get(slug) || null,

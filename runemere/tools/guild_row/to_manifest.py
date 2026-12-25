@@ -6,6 +6,11 @@ here = os.path.dirname(os.path.abspath(__file__))
 mdir = os.path.join(here, '..', '..', 'models')
 src = json.load(open(os.path.join(mdir, 'guild_row.json')))
 ro = src['row_origin_three']
+# the halls were built under the projects' first ids (still the sign textures'
+# names in build.py); the world knows them by content.json's slugs
+SLUG = {'mvp': 'wifi-fall-detection', '4fingers': 'mandai-wilddex'}
+for h in src['halls']:
+    if h.get('project') in SLUG: h['project'] = SLUG[h['project']]
 
 def xf(h, p):
     c, s = math.cos(h['yaw']), math.sin(h['yaw'])

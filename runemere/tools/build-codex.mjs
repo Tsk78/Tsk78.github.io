@@ -99,6 +99,7 @@ ${codexUrl ? `<meta property="og:url" content="${esc(codexUrl)}">` : ''}
 <p class="rm-kicker">Guild Row</p>
 <h2 id="cx-works-title" class="rm-title">Works</h2>
 ${c.projects.map((p) => `<article id="project-${esc(p.slug)}" class="cx-project" aria-labelledby="cx-project-${esc(p.slug)}-title">${R.renderProject(c, p, o)}</article>`).join('\n')}
+${R.renderMore(c, { ...o, h: 3, idPrefix: 'cx' })}
 </section>
 ${c.chronicle.entries.length || c.chronicle.education.length ? `<section id="chronicle" aria-labelledby="cx-chronicle-title">${R.renderChronicle(c, o)}</section>` : ''}
 <section id="skills" aria-labelledby="cx-skills-title">${R.renderSkills(c, o)}</section>

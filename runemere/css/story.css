@@ -160,6 +160,9 @@
 .rm-works-title { font: 500 19px/1.25 var(--rm-display); letter-spacing: 0.08em; }
 .rm-works-pitch { font-size: 16px; color: var(--rm-muted); }
 .rm-works-tools { font: 12px/1.6 var(--rm-mono); color: var(--rm-teal-glow); opacity: 0.8; }
+.rm-more { list-style: none; margin: 0.4em 0 0.6em; padding: 0; }
+.rm-more li { margin: 0.35em 0; }
+.rm-more-note { opacity: 0.75; }
 
 .rm-entries { margin: 0; padding: 0; list-style: none; }
 .rm-entry { position: relative; padding: 4px 0 18px 22px; border-left: 1px solid var(--rm-line); }

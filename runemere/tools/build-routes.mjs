@@ -87,7 +87,8 @@ const routes = [
     desc: clip(`Works by ${s.name}: ${c.projects.map((p) => p.title).join(', ')}. Each is a workshop on Guild Row in Runemere.`),
     body: () => `<p class="rm-kicker">Guild Row</p>
 <h1 id="cx-works-title" class="rm-title">Works</h1>
-<ol class="cx-works">${c.projects.map((p) => `<li><h2 class="cx-work-title"><a href="projects/${esc(p.slug)}/">${esc(p.title)}</a></h2>${hasValue(p.pitch) ? `<p>${esc(p.pitch)}</p>` : ''}${p.tools.length ? `<p class="rm-muted rm-small">${p.tools.map(esc).join(' · ')}</p>` : ''}</li>`).join('\n')}</ol>`,
+<ol class="cx-works">${c.projects.map((p) => `<li><h2 class="cx-work-title"><a href="projects/${esc(p.slug)}/">${esc(p.title)}</a></h2>${hasValue(p.pitch) ? `<p>${esc(p.pitch)}</p>` : ''}${p.tools.length ? `<p class="rm-muted rm-small">${p.tools.map(esc).join(' · ')}</p>` : ''}</li>`).join('\n')}</ol>
+${R.renderMore(c, { ...o(), h: 2, idPrefix: 'cx' })}`,
     ld: (path) => [
       { '@context': 'https://schema.org', '@type': 'CollectionPage', url: abs(path), name: `Works by ${s.name}`,
         mainEntity: { '@type': 'ItemList', itemListElement: c.projects.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: abs(`projects/${p.slug}/`), name: p.title })) } },

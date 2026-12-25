@@ -123,7 +123,17 @@ ${H(o.h, 'Works', ` id="${o.idPrefix}-works-title" class="rm-title" tabindex="-1
 <span class="rm-emblem" aria-hidden="true">${esc(p.emblem || '◆')}</span>
 <span class="rm-works-title">${esc(p.title)}</span>
 <span class="rm-works-pitch">${text(p.pitch)}</span>
-<span class="rm-works-tools">${esc((p.tools || []).join(' · '))}</span></a></li>`).join('')}</ol>`;
+<span class="rm-works-tools">${esc((p.tools || []).join(' · '))}</span></a></li>`).join('')}</ol>
+${renderMore(c, { ...o, h: o.h + 1 })}`;
+}
+
+// smaller and older work: a line each, linked out (no workshop of its own)
+export function renderMore(c, o) {
+  o = defaults(o);
+  if (!(c.more || []).length) return '';
+  return `${H(o.h, 'More work', ` id="${o.idPrefix}-more-title"`)}
+<ul class="rm-more">${c.more.map((m) => `<li>${link(m.href, m.title)} <span class="rm-more-note">${text(m.note)}</span></li>`).join('')}</ul>
+<p class="rm-more-note">Everything else is at ${link('https://github.com/Tsk78', 'github.com/Tsk78')}.</p>`;
 }
 
 function entry(e, o) {

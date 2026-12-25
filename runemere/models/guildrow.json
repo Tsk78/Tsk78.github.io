@@ -286,26 +286,26 @@
       },
       {
         "id": "P2",
-        "project": "mvp",
+        "project": "wifi-fall-detection",
         "pos": [
           -27.471,
           0.0,
           -23.276
         ],
         "radius": 3.5,
-        "label": "mvp",
+        "label": "wifi-fall-detection",
         "node": "guild_P2"
       },
       {
         "id": "P3",
-        "project": "4fingers",
+        "project": "mandai-wilddex",
         "pos": [
           -21.005,
           0.0,
           -29.344
         ],
         "radius": 3.5,
-        "label": "4fingers",
+        "label": "mandai-wilddex",
         "node": "guild_P3"
       },
       {
@@ -612,7 +612,7 @@
     },
     {
       "plot": "P2",
-      "project": "mvp",
+      "project": "wifi-fall-detection",
       "theme": "smithy",
       "node": "guild_P2",
       "body": "guild_P2_body",
@@ -623,7 +623,7 @@
     },
     {
       "plot": "P3",
-      "project": "4fingers",
+      "project": "mandai-wilddex",
       "theme": "cartographer",
       "node": "guild_P3",
       "body": "guild_P3_body",

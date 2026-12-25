@@ -120,7 +120,7 @@
       "links": {
         "source": "https://github.com/Tsk78/TELEBOT"
       },
-      "workshopTheme": "alchemist",
+      "workshopTheme": "clockmaker",
       "emblem": "[emblem]",
       "media": {},
       "alt": "",
@@ -141,7 +141,7 @@
       "links": {
         "live": "https://github.com/Tsk78/MyLifeOS-releases/releases"
       },
-      "workshopTheme": "clockmaker",
+      "workshopTheme": "weaver",
       "emblem": "[emblem]",
       "media": {},
       "alt": "",
@@ -169,6 +169,23 @@
       "media": {},
       "alt": "",
       "description": "A 3D world rendered as glyphs on black: every surface prints its own characters, water is a river of counting digits, and each portfolio section is a landmark around a lake. No build step, plain ES modules and three.js, with the full content also in plain HTML."
+    }
+  ],
+  "more": [
+    {
+      "title": "TJC WayFinder",
+      "note": "A campus wayfinding front end.",
+      "href": "https://tjc-wayfinder.vercel.app"
+    },
+    {
+      "title": "UniBridge",
+      "note": "A Vue web app.",
+      "href": "https://github.com/Tsk78/UniBridge"
+    },
+    {
+      "title": "The ASCII valley",
+      "note": "The first version of this portfolio: a knight's walk through a glyph valley with a castle, a river and cherry trees.",
+      "href": "https://tsk78.github.io/"
     }
   ],
   "chronicle": [
