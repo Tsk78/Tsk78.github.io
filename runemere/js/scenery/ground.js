@@ -15,7 +15,7 @@ import { GU } from '../glyphs.js';
 
 const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
 export const GROUND = {
-  uCtOn: { value: 1 }, uCtStep: { value: 4 }, uCtAmt: { value: 0.55 },
+  uCtOn: { value: 1 }, uCtStep: { value: 4 }, uCtAmt: { value: 0.35 },
   tPool: { value: blank }, uPool: { value: new THREE.Vector4(0, 0, 1, 1) }, uPoolAmt: { value: 0 },
   uBoneC: { value: lin('bone') }, uAmberC: { value: lin('amber') },
 };
