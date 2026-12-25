@@ -208,7 +208,7 @@
 
   .rm-hero { left: 16px; top: 14px; }
   .rm-during-intro .rm-hero { top: 60px; }
-  .rm-sound-offer { top: auto; bottom: 72px; right: 16px; }
+  .rm-sound-offer { top: 72px; right: 16px; }   /* in the sky, off the hero */
   .rm-hero-name { font-size: 20px; }
   .rm-hero-role { font-size: 14px; }
   .rm-nav { left: 16px; bottom: 16px; transform: none; }
@@ -236,6 +236,7 @@
   position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 6px;
   min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0; cursor: pointer; color: var(--rm-bone);
 }
+.rm-hotspot.rm-mute:not(:hover, :focus-visible) .rm-hotspot-label { opacity: 0 !important; }
 .rm-hotspot-ring { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgb(var(--bone-rgb) / 0.35); transition: border-color 100ms, transform 100ms; }
 .rm-hotspot-label { font: 500 13px/1 var(--rm-display); letter-spacing: 0.14em; opacity: 0; transition: opacity 100ms; text-shadow: 0 0 8px #000; white-space: nowrap; }
 .rm-hotspot:hover .rm-hotspot-label, .rm-hotspot:focus-visible .rm-hotspot-label, .rm-hotspot[data-state="next"] .rm-hotspot-label { opacity: 0.9; }

@@ -471,3 +471,8 @@ html.look-v2 .simple-msg { border-radius: 0; border-color: rgb(var(--bone-rgb) /
 .road pre b { color: var(--c-gold); }
 .road.shut pre { opacity: 1; transform: translate(-50%, -50%); transition-delay: 0.22s; }
 html.look-v2 .toast { z-index: 9; }
+
+/* one status line at a time (oneLine, js/main.js) */
+.vh { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body:is([data-line="trip"], [data-line="card"]) .hint { opacity: 0 !important; }
+body:is([data-line="trip"], [data-line="card"], [data-line="skip"], [data-line="hint"]) .bgload { opacity: 0; }

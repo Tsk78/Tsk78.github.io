@@ -670,7 +670,20 @@ function goTo(x, z, stopNode = null, fast = false) {
 // arrival (with focus, since a control asked for it). The menu, the keys and
 // the addresses take the lantern road instead (below).
 const toastEl = document.getElementById('toast');
-function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('show', !!text); }
+function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('show', !!text); oneLine(); }
+// One voice at a time. Of the lines along the bottom (the trip under way, the
+// skip line, the key hints, the loading chip) only the first that has
+// something to say is shown, and none while a card is open; css reads data-line.
+// The floating labels (Read, the pixie's) follow the same order in
+// updateReach and updateGuide, and placeLabel keeps them off him and the nav.
+let hintUntil = 0;
+function oneLine() {
+  const line = toastEl.textContent ? 'trip' : state.mode === 'intro' ? 'skip' : state.openStop !== null ? 'card' : performance.now() < hintUntil ? 'hint' : 'load';
+  if (document.body.dataset.line !== line) document.body.dataset.line = line;
+}
+// for screen readers: a card that opened without taking focus is said once
+const voiceEl = document.body.appendChild(Object.assign(document.createElement('p'), { className: 'vh' }));
+voiceEl.setAttribute('role', 'status');
 let arriveFocus = false, arriveReturn = null;
 function walkTo(p) {
   const a = document.activeElement;
@@ -892,6 +905,7 @@ function openPanel(p, { focus = true, returnTo = null } = {}) {
   route.opened(p.slug);
   document.title = `${p.title} · Suraj Kumar (Tsk78)`;
   setCopy('Copy link');
+  oneLine();
   pEls['p-landmark'].textContent = p.landmark;
   pEls['p-title'].textContent = p.title;
   pEls['p-desc'].textContent = p.desc;
@@ -908,7 +922,7 @@ function openPanel(p, { focus = true, returnTo = null } = {}) {
     if (returnTo) panelReturn = returnTo;
     else if (!panel.contains(a)) panelReturn = menu.contains(a) ? menuBtn : a;
     pEls['p-title'].focus({ preventScroll: true });
-  }
+  } else voiceEl.textContent = `${p.landmark}: ${p.title}. Card open.`;
 }
 function closePanel(restore = false) {
   if (!panel.classList.contains('open')) return;
@@ -916,6 +930,8 @@ function closePanel(restore = false) {
   state.openStop = null; panel.classList.remove('open'); panel.inert = true;
   route.closed();
   document.title = PAGE_TITLE;
+  voiceEl.textContent = '';
+  oneLine();
   if (hadFocus && document.activeElement && document.activeElement.blur) document.activeElement.blur();
   if (panelReturn === reachEl) updateReach();   // the prompt comes back first, so focus can return to it
   if ((restore || hadFocus) && panelReturn && panelReturn !== document.body && document.contains(panelReturn)) panelReturn.focus({ preventScroll: true });
@@ -1040,6 +1056,7 @@ function startIntro(t0 = 0) {
   aimSky();
   introFx.start({ variant: dayNight.label, at: LIE, hilt: HILT() });
   document.body.classList.add('intro', 'playing');
+  oneLine();
   if (FREEZE) window.__intro = { knight, stoneSword, STONE_POS, T, state, shotAt, step: (h) => { updateIntro(h); knight.update(h); updateIntroTrail(h); } };   // for inspecting frozen frames
 }
 // the blade's ribbon trail (js/trail.js, as in the draw-and-cut) follows the
@@ -1065,6 +1082,8 @@ function swordToBack() { knight.handSword.visible = false; knight.backSword.visi
 function showHud() {
   if (!document.body.classList.contains('intro')) return;
   document.body.classList.remove('intro', 'playing'); document.body.classList.add('ready');
+  hintUntil = performance.now() + 7300;   // (as long as .hint's animation, css)
+  oneLine(); setTimeout(oneLine, 7350);
   introFx.fadeOut(2);
 }
 function finishIntro(seen) {
@@ -1167,7 +1186,7 @@ function markVisited(p) {
   guide.cheer = 1.6;
 }
 const nextProject = () => PROJECTS.find((p) => !visited.has(p.id)) || null;
-const guide = (window.__guide = { idle: 0, cheer: 0, done: 0 });
+const guide = (window.__guide = { said: new Set(), now: '', up: 0, idle: 0, cheer: 0, done: 0 });
 const tipEl = document.createElement('button');
 tipEl.type = 'button'; tipEl.id = 'pixie-tip'; tipEl.className = 'pixie-tip';
 tipEl.addEventListener('click', () => { const p = nextProject(); if (p && state.mode === 'explore') walkTo(p); });
@@ -1279,16 +1298,39 @@ function updateGuide(dt) {
   pixie.update(reduceMotion ? dt * 0.5 : dt);
   // the label rides above her (not while the Read prompt is up: one label at a time)
   if (reachP || onRoad) tip = '';
+  // a line that has been up long enough to read is not said again
+  if (tip && guide.said.has(tip)) tip = '';
   const s = tip && pixie.screen();
-  // (only below the top bar, so the label never sits on the nav)
-  if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 110 && s.y < innerHeight - 40) {
-    if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; }
-    tipEl.style.transform = `translate(${clampX(s.x, tipW).toFixed(1)}px, ${(s.y - 34).toFixed(1)}px) translate(-50%, -100%)`;
+  let at = null;
+  if (s) {
+    if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; tipH = tipEl.offsetHeight; }
+    const x = clampX(s.x, tipW), b = heroRect();
+    at = placeLabel([[x, s.y - 34 - tipH / 2], [x, s.y + 34 + tipH / 2], [clampX(b.x1 + 14 + tipW / 2, tipW), s.y], [clampX(b.x0 - 14 - tipW / 2, tipW), s.y]], tipW, tipH);
+  }
+  if (at) {
+    tipEl.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -50%)`;
     tipEl.classList.add('show');
-  } else tipEl.classList.remove('show');
+    guide.up += dt; guide.now = tip;
+  } else {
+    if (guide.up > 3) guide.said.add(guide.now);
+    guide.up = 0;
+    tipEl.classList.remove('show');
+  }
 }
 // keep a label centred on x fully on screen (the pixie can fly near the edge)
-let tipW = 0;
+let tipW = 0, tipH = 0;
+// what a label may not cover: the name, the controls, the brand line. Read
+// when they change size, not every frame.
+const noGo = { list: [], read() { noGo.list = ['.brand', '.hud'].map((q) => document.querySelector(q).getBoundingClientRect()).filter((b) => b.width); } };
+const noGoWatch = new ResizeObserver(noGo.read);
+noGoWatch.observe(document.querySelector('.brand')); noGoWatch.observe(document.querySelector('.hud'));
+addEventListener('resize', noGo.read);
+const fits = (x0, y0, x1, y1, b, m) => x0 >= 4 && y0 >= 4 && x1 <= innerWidth - 4 && y1 <= innerHeight - 4
+  && (x1 < b.x0 - m || x0 > b.x1 + m || y1 < b.y0 - m || y0 > b.y1 + m)
+  && noGo.list.every((q) => x1 < q.left - 6 || x0 > q.right + 6 || y1 < q.top - 6 || y0 > q.bottom + 6);
+// first of the spots [centre x, centre y] where a w x h label is clear of him
+// and of the controls; null if there is none (then it stays unsaid)
+const placeLabel = (spots, w, h, m = 6) => spots.find(([x, y]) => fits(x - w / 2, y - h / 2, x + w / 2, y + h / 2, heroRect(), m)) || null;
 function clampX(x, w, pad = 10) {
   const h = w / 2 + pad;
   return innerWidth < 2 * h ? innerWidth / 2 : Math.min(innerWidth - h, Math.max(h, x));
@@ -1370,8 +1412,10 @@ function updateReach() {
     x = reachSide > 0 ? b.x1 - pad : b.x0 + pad; ax = reachSide > 0 ? 0 : -100;
     y = Math.min(innerHeight - 90 - h / 2, Math.max(60 + h / 2, hy));
   } else {
+    // (its padding, 16 px, may touch the brim; under his feet if there is no room over it)
     x = clampX(hx, w, 4); ax = -50;
-    y = Math.max(60 + h / 2, b.y0 + 4 - h / 2);
+    const spot = placeLabel([[x, b.y0 + 10 - h / 2], [x, b.y1 - 10 + h / 2]], w, h, -12);
+    y = spot ? spot[1] : Math.max(60 + h / 2, b.y0 + 4 - h / 2);
   }
   reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(${ax}%, -50%)`;
 }
@@ -1520,6 +1564,7 @@ async function loadTheRest() {
   const pct = Object.assign(document.createElement('span'), { className: 'pct' });
   pct.setAttribute('aria-hidden', 'true');   // the numbers are for eyes; the status is read once
   chip.append(pct);
+  oneLine();
   document.body.appendChild(chip);
   const base = loads.done;
   let shown = 0;

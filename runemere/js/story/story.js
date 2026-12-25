@@ -12,7 +12,7 @@ import { loadContent } from './content.js';
 import { createProgress } from './progress.js';
 import { createPanels } from './panels.js';
 import { createIntro, pickVariant, SHOTS } from './intro.js';
-import { createWorldPrompt, createHotspots, createHints } from './guidance.js';
+import { createWorldPrompt, createHotspots, createHints, labelRules } from './guidance.js';
 import { createEggs } from './eggs.js';
 import { createControls, createHelp } from './controls.js';
 import { emitter, esc, hasValue, prefersReducedMotion, sleep } from './util.js';
@@ -116,6 +116,22 @@ export async function createStory({
   root.appendChild(travelBtns);
 
   const folioPrompt = createWorldPrompt({ root, className: 'rm-prompt-folio' });
+  // what no label may cover: him, the name, the controls. The fixed boxes are
+  // read again when they change size or every half second, not every frame.
+  const fixed = { list: [], t: 0 };
+  let heroFrame = 0, heroBoxes = [];
+  labelRules.avoid = () => {
+    const now = performance.now();
+    if (now - fixed.t > 500) {
+      fixed.t = now;
+      fixed.list = ['.rm-nav', '.rm-hero', '.rm-travel', '.rm-hint.rm-in', '.rm-sound-offer', '.rm-toast.rm-in'].map((q) => root.querySelector(q)?.getBoundingClientRect())
+        .filter((b) => b && b.width).map((b) => ({ x0: b.left, y0: b.top, x1: b.right, y1: b.bottom }));
+    }
+    if (now - heroFrame > 8) { heroFrame = now; const h = W('heroBox'); heroBoxes = h ? [h] : []; }
+    return heroBoxes.concat(fixed.list);
+  };
+  const followed = new Set();   // "follow › X" is said once per stop, then the pixie and the ring carry it
+  let followT = 0;
   const hints = createHints({ root, progress, idleMs, onIdle: idleNudge });
   const eggs = createEggs({ progress, root, site });
   const help = createHelp({ root });
@@ -193,7 +209,8 @@ export async function createStory({
   function showFolioPrompt() {
     if (panels.isOpen) return;
     const next = stops[stops.findIndex((s) => s.id === here) + 1];
-    if (!next) return;
+    if (!next || followed.has(next.id)) return;
+    followT = 0; folioPrompt.next = next.id;
     folioPrompt.attach(() => W('folioPosition') || W('positionOf', here), camera());
     folioPrompt.show(`follow › ${next.name}`);
   }
@@ -557,7 +574,7 @@ export async function createStory({
     } else {
       W('introDone', info);
     }
-    sound.offer();
+    setTimeout(() => sound.offer(), deep ? 0 : 7500);   // (after the first hint: one line at a time)
     hints.poke();
     bus.emit('ready', { deepLink: deep, intro: info });
     return info;
@@ -579,7 +596,9 @@ export async function createStory({
     update(cam = camera()) {
       if (!cam) return;
       folioPrompt.update(cam);
-      if (world.positionOf) hotspots.update(cam);
+      const said = folioPrompt.shown;
+      if (said) { followT ||= performance.now(); if (performance.now() - followT > 3000) followed.add(folioPrompt.next); }
+      if (world.positionOf) hotspots.update(cam, said || labelRules.speaking.size > 0);
     },
     goTo, next: () => step(1), prev: () => step(-1),
     onEnterLandmark: (id) => arrive(id, { source: 'world' }),
