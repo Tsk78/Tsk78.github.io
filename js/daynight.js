@@ -56,6 +56,8 @@ export class DayNight {
     // (desktop; ?adapt=0 off).
     this.rimKey = q.get('rimkey') !== '0';
     this.rimAz = null;
+    this.rimOff = THREE.MathUtils.degToRad(+(q.get('rimaz') ?? (CONFIG.mobile ? 75 : 55)));   // ?rimaz=: degrees off the camera's heading
+    this.rimEl = THREE.MathUtils.degToRad(+(q.get('rimel') ?? 30));   // ?rimel=: its height in degrees at dusk (higher at night)
     this.adaptOn = !CONFIG.mobile && q.get('adapt') !== '0';
     this.adapt = 1;
     this._v = new THREE.Vector3(); this._w = new THREE.Vector3();
@@ -146,15 +148,16 @@ export class DayNight {
     const cam = this.ascii.camera;
     if (this.rimKey && cam && this.ascii.mat.uniforms.uLook.value > 0.5 && sunK < 1.2) {
       // v4: twilight and night key, a cool rim from behind the scene. Its
-      // heading eases after the camera's (about 6 s), so shadows drift rather
-      // than swing; 55 degrees to one side so walls still get raking light
+      // heading eases after the camera's, so shadows drift rather than swing;
+      // 55 degrees to one side so walls still get raking light
       cam.getWorldDirection(this._v);
-      // (phones: 75 degrees, so the wall a phone's higher camera faces still catches some light)
-      const az = Math.atan2(this._v.x, this._v.z) + (CONFIG.mobile ? 1.3 : 0.96);
-      if (this.rimAz === null) this.rimAz = az;
-      let d = az - this.rimAz; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
-      this.rimAz += d * Math.min(1, dt / 6);
-      const el = 0.5 + 0.25 * night;
+      const az = Math.atan2(this._v.x, this._v.z) + this.rimOff;
+      // (a big jump, such as the camera arriving after the intro or a teleport,
+      // moves the light at once; ordinary turns ease over about 3 s)
+      let d = this.rimAz === null ? 0 : az - this.rimAz; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      if (this.rimAz === null || Math.abs(d) > 1.4) this.rimAz = az;
+      else this.rimAz += d * Math.min(1, dt / 3);
+      const el = this.rimEl + 0.15 * night;
       this._w.set(Math.sin(this.rimAz) * Math.cos(el), Math.sin(el), Math.cos(this.rimAz) * Math.cos(el));
       const rimK = (ENV.night ? 1.25 : 2.2) * (1 - smooth(sunK, 0.2, 1.2));
       if (sunK > rimK) {
