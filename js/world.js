@@ -509,7 +509,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             float hc = h21(c + vec2(rlod * 13.1, ln * 0.37));
             // threads of highlight, long along the current and drifting with it
             float hl = fbm(vec2(ac * 1.3 + 0.4 * sin(vW.z * 0.21), (vW.z - uTime * uFlow * 0.9) * 0.16));
-            float band = smoothstep(0.45, 0.75, hl) * edge;
+            float band = smoothstep(0.42, 0.72, hl) * edge;
+            // slow dark eddies between the threads, so the current has black in it
+            float eddy = smoothstep(0.25, 0.5, fbm(vec2(ac * 0.9 + 7.0, (vW.z - uTime * uFlow * 0.7) * 0.32)));
             // whitewater: rocks, piers and the mill wheel break the current; the
             // churn trails downstream (+z)
             float ww = 0.0;
@@ -520,7 +522,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             }
             ww *= step(0.5, uWWOn) * (0.75 + 0.25 * sin(uTime * 7.0 + vW.z * 5.0));
             float core = lm * lm;
-            float dens = (0.55 + 0.35 * core + 0.35 * band) * edge + glint * 0.5 + fk * 0.6 + ww * 0.9;
+            float dens = (0.3 + 0.3 * core + 0.55 * band) * mix(0.35, 1.0, eddy) * edge + glint * 0.5 + fk * 0.6 + ww * 0.9;
             float on = step(hc, dens);
             float k = floor(fract(hc * 53.17) * 10.0);
             // ~ - = mid-stream, bubbles o 0 . : toward the banks
