@@ -193,7 +193,10 @@ export class Landmarks {
     holder.add(b.group);
     slot.group.add(holder);
     slot.blockout = holder;
-    holder.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.landmark = true; } });
+    // no uv: the stand-ins' uvs wrap a whole cylinder or box face into 0-1, so
+    // glyphs laid along them came out ten times too big; without uvs the
+    // surface glyphs fall back to the model-space planes, like the ground
+    holder.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.landmark = true; m.geometry.deleteAttribute('uv'); } });
     slot.group.updateMatrixWorld(true);
     this.setShape(slot, { colliders: b.colliders || [], walk: b.walk || [], anchors: { light: (b.lights || []).map((l) => ({ ...l, intensity: l.intensity ?? 6, color: l.color || '#ff9a3c' })) } }, holder);
     this.ctx.glyphs(holder, { cell: 0.06, density: 0.7 });
@@ -251,12 +254,18 @@ export class Landmarks {
     if (man.snap === 'terrain') holder.position.y += this.ctx.terrain.heightAt(slot.position.x, slot.position.z) - slot.position.y;
     const G = man.glyph || {};
     const raw = new Set(G.raw || []);
+    // meshes share materials (a tower's eight windows are one material), so
+    // scale each material once: per mesh, eight windows would get emissive^8
+    const scaled = new Set();
     model.traverse((m) => {
       if (!m.isMesh) return;
       m.castShadow = true; m.receiveShadow = true; m.userData.landmark = true;
       for (const mat of [].concat(m.material)) {
         if (!mat) continue;
-        if (G.emissive !== undefined && mat.emissiveIntensity !== undefined) mat.emissiveIntensity *= G.emissive;
+        if (!scaled.has(mat)) {
+          scaled.add(mat);
+          if (G.emissive !== undefined && mat.emissiveIntensity !== undefined) mat.emissiveIntensity *= G.emissive;
+        }
         if (/^glow/i.test(mat.name) || /^glow/i.test(m.name) || raw.has(mat.name) || raw.has(m.name)) m.userData.raw = true;
       }
     });
