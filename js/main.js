@@ -60,7 +60,11 @@ renderer.toneMappingExposure = 1.45;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.camera.chaseFov, innerWidth / innerHeight, 0.1, 900);
-const cam = { yaw: 0, map: false, dragYaw: 0 };   // see followTargets
+const cam = { yaw: 0, map: false, manual: false, manualT: 0, ease: 1 };   // see followTargets
+// the visitor turned the view: it is theirs until he has walked on for
+// MANUAL_S seconds (see updateCamYaw), never while he stands still
+const MANUAL_S = 1.5;
+function takeCamera() { cam.manual = true; cam.manualT = MANUAL_S; cam.ease = 0; keyFrame.turned = true; }
 const fovFor = () => (cam.map ? (innerWidth < innerHeight ? 44 : CONFIG.camera.fov) : V2 ? (innerWidth < innerHeight ? CONFIG.look2.cam.fovP : CONFIG.look2.cam.fov) : (innerWidth < innerHeight ? 62 : CONFIG.camera.chaseFov));
 
 const composer = new EffectComposer(renderer);
@@ -221,7 +225,12 @@ const angleTo = (from, to) => { let d = to - from; d -= Math.round(d / (Math.PI 
 const tmpF = new THREE.Vector3();
 // The stop he is standing at, if any: the open card's stop, or (standing
 // still, not steering) the nearest stop with an authored shot within shotR.
+// Steered there by keys, he has to stand for a moment first: a short pause
+// between key presses must not swing the view (and so turn the keys).
+const KEY_DWELL_S = 1.2;
+let keyDwell = 0;
 function shotNode() {
+  if (keyDwell > 0) return null;
   if (state.openStop !== null && SHOTS[state.openStop]) return state.openStop;
   if (knight.moving || steering || state.pendingStop !== null) return null;
   const k = knight.group.position, r = V2 ? CONFIG.look2.cam.shotR : 0;
@@ -241,6 +250,7 @@ function updateCamYaw(dt) {
   if (!knight) return;
   const k = knight.group.position, lc = V2 ? CONFIG.look2.cam : CAM1;
   let target = null, rate = 0;
+  keyDwell = steering ? KEY_DWELL_S : Math.max(0, keyDwell - dt);
   // the stop shot: eased in and out over shotS seconds (ease-in-out, not a
   // snap), and a slower dolly in while its card is open
   const n = shotNode(), S = lc.shotS || 1.2;
@@ -254,10 +264,14 @@ function updateCamYaw(dt) {
     target = Math.atan2(s.face[0] - k.x, -(s.face[1] - k.z)) + THREE.MathUtils.degToRad(s.swing); rate = 1.6;   // the authored angle
   } else if (dp < 9 && chase.shotT === 0) { target = Math.atan2(CLIFF.x - k.x, -(CLIFF.z - k.z)); rate = 1.2 * (1 - dp / 9); }   // look up at the waterfall
   else if (knight.moving && !steering) { target = Math.PI - knight.group.rotation.y; rate = lc.yawRate ?? 1.4; }         // swing in behind the walk, lazily
-  if (target !== null && cam.dragYaw <= 0) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate);
-  cam.dragYaw = Math.max(0, cam.dragYaw - dt);
-  if (held.has('KeyQ')) cam.yaw -= dt * 1.8;
-  if (held.has('KeyE')) cam.yaw += dt * 1.8;
+  const orbit = (held.has('KeyE') ? 1 : 0) - (held.has('KeyQ') ? 1 : 0);
+  if (orbit) { cam.yaw += orbit * dt * 1.8; takeCamera(); }
+  else if (down && down.dragged) takeCamera();   // (a finger resting mid-drag still holds the view)
+  else if (cam.manual && (knight.moving || steering) && (cam.manualT -= dt) <= 0) cam.manual = false;
+  if (!cam.manual) {
+    cam.ease = Math.min(1, cam.ease + dt / 0.8);   // take over gently
+    if (target !== null) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate * cam.ease);
+  }
   // look-ahead: when he walks across the frame he slides to the trailing side,
   // leaving room in front of him
   const v = knight.moving || knight.input?.x || knight.input?.z ? Math.min(1, (knight.speed || 0) / 3) : 0;
@@ -387,7 +401,7 @@ const tmpA = new THREE.Vector3();
 window.__cam = {
   shots: SHOTS, chase, node12: [NODES[12].x, NODES[12].z], yaw(y) { cam.yaw = y; },
   hero: () => ({ ...heroRect() }),   // his box on screen, CSS px
-  place(n, dx = 0, dz = 0) { knight.setPath([], true); state.pendingStop = null; knight.pos.set(NODES[n].x + dx, NODES[n].z + dz); knight.update(0); },
+  place(n, dx = 0, dz = 0) { cam.manual = false; cam.ease = 1; keyDwell = 0; knight.setPath([], true); state.pendingStop = null; knight.pos.set(NODES[n].x + dx, NODES[n].z + dz); knight.update(0); },
   settle(sec = 4) { for (let t = 0; t < sec; t += 0.05) exploreCamera(0.05); },
   // walk him and run the camera for sec seconds without rendering, sampling
   // frame() every `every` seconds (e.g. after __goTo(0, 0, 12))
@@ -641,6 +655,7 @@ function pushOut(x, z) {
 
 function goTo(x, z, stopNode = null, fast = false) {
   const k = knight.pos;
+  keyDwell = 0;
   state.pendingStop = stopNode;
   if (!fast) { arriveFocus = false; toast(''); }
   if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
@@ -691,16 +706,30 @@ if (viewBtn) viewBtn.addEventListener('click', () => setView(!cam.map));
 
 // ------------------------------------------------------------ input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+// One pointer at a time: a second finger is ignored while the first is down.
+// The pointer is captured, so a drag ends wherever it is let go; once it has
+// moved more than 8 px it is a drag for good, even if it comes back.
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX }; });
+canvas.addEventListener('pointerdown', (e) => {
+  if (down && down.id !== e.pointerId) return;
+  down = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, dragged: false };
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is already gone */ }
+});
 canvas.addEventListener('pointermove', (e) => {
-  if (!down || cam.map || state.mode !== 'explore') return;
-  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { cam.yaw += (e.clientX - down.lx) * 0.006; cam.dragYaw = 2.5; }
+  if (!down || e.pointerId !== down.id) return;
+  if (e.pointerType === 'mouse' && !e.buttons) { down = null; return; }   // let go where we couldn't see it
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) down.dragged = true;
+  if (down.dragged && !cam.map && state.mode === 'explore') { cam.yaw += (e.clientX - down.lx) * 0.006; takeCamera(); }
   down.lx = e.clientX;
 });
-canvas.addEventListener('pointercancel', () => { down = null; });
+const dropPointer = (e) => { if (down && e.pointerId === down.id) down = null; };
+canvas.addEventListener('pointercancel', dropPointer);
+canvas.addEventListener('lostpointercapture', dropPointer);
 canvas.addEventListener('pointerup', (e) => {
-  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+  if (!down || e.pointerId !== down.id) return;
+  const tap = !down.dragged && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 8;
+  down = null;
+  if (!tap) return;
   if (state.mode === 'intro') { skipIntro(); return; }
   if (state.mode !== 'explore') return;
   if (pixieTapped(e.clientX, e.clientY)) return;
@@ -736,7 +765,7 @@ addEventListener('keydown', (e) => {
   if (p && state.mode === 'explore') travelTo(p);
 });
 addEventListener('keyup', (e) => held.delete(codeOf(e)));
-addEventListener('blur', () => held.clear());
+addEventListener('blur', () => { held.clear(); down = null; });
 
 // where the knight may stand when steered by keys: not in buildings, not in
 // the river except on the bridge, not off the edge of the valley
@@ -756,7 +785,7 @@ function canStand(x, z) {
   return true;
 }
 let steering = false;
-const keyFrame = { sig: '', fx: 0, fz: -1 }, tmpKeyDir = new THREE.Vector3();
+const keyFrame = { sig: '', fx: 0, fz: -1, last: '', at: -9, turned: false }, tmpKeyDir = new THREE.Vector3();
 function readKeys() {
   let x = 0, z = 0, sig = '';
   for (const k of held) { const v = MOVE_KEYS[k]; if (v) { x += v[0]; z += v[1]; sig += k; } }
@@ -764,9 +793,14 @@ function readKeys() {
     // keys move relative to the camera as it actually looks (stop shots and
     // swings turn it away from cam.yaw). The frame is taken when the keys
     // change and held while they stay down, so the camera turning behind him
-    // doesn't turn "up" with it and walk him in circles.
-    if (sig !== keyFrame.sig) {
-      keyFrame.sig = sig;
+    // doesn't turn "up" with it and walk him in circles. The same keys again
+    // within 1.5 s keep the old frame (he goes on the way he was going),
+    // unless the visitor has turned the view since it was taken.
+    const again = sig && !keyFrame.sig && sig === keyFrame.last && state.t - keyFrame.at < 1.5 && !keyFrame.turned;
+    if (!sig && keyFrame.sig) { keyFrame.last = keyFrame.sig; keyFrame.at = state.t; }
+    if (again || !sig) keyFrame.sig = sig;
+    else if (sig !== keyFrame.sig) {
+      keyFrame.sig = sig; keyFrame.turned = false;
       camera.getWorldDirection(tmpKeyDir); tmpKeyDir.y = 0;
       if (tmpKeyDir.lengthSq() < 1e-6) tmpKeyDir.set(0, 0, -1);
       tmpKeyDir.normalize(); keyFrame.fx = tmpKeyDir.x; keyFrame.fz = tmpKeyDir.z;
@@ -782,7 +816,7 @@ function readKeys() {
     // released next to a building: open its card
     steering = false;
     for (const s of world.stops) if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 2.2) {
-      const p = PROJECTS.find((q) => q.node === s.node); if (p) openPanel(p, { focus: false });
+      const p = PROJECTS.find((q) => q.node === s.node); if (p) openPanel(p, { focus: false, byKeys: true });
     }
   }
 }
@@ -793,7 +827,8 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
-function openPanel(p, { focus = true, returnTo = null } = {}) {
+function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
+  if (!byKeys) keyDwell = 0;   // asked for, or walked to by a click: straight into the stop's shot
   state.openStop = p.node;
   markVisited(p);
   pEls['p-landmark'].textContent = p.landmark;
@@ -1482,6 +1517,7 @@ function frame(now) {
     const s = NODES[state.pendingStop];
     if (Math.hypot(knight.pos.x - s.x, knight.pos.y - s.z) < 1.0) {
       const p = PROJECTS.find((q) => q.node === state.pendingStop);
+      cam.manual = false;   // he has arrived: the stop's shot takes over (unless a drag or Q / E still holds the view)
       if (p && state.openStop !== p.node) {
         // he draws and cuts once (js/knight.js drawCut), then the card opens
         const opts = arriveFocus ? { returnTo: arriveReturn } : { focus: false }, open = () => openPanel(p, opts);

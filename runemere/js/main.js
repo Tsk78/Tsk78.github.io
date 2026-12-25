@@ -387,11 +387,25 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
+const keyFrame = { sig: '', last: '', at: -1e9, taken: 0, fx: 0, fz: -1 }, keyDir = new THREE.Vector3();
 function readKeys() {
   const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
   const r = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
-  // camera-relative: forward is away from the camera
-  const fx = -Math.sin(rig.yaw), fz = -Math.cos(rig.yaw);
+  rig.steering = !!(f || r);
+  // Camera-relative, as on the main site (root js/main.js readKeys): the frame
+  // is taken from where the lens looks when the keys change, and held while they
+  // stay down, so a turning camera never walks him in circles. The same keys
+  // again within 1.5 s keep it, unless the visitor has turned the view since.
+  const sig = rig.steering ? `${f},${r}` : '', now = performance.now(), F = keyFrame;
+  const again = sig && !F.sig && sig === F.last && now - F.at < 1500 && rig.lastInput <= F.taken;
+  if (!sig && F.sig) { F.last = F.sig; F.at = now; }
+  if (sig && sig !== F.sig && !again) {
+    camera.getWorldDirection(keyDir); keyDir.y = 0;
+    if (keyDir.lengthSq() < 1e-6) keyDir.set(-Math.sin(rig.yaw), 0, -Math.cos(rig.yaw));
+    keyDir.normalize(); F.fx = keyDir.x; F.fz = keyDir.z; F.taken = now;
+  }
+  F.sig = sig;
+  const fx = F.fx, fz = F.fz;
   player.input.x = fx * f + -fz * r; player.input.z = fz * f + fx * r;
   player.input.run = keys.has('shift');
 }

@@ -1,6 +1,6 @@
 # Camera study
 
-Audit of commit `8c3afc5` on `claude/quirky-wright-5viwp0`. No site code was changed.
+Audit of commit `8c3afc5` on `claude/quirky-wright-5viwp0`. **Update: problems 1, 2, 3 and 5 are now fixed on `claude/camera-study`** (steps 1 to 3 in section 3, with results). The problem write-ups and line numbers below describe the audited commit, before the fixes.
 
 **Verdict.** The framing and the collision system are good. The faults are in who owns the camera. The authored shot takes over the moment a key is released, manual look is overruled, and one world still steers off a camera that is turning underneath the walk. Fix ownership and input first. Leave the lens, distances and stop shots alone.
 
@@ -40,11 +40,11 @@ The network policy blocked opening these pages. **Source notes are based on sear
 
 | # | World | Problem | Severity |
 |---|---|---|---|
-| 1 | Runemere | Holding A, D or S walks him in circles | Critical |
-| 2 | Main | A short pause near a stop turns the controls by up to 166° | High |
-| 3 | Main | Touch and mouse drags break in three ways | High |
+| 1 | Runemere | Holding A, D or S walks him in circles | Critical, fixed |
+| 2 | Main | A short pause near a stop turns the controls by up to 166° | High, fixed |
+| 3 | Main | Touch and mouse drags break in four ways | High, fixed |
 | 4 | Main, phone | The open card covers the hero | High |
-| 5 | Main | Manual look loses to the stop shot | High |
+| 5 | Main | Manual look loses to the stop shot | High, fixed |
 | 6 | Main | Camera raycasts cost 12 to 16 ms a frame at two stops | High for phones |
 | 7 | Main | Map view dives to 4 m beside buildings | Medium |
 | 8 | Main | The map toggle snaps the view | Medium |
@@ -94,17 +94,18 @@ idleT = (steering || knight.moving) ? 0 : idleT + dt;
 if (state.openStop === null && arrivedByKeys && idleT < 1.2) return null;   // in shotNode()
 ```
 
-### 3. Main: drags break in three ways
+### 3. Main: drags break in four ways
 
 - **Repro and evidence:**
 
 | Case | Steps | Result |
 |---|---|---|
+| After any click | Click the canvas, then move the mouse 190 px with no button held | The view turns 56°. Found while fixing. The first draft of this report missed it |
 | Second finger | Touch at x=100 and x=300, then move the first finger 1 px | The view swings about 60° within a second |
 | Lost release | Mouse down on the canvas, release over a HUD button, move the mouse with no button held | The view keeps orbiting |
 | Out and back | Drag 110 px, return to within 3 px, release | Counts as a tap, and he walks off |
 
-- **Cause:** `down` stores no pointer id and there is no pointer capture (`js/main.js:695-702`). A second finger overwrites `down`, so the next move is measured from the other finger: 199 px × 0.006 = 68°. The tap test compares only the end points (`:703`).
+- **Cause:** `pointerup` never clears `down`, so on desktop every mouse move after a click counts as a drag. Also, `down` stores no pointer id and there is no pointer capture (`js/main.js:695-702`). A second finger overwrites `down`, so the next move is measured from the other finger: 199 px × 0.006 = 68°. The tap test compares only the end points (`:703`).
 - **Fix:** copy Runemere's handler, which already does this (`runemere/js/main.js:346-355`). Ignore a second pointer while one is down.
 
 ### 4. Phone: the open card covers the hero
@@ -222,9 +223,9 @@ if (P && state.openStop !== null) {
 
 | Step | Fixes | Done when |
 |---|---|---|
-| 1 | Runemere key latch (1) | Holding A, D or S for 10 s in open ground ends at least 15 m away |
-| 2 | Pointer handling (3) | Two fingers with 1 px of movement turn the view under 2°. A release over the HUD ends the drag. Out-and-back never walks |
-| 3 | One manual state (5), shot dwell (2) | Holding E passes 180°. A drag at rest stays put for 10 s. The same key after 0.8 s changes heading under 10° at stops 2, 5, 6, 7 and 9 |
+| 1, done | Runemere key latch (1) | Holding A, D or S for 10 s in open ground ends at least 15 m away |
+| 2, done | Pointer handling (3) | Two fingers with 1 px of movement turn the view under 2°. A release over the HUD ends the drag. Out-and-back never walks |
+| 3, done | One manual state (5), shot dwell (2) | Holding E passes 180°. A drag at rest stays put for 10 s. The same key after 0.8 s changes heading under 10° at stops 2, 5, 6, 7 and 9 |
 | 4 | Phone card framing (4) | At 390×844, his whole box is above the card at every stop |
 | 5 | Cheap colliders (6) | Camera cost under 2 ms at stops 0 and 12 on this container, and no new clipping at any stop |
 | 6 | Map view (7, 8) | Distance stays within 15 to 17 m on 4→9 and 9→2. No frame of the toggle turns over 3° |
@@ -232,7 +233,30 @@ if (P && state.openStop !== null) {
 | 8 | Yaw spring (10), Runemere flights (11, 12) | No automatic turn over 120°/s. No flight crosses a collider. Travel always lands on the authored distance |
 | 9 | Intro line, reduced motion, damping (13, 14, 15) | Reviewed by eye. 10 fps and 144 fps agree within 2° |
 
-Steps 2 and 3 edit the same lines, so do them together. Step 4 changes phone framing, so the owner should see it before it ships.
+Step 4 changes phone framing, so the owner should see it before it ships.
+
+### Results for steps 1 to 3
+
+Measured with the same virtual-clock probes, desktop 1280×720 unless noted.
+
+| Check | Before | After |
+|---|---|---|
+| Runemere, hold A / D / S for 10 s: distance from start | 1.6 / 1.6 / 1.4 m | 19.6 m each |
+| Two fingers, 1 px of movement | 67° | 0.3° |
+| Release over the HUD, then hover | 54° | 0.9° |
+| Click, let him settle, then hover 190 px | 56° | 0.3° |
+| Drag out and back | He walks | He stays |
+| Hold E for 4 s at stops 2, 6, 9 | Stalls at 63 to 65° | Turns 359 to 385° (phone 328 to 383°) |
+| Finger resting mid-drag for 10 s | Drifts 85° | Glides to a stop in 1.5 s, then moves 0.05° in 8 s |
+| Same key after a 0.8 s pause, stops 2, 5, 6, 7, 9 (phone) | Up to 166° | 0° |
+
+How it behaves now:
+
+- **Manual view.** A drag, Q or E gives the view to the visitor. It stays theirs while he stands still. It eases back after he has walked for 1.5 s, or when he arrives at a clicked stop.
+- **Dwell.** After key steering, a stop's shot waits 1.2 s. Click-to-walk and opened cards go straight in.
+- **Keys.** The same key pressed again within 1.5 s goes the same way, unless the visitor turned the view in between.
+
+Left alone: after a 4 s hold of E the view coasts another 54° on desktop and 69° on phone, over about 2 s. The camera smoothing causes that, and it belongs with the yaw spring in step 8.
 
 ## 4. Not verified
 
