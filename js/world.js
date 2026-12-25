@@ -55,9 +55,29 @@ export const NODES = [
   bEnd(1),              // 11 east end of the bridge
   { x: 3.4, z: -21.6 }, // 12 pond shore, under the waterfall (outside the fort, behind its back wall)
   { x: -10.6, z: -8.2 }, // 13 waypoint: past the fort's west front tower
-  { x: -9.6, z: -21.0 }, // 14 waypoint: behind the fort's west back tower
+  { x: -12.8, z: -24.4 }, // 14 waypoint: north-west of the fort, wide of the pine stand behind its west back tower
+  { x: -3.6, z: -25.0 },  // 15 waypoint: north of that stand, then down to the pond shore
 ];
-const EDGES = [[0, 1, 0], [1, 2, 0], [1, 3, 1.2], [1, 4, -1.2], [3, 5, 1.5], [3, 6, -1.5], [4, 7, 0.8], [4, 10, -0.6], [10, 8, 0], [8, 11, 0], [11, 9, 1.0], [2, 13, 0], [13, 14, 0.4], [14, 12, 0.3]];
+const EDGES = [[0, 1, 0], [1, 2, 0], [1, 3, 1.2], [1, 4, -1.2], [3, 5, 1.5], [3, 6, -1.5], [4, 7, 0.8], [4, 10, -0.6], [10, 8, 0], [8, 11, 0], [11, 9, 1.0], [2, 13, 2.3], [13, 14, 1.6], [14, 15, 0.3], [15, 12, 0]];
+
+// Authored camera shots, one per stop (main.js eases into one when he stands
+// at the stop, and dollies in when its card opens). face: the point the shot
+// looks towards (the landmark); swing: degrees the view turns off that line,
+// so the landmark sits beside him rather than behind his hat (+ swings the
+// camera round to his left); pitch (degrees down), dist (m from his chest),
+// fov, screen (where his chest sits, 0..1 from the top left) and lookY (pivot
+// height). *P: portrait; when left out, derived in main.js (shotFor). Each is
+// set so a light (the stop's lantern, lit windows, the falls, the water) sits
+// behind or beside him.
+export const SHOTS = {
+  2: { face: [0, -13.2], swing: -24, pitch: 12, dist: 7.6, fov: 46, screen: [0.4, 0.72] },          // fort gate, lantern to his left
+  5: { face: [-12.6, -5], swing: -45, pitch: 4, dist: 11, fov: 54, screen: [0.36, 0.8] },            // key tower and its flag against the sky
+  6: { face: [-12.2, 10.4], swing: 45, pitch: 4, dist: 11, fov: 54, screen: [0.62, 0.8] },            // signal tower and its fire, lantern beside him
+  7: { face: [6.6, -3.4], swing: 30, pitch: 12, dist: 7.0, fov: 46, screen: [0.36, 0.72] },           // market stalls, lantern beside him
+  8: { face: [BX + 6, BZ], swing: -22, pitch: 15, dist: 9, fov: 46, screen: [0.42, 0.68] },         // from the west bank along the deck: the mill, the falls far behind
+  9: { face: [20.8, 10.2], swing: 12, pitch: 10, dist: 7.6, fov: 48, screen: [0.38, 0.74] },          // church three-quarter, door lanterns lit
+  12: { face: [9.5, -24.6], swing: 26, swingP: 8, pitch: 10, dist: 7.0, fov: 50, screen: [0.4, 0.72] },       // pond shore, the falls behind him
+};
 
 export function heightAt(x, z) {
   let h = 0.22 * Math.sin(x * 0.13 + 1) * Math.cos(z * 0.11) + 0.12 * Math.sin(x * 0.31 + z * 0.27);
