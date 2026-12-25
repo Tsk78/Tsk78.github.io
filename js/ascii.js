@@ -470,6 +470,22 @@ export function lookV4(params, mobile, pass) {
   FG.sob.value = mobile ? 0 : 1;
   if (!params.has('base')) pass.mat.uniforms.uBase.value = VALUE.base;
 }
+// Near-lens fade for foliage: leaves and grass within a couple of metres of
+// the camera thin out to ~35% (a screen-door dither, the same pattern in the
+// colour and mask passes) so a crown or a blade by the lens frames the shot
+// without hiding him. d is the fragment's view depth in metres.
+export const NEAR_FADE_GLSL = /* glsl */`
+  void nearFade(float d) {
+    float keep = mix(0.35, 1.0, smoothstep(0.9, 2.8, d));
+    if (keep < 1.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > keep) discard;
+  }
+`;
+// the same for a built-in material (leaf cards and their mask copies)
+export function nearFadeChunk(sh) {
+  sh.vertexShader = 'varying float vNearD;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vNearD = -mvPosition.z;');
+  sh.fragmentShader = 'varying float vNearD;\n' + NEAR_FADE_GLSL + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  nearFade(vNearD);');
+}
+
 export function foliageGlyphs(mat, kind, mesh = null) {
   if (!mat || mat.userData.fg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
   SG.atlas.value = glyphAtlas(); SG.thin.value = glyphAtlas(true);
@@ -480,6 +496,7 @@ export function foliageGlyphs(mat, kind, mesh = null) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
+    if (K === 1) nearFadeChunk(sh);
     Object.assign(sh.uniforms, { uFgV4: FG.v4, uFgSob: FG.sob, uFgOn: FG.on, tSgT: SG.thin, uSgN: SG.atlasN, uSgPx: SG.px, uSgBone: SG.bone,
       uFgCell: FG.cell, uFgBase: FG.base, uFgInk: FG.ink, uFgGain: FG.gain, uFgLeafBase: FG.leafBase, uFgBarkBase: FG.barkBase, uFgBark: FG.bark, uFgMpu: mat.userData.fgMpu });
     sh.vertexShader = 'varying vec3 vFgW; varying vec2 vFgUv;\n' + sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
@@ -925,7 +942,11 @@ export class AsciiPass extends Pass {
             if (!this.leafMasks.has(m) || !this.leafMasks.get(m).color.equals(mark)) {
               const lm = new THREE.MeshBasicMaterial({ color: mark, map: m.map, alphaTest: m.alphaTest, side: m.side, fog: false });
               // the texture only cuts the card out; its colour must not scale the mask value
-              lm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D(map, vMapUv).a;'); };
+              lm.onBeforeCompile = (sh) => {
+                sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= texture2D(map, vMapUv).a;');
+                if (m.userData.fg === 'leaf') nearFadeChunk(sh);   // (matches the colour pass)
+              };
+              lm.customProgramCacheKey = () => 'leafmask' + (m.userData.fg === 'leaf' ? '|nf' : '');
               this.leafMasks.set(m, lm);
             }
             u.maskMat = this.leafMasks.get(m);

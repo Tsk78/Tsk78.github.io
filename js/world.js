@@ -3,7 +3,7 @@ import { TEX, realify, terrainMaterial, triMaterial } from './premium.js';
 import { plantForest } from './trees.js';
 import { plantReeds } from './reeds.js';
 import { loadPieces, plantPieces, wallSegment, pieceMesh } from './props.js';
-import { rawUniforms, FG } from './ascii.js';
+import { rawUniforms, FG, NEAR_FADE_GLSL } from './ascii.js';
 import { HEX, lin, glsl, mixed } from './palette.js';
 import { loadBuildingMats, buildChurch, buildMarket, buildTower, buildMill, glass } from './buildings.js';
 
@@ -1421,8 +1421,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
             vF = 1.0;
           #endif
           vec4 mv = viewMatrix * vec4(w, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`;
-    const FRAG = FOG_GLSL + /* glsl */` uniform float uFgOn, uFgGrass; varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
-        void main(){ if (uMask > 0.5) { gl_FragColor = vec4(vec3(uFgOn > 0.5 ? 0.22 : 0.035), 1.0); return; }
+    const FRAG = FOG_GLSL + NEAR_FADE_GLSL + /* glsl */` uniform float uFgOn, uFgGrass; varying float vH; varying float vR; varying float vDepth; varying vec3 vW; varying float vF;
+        void main(){ nearFade(vDepth); if (uMask > 0.5) { gl_FragColor = vec4(vec3(uFgOn > 0.5 ? 0.22 : 0.035), 1.0); return; }
           // near-black moss blades; only the tips catch the light, in bone-green
           // (a few straw, a few pale), so the field reads as lit strokes on dark
           vec3 M = ${glsl('moss')};
