@@ -277,7 +277,10 @@ function chaseParams() {
   chase.pitch = THREE.MathUtils.degToRad(mix(P ? lc.pitchP : lc.pitch, s && s.pitch));
   chase.fov = mix(fovFor(), s && s.fov);
   chase.ahead = (lc.ahead || 0) * (1 - w);
-  chase.sx = THREE.MathUtils.clamp(mix(scr[0], s && s.screen[0]) - (lc.lead || 0) * chase.lead * (1 - w), 0.3, 0.7);
+  // (portrait: the frame is narrow and his kasa is a third of its width, so
+  // half the lead and a tighter clamp keep the brim inside the edges)
+  const ld = (lc.lead || 0) * (P ? 0.5 : 1), sxM = P ? 0.38 : 0.3;
+  chase.sx = THREE.MathUtils.clamp(mix(scr[0], s && s.screen[0]) - ld * chase.lead * (1 - w), sxM, 1 - sxM);
   chase.sy = mix(scr[1], s && s.screen[1]);
   const k = knight.group.position;
   chase.pivot.set(k.x, k.y + mix(lc.lookY, s && s.lookY), k.z);
@@ -349,6 +352,10 @@ function exploreCamera(dt) {
   followTargets(tmpP, tmpL);
   const k = Math.min(1, dt * 3.2);
   camLook.lerp(tmpL, k);
+  // portrait: the frame is only ~3 m wide where he stands, so the eased aim
+  // may trail him by at most 0.3 m (at a walk it would lag ~1 m, a third of
+  // the width, and push his kasa off the edge on a turn)
+  if (!cam.map && innerWidth < innerHeight && camLook.distanceTo(tmpL) > 0.3) camLook.sub(tmpL).setLength(0.3).add(tmpL);
   if (cam.map) { camPos.lerp(tmpP, k); camRig.on = false; } else smoothChase(camPos, tmpP, k);
   keepCameraClear(camPos, dt);
   camera.position.copy(camPos);
@@ -375,6 +382,16 @@ window.__cam = {
   shots: SHOTS, chase, node12: [NODES[12].x, NODES[12].z], yaw(y) { cam.yaw = y; },
   place(n, dx = 0, dz = 0) { knight.setPath([], true); state.pendingStop = null; knight.pos.set(NODES[n].x + dx, NODES[n].z + dz); knight.update(0); },
   settle(sec = 4) { for (let t = 0; t < sec; t += 0.05) exploreCamera(0.05); },
+  // walk him and run the camera for sec seconds without rendering, sampling
+  // frame() every `every` seconds (e.g. after __goTo(0, 0, 12))
+  sim(sec = 10, every = 0.25, dt = 0.05) {
+    const out = [];
+    for (let t = 0, n = 0; t < sec; t += dt, n++) {
+      knight.update(dt); exploreCamera(dt);
+      if (n % Math.max(1, Math.round(every / dt)) === 0) out.push({ t: +t.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), ...this.frame() });
+    }
+    return out;
+  },
   why(i = 0) {   // what blocks chase spot i: building, view clear share, a crown, the hit object
     chaseParams(); chasePose(CANDS[i][0], CANDS[i][1], _cand, CANDS[i][2]);
     const inB = inBuilding(_cand.x, _cand.z), ratio = clearAlong(_cand) / _cand.distanceTo(_head);
@@ -408,7 +425,7 @@ window.__cam = {
     }
     const chest = P(chase.pivot), feet = P(g.clone());
     const r2 = (v) => +v.toFixed(3);
-    return { heroH: r2(y1 - y0), chest: chest.map(r2), top: r2(y0), feet: r2(feet[1]), inFrame: y0 > 0 && feet[1] < 1 && x0 > 0 && x1 < 1, hat: r2(hat / (uni || 1)),
+    return { heroH: r2(y1 - y0), chest: chest.map(r2), top: r2(y0), feet: r2(feet[1]), inFrame: y0 > 0 && feet[1] < 1 && x0 > 0 && x1 < 1, sx: [r2(x0), r2(x1)], hat: r2(hat / (uni || 1)),
       shot: chase.sw > 0.5 ? chase.shot : null, fov: r2(camera.fov), pitch: r2(THREE.MathUtils.radToDeg(chase.pitch)), R: r2(chase.R), alt: chase.choice,
       camDist: r2(camera.position.distanceTo(chase.pivot)), cam: camera.position.toArray().map((v) => +v.toFixed(2)) };
   },
@@ -571,7 +588,12 @@ function findClearTarget(dt) {
     // look again in a moment rather than every frame
     const [cy, cl] = CANDS[c], curRatio = c === 0 ? 0 : spotRatio;
     let best = -1, bestCost = Infinity, most = c, mostRatio = curRatio + 0.15;
+    // the low close spots are for a gateway or a roof over him; in the open
+    // (beside a wall, say) they drop the lens to his knees, so skip them there
+    camRay.set(_hn.set(k.x, k.y + 1.6, k.z), camera.up); camRay.near = 0.2; camRay.far = 6;
+    const roofed = camRay.intersectObjects(colliders, false).length > 0;
     for (let i = 1; i < CANDS.length; i++) {
+      if (CANDS[i][1] < 0 && !roofed) continue;
       const [y, l, hs] = CANDS[i], cost = Math.abs(y - cy) + 0.3 * Math.abs(l - cl) + 0.25 * Math.abs(y) + 0.15 * Math.abs(l) + (hs < 0.5 ? 1.5 : l < 0 ? 0.6 : 0);
       if (best > 0 && cost >= bestCost) continue;
       if (spotClear(i)) { if (cost < bestCost) { best = i; bestCost = cost; } } else if (spotRatio > mostRatio) { most = i; mostRatio = spotRatio; }
@@ -586,7 +608,8 @@ function findClearTarget(dt) {
   chase.altYaw += (ty - chase.altYaw) * e;
   chase.altLift += (tl - chase.altLift) * e;
   chase.altH += (th - chase.altH) * e;
-  chase.swingLift += (2.5 * Math.min(1, Math.abs(ty - chase.altYaw) / 0.6) - chase.swingLift) * Math.min(1, dt * 4);
+  // (a spot that is already lifted needs less arc, or he ends up small)
+  chase.swingLift += (2.5 * Math.min(1, Math.abs(ty - chase.altYaw) / 0.6) * Math.max(0.2, 1 - Math.max(0, chase.altLift) / 3.5) - chase.swingLift) * Math.min(1, dt * 4);
 }
 
 // ------------------------------------------------------------ navigation
