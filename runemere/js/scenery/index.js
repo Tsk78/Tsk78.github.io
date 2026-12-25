@@ -8,6 +8,7 @@ import { Placer } from './place.js';
 import { makeRanges } from './ranges.js';
 import { makeGroves } from './groves.js';
 import { makeStones } from './stones.js';
+import { shadeGround } from './ground.js';
 
 export function buildScenery({ scene, fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field, tile }) {
   const out = { parts: {}, updates: [] };
@@ -24,6 +25,7 @@ export function buildScenery({ scene, fxScene, terrain, landmarks, sky, camera, 
   if (on('ranges')) add('ranges', makeRanges({ sky, mobile }));
   if (on('groves')) add('groves', makeGroves({ placer, landmarks, glyphs, mobile }));
   if (on('stones')) add('stones', makeStones({ placer, glyphs, mobile }));
+  if (on('contours') && terrain.ground) shadeGround(terrain.ground.material);
   out.update = (focus, bright) => { for (const f of out.updates) f(focus, bright); };
   out.counts = Object.fromEntries(Object.entries(out.parts).map(([k, p]) => [k, p.count ?? 1]));
   return out;
