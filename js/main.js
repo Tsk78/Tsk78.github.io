@@ -380,6 +380,7 @@ const tmpA = new THREE.Vector3();
 // brim and of a 0.32 m body cylinder, rasterised)
 window.__cam = {
   shots: SHOTS, chase, node12: [NODES[12].x, NODES[12].z], yaw(y) { cam.yaw = y; },
+  hero: () => ({ ...heroRect() }),   // his box on screen, CSS px
   place(n, dx = 0, dz = 0) { knight.setPath([], true); state.pendingStop = null; knight.pos.set(NODES[n].x + dx, NODES[n].z + dz); knight.update(0); },
   settle(sec = 4) { for (let t = 0; t < sec; t += 0.05) exploreCamera(0.05); },
   // walk him and run the camera for sec seconds without rendering, sampling
@@ -1112,6 +1113,23 @@ function updateGuide(dt) {
   // never right in the lens
   _g.subVectors(pixie.target, camera.position);
   if (_g.length() < 1.8) pixie.target.copy(camera.position).addScaledVector(_g.normalize(), 1.8);
+  // nor on him: if her glow would land on his box on screen (the kasa, in a
+  // close or steep framing), slide her sideways along the view until clear
+  if (state.mode === 'explore') {
+    _g.copy(pixie.target).project(camera);
+    if (_g.z < 1) {
+      const [px, py] = toPx(_g), b = heroRect(), m = 30 * Math.max(1, innerHeight) / 720;   // her halo's radius
+      if (px > b.x0 - m && px < b.x1 + m && py > b.y0 - m && py < b.y1 + m) {
+        let side = px >= (b.x0 + b.x1) / 2 ? 1 : -1;
+        if (side > 0 ? b.x1 + 2 * m > innerWidth : b.x0 - 2 * m < 0) side = -side;   // (no room there: the other side)
+        const need = side > 0 ? b.x1 + m - px : px - (b.x0 - m);   // px to clear the box
+        const dist = pixie.target.distanceTo(camera.position);
+        const pxPerM = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dist);
+        _gr.setFromMatrixColumn(camera.matrixWorld, 0);
+        pixie.target.addScaledVector(_gr, side * need / pxPerM);
+      }
+    }
+  }
   // first frame, or a jump (skip, ?introt): put her there rather than fly in from far away
   if (!guide.placed || pixie.pos.distanceTo(pixie.target) > 14) { pixie.setTarget(pixie.target, true); guide.placed = true; }
   pixie.update(reduceMotion ? dt * 0.5 : dt);
@@ -1144,8 +1162,26 @@ reachEl.innerHTML = '<span class="row"><span class="verb"></span><kbd class="rin
 reachEl.addEventListener('click', () => { if (reachP && state.mode === 'explore') openPanel(reachP, { returnTo: reachEl }); });
 document.body.appendChild(reachEl);
 let reachP = null, reachSide = 1;
-const _rv = new THREE.Vector3(), _rs = new THREE.Vector3(), _rr = new THREE.Vector3();
+const _rv = new THREE.Vector3();
 const toPx = (v) => [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight];
+// his box on screen in CSS px: the kasa's brim ring and apex, and his body
+// (a 0.32 m cylinder from the feet to the kasa), projected
+const heroBox = { x0: 0, y0: 0, x1: 0, y1: 0 }, _hb = new THREE.Vector3();
+function heroRect() {
+  const g = knight.group.position, kasa = knight.kasa;
+  camera.updateMatrixWorld();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (v) => { v.project(camera); const [x, y] = toPx(v); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+  if (kasa) {
+    kasa.updateWorldMatrix(true, false);
+    for (let a = 0; a < 6.283; a += 0.52) add(kasa.localToWorld(_hb.set(Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72)));
+    add(kasa.localToWorld(_hb.set(0, 0.27, 0)));
+  }
+  const top = kasa ? kasa.getWorldPosition(_hb).y - g.y : 1.9;
+  for (let a = 0; a < 6.283; a += 1.05) for (const y of [0, top]) add(_hb.set(g.x + Math.cos(a) * 0.32, g.y + y, g.z + Math.sin(a) * 0.32));
+  Object.assign(heroBox, { x0, y0, x1, y1 });
+  return heroBox;
+}
 function updateReach() {
   let p = null;
   if (state.mode === 'explore' && state.openStop === null && world) {
@@ -1173,21 +1209,26 @@ function updateReach() {
   if (!p) return;
   const w = reachEl.offsetWidth, h = reachEl.offsetHeight;
   const [hx, hy] = toPx(_rv);
-  // the kasa's half-width on screen: his head and a point 0.85 m to its side
-  _rr.setFromMatrixColumn(camera.matrixWorld, 0);
-  _rs.copy(SHARED.uKnightHead.value).addScaledVector(_rr, 0.85).project(camera);
-  const brim = Math.abs(toPx(_rs)[0] - hx);
+  // beside his whole box on screen (kasa and body), never on it; the
+  // button's padding (30 px a side, a soft fade) may overlap the box edge by 22
+  const b = heroRect(), pad = 22;
+  const roomR = innerWidth - 8 - (b.x1 - pad), roomL = b.x0 + pad - 8;
   // away from the middle (with a dead band so it doesn't flip back and forth)
   const mid = innerWidth / 2;
   if (hx < mid - 40) reachSide = -1; else if (hx > mid + 40) reachSide = 1;
-  // no room on that side: the other one
-  const gap = brim + 10;
-  if (reachSide > 0 && hx + gap + w > innerWidth - 8) reachSide = -1;
-  else if (reachSide < 0 && hx - gap - w < 8) reachSide = 1;
-  // the button's own padding is see-through, so let it overlap the brim by that much
-  const x = hx + reachSide * (gap - 24);
-  const y = Math.min(innerHeight - 90 - h / 2, Math.max(60 + h / 2, hy));
-  reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(${reachSide > 0 ? 0 : -100}%, -50%)`;
+  // no room on that side: the other one; no room either side (a portrait
+  // phone, him a third of the width): above the kasa
+  if (reachSide > 0 && roomR < w) reachSide = -1;
+  else if (reachSide < 0 && roomL < w) reachSide = 1;
+  let x, y, ax;
+  if ((reachSide > 0 ? roomR : roomL) >= w) {
+    x = reachSide > 0 ? b.x1 - pad : b.x0 + pad; ax = reachSide > 0 ? 0 : -100;
+    y = Math.min(innerHeight - 90 - h / 2, Math.max(60 + h / 2, hy));
+  } else {
+    x = clampX(hx, w, 4); ax = -50;
+    y = Math.max(60 + h / 2, b.y0 + 4 - h / 2);
+  }
+  reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(${ax}%, -50%)`;
 }
 
 // ------------------------------------------------------------ boot
