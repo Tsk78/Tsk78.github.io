@@ -221,9 +221,14 @@ const angleTo = (from, to) => { let d = to - from; d -= Math.round(d / (Math.PI 
 const tmpF = new THREE.Vector3();
 // The stop he is standing at, if any: the open card's stop, or (standing
 // still, not steering) the nearest stop with an authored shot within shotR.
+const camIdle = { t: 0, byKeys: false };
 function shotNode() {
   if (state.openStop !== null && SHOTS[state.openStop]) return state.openStop;
   if (knight.moving || steering || state.pendingStop !== null) return null;
+  // after walking in with the keys, a short pause is not "arriving": the
+  // shot (which turns the view, and with it what the keys mean) waits until
+  // he has stood still a while (click-to-walk arrivals and open cards: at once)
+  if (camIdle.byKeys && camIdle.t < 1.2) return null;
   const k = knight.group.position, r = V2 ? CONFIG.look2.cam.shotR : 0;
   let best = null, bd = r;
   for (const n in SHOTS) { const d = Math.hypot(NODES[n].x - k.x, NODES[n].z - k.z); if (d < bd) { bd = d; best = +n; } }
@@ -254,8 +259,18 @@ function updateCamYaw(dt) {
     target = Math.atan2(s.face[0] - k.x, -(s.face[1] - k.z)) + THREE.MathUtils.degToRad(s.swing); rate = 1.6;   // the authored angle
   } else if (dp < 9 && chase.shotT === 0) { target = Math.atan2(CLIFF.x - k.x, -(CLIFF.z - k.z)); rate = 1.2 * (1 - dp / 9); }   // look up at the waterfall
   else if (knight.moving && !steering) { target = Math.PI - knight.group.rotation.y; rate = lc.yawRate ?? 1.4; }         // swing in behind the walk, lazily
-  if (target !== null && cam.dragYaw <= 0) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate);
-  cam.dragYaw = Math.max(0, cam.dragYaw - dt);
+  // Manual look (a drag or Q/E) wins: nothing recentres while it is held,
+  // nor while he stands still after it; once he walks again the automatic
+  // turn waits 1.5 s and then ramps back in over a second.
+  camIdle.t = steering || knight.moving ? 0 : camIdle.t + dt;
+  if (steering) camIdle.byKeys = true; else if (knight.moving) camIdle.byKeys = false;
+  const manual = held.has('KeyQ') || held.has('KeyE') || (down && down.dragging);
+  if (manual) { cam.dragYaw = 1.5; cam.manual = true; }
+  else if (cam.manual && !knight.moving && !steering) cam.dragYaw = 1.5;   // standing: keep his chosen view
+  else cam.dragYaw = Math.max(0, cam.dragYaw - dt);
+  if (cam.dragYaw <= 0) cam.manual = false;
+  cam.autoK = cam.dragYaw > 0 ? 0 : Math.min(1, (cam.autoK || 0) + dt);
+  if (target !== null && cam.dragYaw <= 0) cam.yaw += angleTo(cam.yaw, target) * (1 - Math.exp(-dt * rate)) * cam.autoK;
   if (held.has('KeyQ')) cam.yaw -= dt * 1.8;
   if (held.has('KeyE')) cam.yaw += dt * 1.8;
   // look-ahead: when he walks across the frame he slides to the trailing side,
@@ -363,7 +378,7 @@ function exploreCamera(dt) {
   // the width, and push his kasa off the edge on a turn)
   if (!cam.map && innerWidth < innerHeight && camLook.distanceTo(tmpL) > 0.3) camLook.sub(tmpL).setLength(0.3).add(tmpL);
   if (cam.map) { camPos.lerp(tmpP, k); camRig.on = false; } else smoothChase(camPos, tmpP, k, dt);
-  keepCameraClear(camPos, dt);
+  if (!cam.map) keepCameraClear(camPos, dt);   // (the map view looks down from above: no pull-ins beside buildings)
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
   if (cam.map) { camera.lookAt(camLook); return; }
@@ -726,15 +741,29 @@ if (viewBtn) viewBtn.addEventListener('click', () => setView(!cam.map));
 // ------------------------------------------------------------ input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX }; });
-canvas.addEventListener('pointermove', (e) => {
-  if (!down || cam.map || state.mode !== 'explore') return;
-  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { cam.yaw += (e.clientX - down.lx) * 0.006; cam.dragYaw = 2.5; }
-  down.lx = e.clientX;
+// One pointer at a time (a second finger is ignored, not measured from the
+// first), captured so a release over the HUD still ends the drag, and a tap
+// only if it never travelled (out and back is a drag, not a tap)
+canvas.addEventListener('pointerdown', (e) => {
+  if (down) return;
+  down = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, moved: 0, dragging: false };
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* (synthetic events) */ }
 });
-canvas.addEventListener('pointercancel', () => { down = null; });
+canvas.addEventListener('pointermove', (e) => {
+  if (!down || e.pointerId !== down.id) return;
+  down.moved += Math.abs(e.clientX - down.lx); down.lx0 = down.lx; down.lx = e.clientX;
+  if (cam.map || state.mode !== 'explore') return;
+  if (!down.dragging && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) down.dragging = true;
+  if (down.dragging) cam.yaw += (e.clientX - down.lx0) * 0.006;
+});
+const endPointer = (e) => { if (down && e.pointerId === down.id) down = null; };
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('lostpointercapture', endPointer);
 canvas.addEventListener('pointerup', (e) => {
-  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+  if (!down || e.pointerId !== down.id) return;
+  const tap = !down.dragging && down.moved < 12 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 8;
+  down = null;
+  if (!tap) return;
   if (state.mode === 'intro') { skipIntro(); return; }
   if (state.mode !== 'explore') return;
   if (pixieTapped(e.clientX, e.clientY)) return;
@@ -1076,6 +1105,9 @@ function shotAt(t) {
   const s6 = { p: V(PULL, 1.6, 2.3, 3.8), l: V(PULL, 0, 1.25, 0), fov: 30, roll: 0 };
   const f = { p: new THREE.Vector3(), l: new THREE.Vector3(), fov: fovFor(), roll: 0 };
   followTargets(f.p, f.l);
+  // end on the exact look the chase camera will use (him off-centre, not
+  // dead centre), so the hand-off has no 9-degree jump
+  if (chase.sx !== undefined) aimAt(f.p, f.l.clone(), chase.sx, chase.sy, f.fov, f.l);
   return blendShot(s6, f, sss(t, T.crane, T.end));
 }
 function introCamera(outPos, outLook) {
@@ -1484,7 +1516,7 @@ async function loadTheRest() {
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
 window.__goTo = goTo;   // for tests: walk to a stop, e.g. __goTo(0, 0, 12)
-window.__dbg = () => ({ mode: state.mode, introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
+window.__dbg = () => ({ mode: state.mode, yaw: +THREE.MathUtils.radToDeg(cam.yaw).toFixed(1), introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3(), tmpB = new THREE.Vector3();
 function frame(now) {
   const f0 = performance.now();

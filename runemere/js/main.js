@@ -381,17 +381,28 @@ addEventListener('keydown', (e) => {
   if (k === 'b') { travelTo(nextStop(-1)); return; }
   if (k === 'c') { const ks = Object.keys(GEO.CAM_KEYS); const i = ks.indexOf(rig.heldKey); rig.goToKey(ks[(i + 1) % ks.length], { hold: true }); return; }
   if (k === 't' && params.has('debug')) { RM.time.set((Math.round(sky.to * 5) + 1) % 6 / 5, 2); return; }
-  if (k === 'q') rig.orbit(-40, 0); if (k === 'e') rig.orbit(40, 0);
+  const code = codeOf(e);
+  if (code === 'KeyQ') rig.orbit(-40, 0); if (code === 'KeyE') rig.orbit(40, 0);
+  if (MOVE[code] && !e.metaKey && !e.ctrlKey && !e.altKey) { keys.add(code); e.preventDefault(); if (rig.mode === 'key') rig.release(); return; }
   keys.add(k);
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { e.preventDefault(); if (rig.mode === 'key') rig.release(); }
 });
-addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+// movement goes by physical key (e.code), so WASD sits in the same place on
+// Dvorak, Colemak or AZERTY; letters for the other commands keep their names
+const MOVE = { KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyD: [0, 1], ArrowRight: [0, 1], KeyA: [0, -1], ArrowLeft: [0, -1] };
+const KEY_CODE = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', e: 'KeyE', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight' };
+const codeOf = (e) => e.code || KEY_CODE[(e.key || '').toLowerCase()] || '';
+addEventListener('keyup', (e) => { keys.delete(codeOf(e)); keys.delete(e.key.toLowerCase()); });
 addEventListener('blur', () => keys.clear());
+// The direction "forward" means is taken from the camera when the set of held
+// keys changes, and kept while they stay down: the camera swings round behind
+// him as he turns, and following it live walked him in circles on A, D or S.
+const keyFrame = { sig: '', yaw: 0 };
 function readKeys() {
-  const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-  const r = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  let f = 0, r = 0, sig = '';
+  for (const c of keys) { const m = MOVE[c]; if (m) { f += m[0]; r += m[1]; sig += c; } }
+  if (sig !== keyFrame.sig) { keyFrame.sig = sig; keyFrame.yaw = rig.yaw; }
   // camera-relative: forward is away from the camera
-  const fx = -Math.sin(rig.yaw), fz = -Math.cos(rig.yaw);
+  const fx = -Math.sin(keyFrame.yaw), fz = -Math.cos(keyFrame.yaw);
   player.input.x = fx * f + -fz * r; player.input.z = fz * f + fx * r;
   player.input.run = keys.has('shift');
 }
