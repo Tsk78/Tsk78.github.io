@@ -23,6 +23,11 @@ import { addWaystone } from './waystone.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
+// Render targets get whole-pixel sizes: a pixel ratio such as 0.7 (the last
+// quality step) makes sizes like 896 x 503.99999, which three passes on as is.
+const _rtSetSize = THREE.WebGLRenderTarget.prototype.setSize;
+THREE.WebGLRenderTarget.prototype.setSize = function (w, h, d = 1) { return _rtSetSize.call(this, Math.max(1, Math.floor(w + 1e-3)), Math.max(1, Math.floor(h + 1e-3)), d); };
+
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
 const loaderEl = document.getElementById('loader');
@@ -251,8 +256,8 @@ function updateCamYaw(dt) {
   else if (knight.moving && !steering) { target = Math.PI - knight.group.rotation.y; rate = lc.yawRate ?? 1.4; }         // swing in behind the walk, lazily
   if (target !== null && cam.dragYaw <= 0) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate);
   cam.dragYaw = Math.max(0, cam.dragYaw - dt);
-  if (held.has('q')) cam.yaw -= dt * 1.8;
-  if (held.has('e')) cam.yaw += dt * 1.8;
+  if (held.has('KeyQ')) cam.yaw -= dt * 1.8;
+  if (held.has('KeyE')) cam.yaw += dt * 1.8;
   // look-ahead: when he walks across the frame he slides to the trailing side,
   // leaving room in front of him
   const v = knight.moving || knight.input?.x || knight.input?.z ? Math.min(1, (knight.speed || 0) / 3) : 0;
@@ -707,15 +712,22 @@ canvas.addEventListener('pointerup', (e) => {
   if (hit) goTo(hit.point.x, hit.point.z);
 });
 const held = new Set();
-const MOVE_KEYS = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0] };
-const ORBIT_KEYS = new Set(['q', 'e']);
+// movement and orbit keys go by physical position (e.code), so WASD/QE sit in
+// the same place on Colemak, Dvorak, AZERTY...; V and the digits keep their letters
+const MOVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const ORBIT_KEYS = new Set(['KeyQ', 'KeyE']);
+const KEY_CODE = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', e: 'KeyE', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight' };
+const codeOf = (e) => e.code || KEY_CODE[(e.key || '').toLowerCase()] || '';   // (some phone keyboards send no code)
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, select, #simple')) return;
   if (!document.getElementById('simple').hidden) return;
   const onControl = e.target.closest && e.target.closest('button, a, input, .menu');
   if (state.mode === 'intro') { if (e.key !== 'Tab' && e.key !== 'Shift' && (!onControl || e.key === 'Escape')) skipIntro(); return; }
-  const k = e.key.toLowerCase();
-  if ((MOVE_KEYS[k] || ORBIT_KEYS.has(k)) && !onControl) { held.add(k); e.preventDefault(); return; }
+  const k = e.key.toLowerCase(), code = codeOf(e);
+  // (a focused HUD button doesn't swallow them: after a click the focus stays on
+  // the button, and the arrows used to do nothing until something else was clicked)
+  const inMenu = e.target.closest && e.target.closest('.menu, [role="menu"]');
+  if ((MOVE_KEYS[code] || ORBIT_KEYS.has(code)) && !inMenu && !e.metaKey && !e.ctrlKey && !e.altKey) { held.add(code); e.preventDefault(); return; }
   if (k === 'v' && !onControl) { setView(!cam.map); return; }
   if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
   if (onControl) return;
@@ -723,7 +735,7 @@ addEventListener('keydown', (e) => {
   const p = PROJECTS.find((q) => q.key === e.key);
   if (p && state.mode === 'explore') travelTo(p);
 });
-addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()));
+addEventListener('keyup', (e) => held.delete(codeOf(e)));
 addEventListener('blur', () => held.clear());
 
 // where the knight may stand when steered by keys: not in buildings, not in
@@ -731,16 +743,36 @@ addEventListener('blur', () => held.clear());
 function canStand(x, z) {
   if (Math.abs(x) > 25 || z < -21 || z > 22) return false;
   if (inWater(x, z, 0.15) && !onBridge(x, z)) return false;
-  for (const o of world.obstacles) if ((x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 0.3) ** 2) return false;
+  const px = knight.pos.x, pz = knight.pos.y;
+  for (const o of world.obstacles) {
+    const d2 = (x - o.x) ** 2 + (z - o.z) ** 2, r2 = (o.r + 0.3) ** 2;
+    if (d2 >= r2) continue;
+    // already inside this one (the intro leaves him by the sword's rock, or a
+    // walked path grazed it): let him step out, never further in
+    const p2 = (px - o.x) ** 2 + (pz - o.z) ** 2;
+    if (p2 < r2 && d2 > p2 + 1e-6) continue;
+    return false;
+  }
   return true;
 }
 let steering = false;
+const keyFrame = { sig: '', fx: 0, fz: -1 }, tmpKeyDir = new THREE.Vector3();
 function readKeys() {
-  let x = 0, z = 0;
-  for (const k of held) { const v = MOVE_KEYS[k]; if (v) { x += v[0]; z += v[1]; } }
-  if (!cam.map) {   // keys move relative to where the chase camera looks
-    const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw);
-    [x, z] = [x * c - z * s, x * s + z * c];
+  let x = 0, z = 0, sig = '';
+  for (const k of held) { const v = MOVE_KEYS[k]; if (v) { x += v[0]; z += v[1]; sig += k; } }
+  if (!cam.map) {
+    // keys move relative to the camera as it actually looks (stop shots and
+    // swings turn it away from cam.yaw). The frame is taken when the keys
+    // change and held while they stay down, so the camera turning behind him
+    // doesn't turn "up" with it and walk him in circles.
+    if (sig !== keyFrame.sig) {
+      keyFrame.sig = sig;
+      camera.getWorldDirection(tmpKeyDir); tmpKeyDir.y = 0;
+      if (tmpKeyDir.lengthSq() < 1e-6) tmpKeyDir.set(0, 0, -1);
+      tmpKeyDir.normalize(); keyFrame.fx = tmpKeyDir.x; keyFrame.fz = tmpKeyDir.z;
+    }
+    const fx = keyFrame.fx, fz = keyFrame.fz;   // forward; right is (-fz, fx)
+    [x, z] = [-fz * x + fx * -z, fx * x + fz * -z];
   }
   knight.input.x = x; knight.input.z = z;
   knight.input.run = held.size > 0 && (window.__shift || false);
@@ -1483,6 +1515,7 @@ function frame(now) {
 
   grade.uniforms.uTime.value = now * 0.001;
   updateShafts();
+  slowShadows();
   composer.render(dt);
   stats.frames++; stats.ms += performance.now() - f0;
   adaptQuality(raw);
@@ -1519,11 +1552,22 @@ function updateShafts() {
 // under 1 on phones, where a glyph is only about 7 CSS px. Steps that would
 // change nothing (phones have no AO or MSAA) are passed over. ?hq: no drops.
 let qLevel = 0, qTime = 0, qFrames = 0;
+// Slow shadows (quality step 2): the shadow map is redrawn every 8th frame, and
+// at once when the key light has moved. A frozen map went stale as soon as he
+// walked on (the key light follows him), leaving the whole ground in shadow:
+// black at noon under a white haze.
+const shadowSlow = { on: false, n: 0, at: new THREE.Vector3(1e9, 0, 0) };
+function slowShadows() {
+  if (!shadowSlow.on) return;
+  const key = dayNight?.env?.key;
+  const moved = key ? key.position.distanceToSquared(shadowSlow.at) > 0.25 : false;
+  if (++shadowSlow.n % 8 === 0 || moved) { renderer.shadowMap.needsUpdate = true; if (key) shadowSlow.at.copy(key.position); }
+}
 const Q_STEPS = [
   () => { const was = ao.enabled || shafts.enabled || !bloom.lowRes; ao.enabled = false; shafts.enabled = false; bloom.lowRes = true; if (was) resize(); return was; },
   () => {
     for (const g of [world.env.grass, world.env.grass?.userData.forks]) if (g) g.geometry.instanceCount = Math.floor(g.geometry.instanceCount / 2);
-    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+    shadowSlow.on = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;   // (updated in slowShadows())
     grade.enabled = false;
     return true;
   },
@@ -1534,13 +1578,16 @@ const Q_STEPS = [
     renderer.setPixelRatio(to); composer.setPixelRatio(to); resize(); return true;   // (the composer keeps its own copy of the ratio)
   },
 ];
+window.__qstep = (i) => Q_STEPS[i]();   // for tests: force one quality step
+window.__dbgR = { renderer, ascii, composer, THREE, get world() { return world; }, get mist() { return mist; }, get dayNight() { return dayNight; }, get bloom() { return bloom; }, get grade() { return grade; } };   // for tests
 function adaptQuality(raw) {
   if (state.mode !== 'explore' || qLevel >= Q_STEPS.length || params.has('hq')) return;
   qTime += raw; qFrames++;
   if (qTime < 4) return;
   const avg = qTime / qFrames; qTime = 0; qFrames = 0;
   if (avg < 0.032) return;
-  while (qLevel < Q_STEPS.length && !Q_STEPS[qLevel++]());
+  const skip = (params.get('qskip') || '').split(',');   // for tests: ?qskip=1,2 passes over those steps
+  while (qLevel < Q_STEPS.length && (skip.includes(String(qLevel)) ? (qLevel++, true) : !Q_STEPS[qLevel++]()));
 }
 
 boot().catch((err) => {

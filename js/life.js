@@ -479,14 +479,21 @@ function dragonflies(n) {
 }
 
 // ------------------------------------------------------------------- horse
-// A grey horse on the river's west bank, between the market and the bridge.
-// Grazes (shifting its weight now and then), lifts its head when he comes
-// within 5 m and walks off along the bank when he comes within 3 m.
-const GRAZE = [-5.5, -3.8, -2.0, -0.4].map((z) => ({ x: riverX(z) - RIVER_HW - 1.7, z }));
+// A grey horse in the open meadow across the river from the market, by the
+// bridge. Grazes (shifting its weight now and then), lifts its head when he
+// comes within 5 m and walks off to another spot when he comes within 3 m.
+// (The banks right by the market are the hall, its stalls and trees: spots
+// there put the horse under the hall. These are mapped against the obstacles:
+// two clearings east of the river, the first used if it has room.)
+const GRAZE = [
+  [{ x: 17.2, z: 4.0 }, { x: 19.4, z: 5.2 }, { x: 20.2, z: 3.4 }, { x: 18.6, z: 6.6 }],
+  [{ x: 20.0, z: -4.0 }, { x: 21.0, z: -5.6 }, { x: 19.6, z: -2.6 }],
+];
 function horse(scene, loader, world) {
   // graze spots clear of buildings, trees and rocks
-  const free = GRAZE.filter((s) => !(world.obstacles || []).some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r + 1.4));
-  const SPOTS = free.length >= 2 ? free : GRAZE;
+  const clear = (s) => !inWater(s.x, s.z, 0.8) && !(world.obstacles || []).some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r + 1.4);
+  const SPOTS = GRAZE.map((g) => g.filter(clear)).find((g) => g.length >= 2);
+  if (!SPOTS) return null;   // nowhere open enough: no horse rather than one inside a building
   const H = { ready: false, st: 'graze', t: 4, pos: new THREE.Vector2(SPOTS[1].x, SPOTS[1].z), yaw: 0.4, to: null, act: {}, cur: null };
   loader.loadAsync('assets/life/horse.glb').then((g) => {
     const root = g.scene;

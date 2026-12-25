@@ -971,6 +971,13 @@ export class AsciiPass extends Pass {
 
   setSize(w, h) {
     this.colorRT.setSize(w, h); this.maskRT.setSize(w, h);
+    // three's setSize resizes the colour texture but not the depth texture, so
+    // after the first resize (a quality step lowering the pixel ratio) the mask
+    // pass drew into a target whose depth was the old size: the depth read as
+    // empty, and the mist put the whole frame 80 m away (white at noon). The
+    // same object is kept (the mist and the sparks hold it) and remade at the new size.
+    const dt = this.maskRT.depthTexture, mw = this.maskRT.width, mh = this.maskRT.height;
+    if (dt.image.width !== mw || dt.image.height !== mh) { dt.dispose(); dt.image.width = mw; dt.image.height = mh; dt.needsUpdate = true; }
     rawUniforms.uScreen.value.set(w, h);
     this.mat.uniforms.uRes.value.set(w, h);
     const pr = w / Math.max(1, window.innerWidth);
