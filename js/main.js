@@ -15,6 +15,7 @@ import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
+import { BladeTrail } from './trail.js';
 import { Pixie } from './pixie.js';
 import { createLife } from './life.js';
 import { buildingMatsReady } from './buildings.js';
@@ -909,11 +910,23 @@ function startIntro(t0 = 0) {
   aimSky();
   introFx.start({ variant: dayNight.label, at: LIE, hilt: HILT() });
   document.body.classList.add('intro', 'playing');
-  if (FREEZE) window.__intro = { knight, stoneSword, STONE_POS, T, state, shotAt, step: (h) => { updateIntro(h); knight.update(h); } };   // for inspecting frozen frames
+  if (FREEZE) window.__intro = { knight, stoneSword, STONE_POS, T, state, shotAt, step: (h) => { updateIntro(h); knight.update(h); updateIntroTrail(h); } };   // for inspecting frozen frames
+}
+// the blade's ribbon trail (js/trail.js, as in the draw-and-cut) follows the
+// sword from the moment it comes free until it is sheathed
+let introTrail = null;
+const _itb = new THREE.Vector3(), _itt = new THREE.Vector3();
+function updateIntroTrail(dt) {
+  const on = state.mode === 'intro' && state.introT >= T.free && state.introT < T.sheathe && knight.handSword.visible;
+  if (on && !introTrail) { introTrail = new BladeTrail(); (V2 ? fxPass.scene : fx).add(introTrail.mesh); }
+  if (!introTrail) return;
+  if (on && !introTrail.on) introTrail.start(); else if (!on && introTrail.on) introTrail.stop();
+  introTrail.update(dt, on ? knight.bladeBase(_itb) : null, on ? knight.swordTip(_itt) : null);
 }
 function swordToHand() {
   stoneSword.visible = false; knight.handSword.visible = true;
-  burst.visible = true; burst.position.set(STONE_POS.x, STONE_POS.y + 0.6, STONE_POS.z); burst.scale.setScalar(0.2);
+  // (no flat ring any more: the blade's trail, the flash and the digits carry it)
+  burst.position.set(STONE_POS.x, STONE_POS.y + 0.6, STONE_POS.z);
   burstLight.position.copy(burst.position).y += 0.8; burstLight.intensity = 30; shake = 0.25;
   // the blade comes free in a spray of gold and white digits and yellow sparks
   if (V2) bursts.burst(HILT().setY(STONE_POS.y + 0.6), { n: 110, speed: 4, up: 3.5, sparks: 0.45, size: 0.09, gain: 0.7 });
@@ -928,6 +941,7 @@ function finishIntro(seen) {
   state.mode = 'explore'; knight.locked = false;
   stoneSword.visible = false; knight.handSword.visible = false; knight.backSword.visible = true;
   knight.spin = 0;
+  if (introTrail) { introTrail.stop(); introTrail.S.length = 0; introTrail.mesh.visible = false; }
   knight.fadeTo('idle', 0.4);
   showHud();
   // the cycle carries on from the visitor's time (reduced motion: held there)
@@ -1416,6 +1430,7 @@ function frame(now) {
   if (state.mode === 'intro') updateIntro(held0 ? 0 : Math.min(0.25, raw));
   if (state.mode === 'explore') readKeys();
   knight.update(held0 ? 0 : dt);
+  updateIntroTrail(held0 ? 0 : dt);
   if (held0) shake = 0;
   dayNight.update(dt, knight.group.position);
   SHARED.uKnight.value.copy(knight.group.position);
