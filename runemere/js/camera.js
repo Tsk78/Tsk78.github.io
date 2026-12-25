@@ -139,6 +139,7 @@ export class CameraRig {
   lerpPose(a, b, k, via = null) {
     const p = a.p.clone().lerp(b.p, k);
     if (via) p.set(0, 0, 0).addScaledVector(a.p, (1 - k) * (1 - k)).addScaledVector(via, 2 * k * (1 - k)).addScaledVector(b.p, k * k);
+    p.y = Math.max(p.y, this.groundAt(p.x, p.z) + 0.8);   // a straight line between two clear poses can still cut through a hill
     const A = lookOf(a), B = lookOf(b), yaw = A.yaw + angleTo(A.yaw, B.yaw) * k, el = A.el + (B.el - A.el) * k, r = A.r + (B.r - A.r) * k;
     return { p, at: new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(r).add(p), fov: a.fov + (b.fov - a.fov) * k };
   }

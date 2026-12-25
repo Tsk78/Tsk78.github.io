@@ -82,7 +82,11 @@ export default async function init(RM) {
         RM.cameraRig?.goToKey?.('K1', { duration: 0 });
         return;
       }
-      const from = toWorld(c.pos), to = toWorld(c.to || c.pos);
+      // camera heights are metres above the ground there, as in the rig's
+      // camera keys (geo.js CAM_KEYS); read as absolute heights, K0's "z 2"
+      // started the opening shot under the hillside. Look-at heights stay absolute.
+      const overGround = (q) => { const w = toWorld([q[0], q[1]]); w.y = (RM.terrain?.heightAt?.(w.x, w.z) ?? 0) + Math.max(1.8, q[2] ?? 2); return w; };
+      const from = overGround(c.pos), to = overGround(c.to || c.pos);
       const l0 = toWorld(c.look), l1 = toWorld(c.lookTo || c.look);
       const fov0 = c.fov, fov1 = c.fovTo || c.fov;
       world._shot = { from, to, l0, l1, fov0, fov1, local: 0 };
@@ -91,6 +95,8 @@ export default async function init(RM) {
         if (!s) return false;
         const k = s.local < 0.5 ? 4 * s.local ** 3 : 1 - (-2 * s.local + 2) ** 3 / 2;
         cam.position.lerpVectors(s.from, s.to, k);
+        const g = RM.terrain?.heightAt?.(cam.position.x, cam.position.z);
+        if (g !== undefined && cam.position.y < g + 1) cam.position.y = g + 1;   // (never under the ground mid-move)
         cam.lookAt(new THREE.Vector3().lerpVectors(s.l0, s.l1, k));
         cam.fov = fov0 + (fov1 - fov0) * k; cam.updateProjectionMatrix();
         return true;

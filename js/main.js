@@ -22,7 +22,7 @@ import { BladeTrail } from './trail.js';
 import { Pixie } from './pixie.js';
 import { createLife } from './life.js';
 import { buildingMatsReady } from './buildings.js';
-import { addWaystone } from './waystone.js';
+import { addWaystone, WAYSTONE } from './waystone.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
@@ -966,7 +966,7 @@ addEventListener('keydown', (e) => {
   if (k === 'v' && !onControl) { setView(!cam.map); return; }
   if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else if (onRoad) { leaveRoad(); toast(''); route.cancelled(); } else closePanel(true); return; }
   if (onControl) return;
-  if (e.key === 'Enter' && reachP && state.mode === 'explore') { openPanel(reachP); return; }   // the floating prompt
+  if (e.key === 'Enter' && reachP && state.mode === 'explore') { useReach(); return; }   // the floating prompt
   const p = PROJECTS.find((q) => q.key === e.key);
   if (p && state.mode === 'explore') travelTo(p);
 });
@@ -1623,9 +1623,18 @@ const reachEl = document.createElement('button');
 reachEl.type = 'button'; reachEl.className = 'reach'; reachEl.hidden = true;
 reachEl.setAttribute('aria-keyshortcuts', 'Enter');
 reachEl.innerHTML = '<span class="row"><span class="verb"></span><kbd class="ring" aria-hidden="true">&crarr;</kbd></span><span class="what"></span>';
-reachEl.addEventListener('click', () => { if (reachP && state.mode === 'explore') openPanel(reachP, { returnTo: reachEl }); });
+reachEl.addEventListener('click', useReach);
 document.body.appendChild(reachEl);
 let reachP = null, reachSide = 1;
+// The Waystone Arch is the way to Runemere: standing in its opening, the
+// prompt offers the crossing. It never crosses by itself (Runemere is a
+// second full 3D load), only on a tap, a click or Enter.
+const CROSS = { id: 'cross', cross: true, title: 'Runemere', landmark: 'the Waystone Arch', verb: 'Cross', note: 'a second valley, a new load' };
+function crossWorlds() { location.href = 'runemere/'; }
+function useReach() {
+  if (!reachP || state.mode !== 'explore') return;
+  if (reachP.cross) crossWorlds(); else openPanel(reachP, { returnTo: reachEl });
+}
 const _rv = new THREE.Vector3();
 const toPx = (v) => [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight];
 // his box on screen in CSS px: the kasa's brim ring and apex, and his body
@@ -1655,6 +1664,8 @@ function updateReach() {
       if (d < best) { best = d; p = PROJECTS.find((q) => q.node === s.node) || null; }
     }
     if (p && state.pendingStop === p.node) p = null;    // on his way there: the card opens by itself
+    // in the arch's opening (within 1.6 m of its centre line, between the piers)
+    if (!p && !knight.moving && Math.hypot(knight.pos.x - WAYSTONE.x, knight.pos.y - WAYSTONE.z) < 1.6) p = CROSS;
   }
   if (p) {
     _rv.copy(SHARED.uKnightHead.value); _rv.y += 0.05;  // level with his face, under the brim
@@ -1665,9 +1676,10 @@ function updateReach() {
   if (p !== reachP) {
     reachP = p;
     if (p) {
-      reachEl.querySelector('.verb').textContent = p.id === 'about' ? 'Meet' : 'Read';
-      reachEl.querySelector('.what').textContent = p.title;
-      reachEl.setAttribute('aria-label', `${p.id === 'about' ? 'Meet' : 'Read'}: ${p.title} (${p.landmark}). Press Enter.`);
+      const verb = p.verb || (p.id === 'about' ? 'Meet' : 'Read');
+      reachEl.querySelector('.verb').textContent = verb;
+      reachEl.querySelector('.what').textContent = p.note ? `${p.title} · ${p.note}` : p.title;
+      reachEl.setAttribute('aria-label', `${verb}: ${p.title} (${p.landmark}${p.note ? ', ' + p.note : ''}). Press Enter.`);
     }
     reachEl.hidden = !p;
   }
