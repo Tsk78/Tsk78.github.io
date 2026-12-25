@@ -160,7 +160,7 @@ renderer.info.autoReset = false;
     perf.calls = r.calls; perf.triangles = r.triangles; perf.programs = renderer.info.programs.length;
     perf.ms = performance.now() - t0; perf.n++; perf.sum += perf.ms;
   };
-  window.__perf = (reset) => { const o = { ...perf, avg: perf.n ? perf.sum / perf.n : 0, passes: ascii.perf }; if (reset) { perf.n = 0; perf.sum = 0; } return o; };
+  window.__perf = (reset) => { const o = { ...perf, avg: perf.n ? perf.sum / perf.n : 0, passes: ascii.perf, quality: qLevel, dpr: renderer.getPixelRatio() }; if (reset) { perf.n = 0; perf.sum = 0; } return o; };
 }
 
 function resize() {
@@ -1410,7 +1410,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// step quality down when frames are slow: first resolution and glow, then
 // sun shafts: aim at the sun on screen, fade when it is behind the camera,
 // far off screen, low under the horizon, or behind rain clouds
 // ?cam=x,y,z,lookX,lookY,lookZ pins the camera (for screenshots)
@@ -1434,25 +1433,35 @@ function updateShafts() {
   u.uTint.value.copy(SHAFT_LO).lerp(SHAFT_HI, Math.min(1, el * 3));   // amber when low, bone when high
 }
 
-// half the grass and frozen shadows
+// step quality down while frames are slow (4 s windows over 32 ms), cheapest
+// losses first: 1 the screen-space extras (AO, sun shafts) go and the bloom
+// drops to half resolution; 2 half the grass and frozen shadows (and no
+// grade); 3 no MSAA on the colour pass; 4, last, a lower pixel ratio, never
+// under 1 on phones, where a glyph is only about 7 CSS px. Steps that would
+// change nothing (phones have no AO or MSAA) are passed over. ?hq: no drops.
 let qLevel = 0, qTime = 0, qFrames = 0;
+const Q_STEPS = [
+  () => { const was = ao.enabled || shafts.enabled || !bloom.lowRes; ao.enabled = false; shafts.enabled = false; bloom.lowRes = true; if (was) resize(); return was; },
+  () => {
+    for (const g of [world.env.grass, world.env.grass?.userData.forks]) if (g) g.geometry.instanceCount = Math.floor(g.geometry.instanceCount / 2);
+    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+    grade.enabled = false;
+    return true;
+  },
+  () => { const rt = ascii.colorRT; if (!rt.samples) return false; rt.samples = 0; rt.dispose(); return true; },   // re-made on its next use
+  () => {
+    const pr = renderer.getPixelRatio(), to = CONFIG.mobile ? Math.max(1, pr * 0.7) : Math.max(0.6, pr * 0.7);
+    if (to >= pr) return false;
+    renderer.setPixelRatio(to); composer.setPixelRatio(to); resize(); return true;   // (the composer keeps its own copy of the ratio)
+  },
+];
 function adaptQuality(raw) {
-  if (state.mode !== 'explore' || qLevel >= 2 || params.has('hq')) return;
+  if (state.mode !== 'explore' || qLevel >= Q_STEPS.length || params.has('hq')) return;
   qTime += raw; qFrames++;
   if (qTime < 4) return;
   const avg = qTime / qFrames; qTime = 0; qFrames = 0;
   if (avg < 0.032) return;
-  qLevel++;
-  if (qLevel === 1) {
-    renderer.setPixelRatio(Math.max(0.6, renderer.getPixelRatio() * 0.7));
-    bloom.lowRes = true;   // bloom is central to the look: half resolution, not off
-    ao.enabled = false;
-    resize();
-  } else {
-    for (const g of [world.env.grass, world.env.grass?.userData.forks]) if (g) g.geometry.instanceCount = Math.floor(g.geometry.instanceCount / 2);
-    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
-    grade.enabled = false;
-  }
+  while (qLevel < Q_STEPS.length && !Q_STEPS[qLevel++]());
 }
 
 boot().catch((err) => {
