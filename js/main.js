@@ -376,7 +376,7 @@ function exploreCamera(dt) {
   // may trail him by at most 0.3 m (at a walk it would lag ~1 m, a third of
   // the width, and push his kasa off the edge on a turn)
   if (!cam.map && innerWidth < innerHeight && camLook.distanceTo(tmpL) > 0.3) camLook.sub(tmpL).setLength(0.3).add(tmpL);
-  if (cam.map) { camPos.lerp(tmpP, k); camRig.on = false; } else smoothChase(camPos, tmpP, k);
+  if (cam.map) { camPos.lerp(tmpP, k); camRig.on = false; } else smoothChase(camPos, tmpP, k, dt);
   keepCameraClear(camPos, dt);
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
@@ -459,14 +459,34 @@ let shake = 0;
 // him. The head it hangs from lags a little, as before.
 const camRig = { on: false, blocked: false, head: new THREE.Vector3(), off: new THREE.Vector3() };
 const _hn = new THREE.Vector3(), _to = new THREE.Vector3();
-function smoothChase(pos, tgt, k) {
+// The target goes through a critically damped spring first: a plain lerp
+// moves fastest on the first frame, so every time the wanted spot shifted
+// (a gateway, a corner, a new clear spot) the camera lurched and then slowed,
+// which read as bobbing. The spring starts and stops gently and never
+// overshoots; it is frame-rate independent (exact step for this dt).
+const tgtS = new THREE.Vector3(), tgtV = new THREE.Vector3(), _sd = new THREE.Vector3();
+const SPRING_W = 4.5;   // rad/s: settles in about a second
+function springTo(x, v, goal, dt, w) {
+  const e = Math.exp(-w * dt);
+  _sd.subVectors(x, goal);
+  const j = _sd.clone().multiplyScalar(w).add(v).multiplyScalar(dt);   // (v + w*d) * dt
+  x.copy(goal).add(_sd.clone().add(j).multiplyScalar(e));
+  v.sub(j.multiplyScalar(w)).multiplyScalar(e);
+}
+function smoothChase(pos, tgt, k, dt = 1 / 60) {
   const kp = knight.group.position;
   _hn.set(kp.x, kp.y + 1.5, kp.z);
   if (!camRig.on || camRig.head.distanceTo(_hn) > 6) {   // from wherever the camera is (intro hand-off, map, a jump)
     camRig.on = true; camRig.head.copy(_hn); camRig.off.subVectors(pos, _hn);
+    tgtS.copy(tgt); tgtV.set(0, 0, 0);
   }
+  // (while the visitor turns the view it follows the hand, not the spring; the
+  // speed is kept so the spring takes over again without a jolt)
+  if (cam.manual && dt > 0) { tgtV.subVectors(tgt, tgtS).divideScalar(dt).clampLength(0, 6); tgtS.copy(tgt); }
+  else springTo(tgtS, tgtV, tgt, dt, SPRING_W);
+  tgt = tgtS;
   camRig.head.lerp(_hn, k);
-  if (camRig.blocked) k = Math.min(1, k * 3);   // its view is blocked: hurry to the (clear) target
+  if (camRig.blocked) k = Math.min(1, k * 1.8);   // its view is blocked: hurry to the (clear) target (not so fast it snaps)
   _to.subVectors(tgt, _hn);
   const la = camRig.off.length(), lb = _to.length();
   camRig.off.divideScalar(la || 1).lerp(_to.divideScalar(lb || 1), k).normalize().multiplyScalar(la + (lb - la) * k);
@@ -490,7 +510,7 @@ function collectColliders() {
   });
 }
 const camRay = new THREE.Raycaster(), _head = new THREE.Vector3(), _dir = new THREE.Vector3(), _o = new THREE.Vector3();
-const _right = new THREE.Vector3(), _up = new THREE.Vector3();
+const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _hits = [0, 0, 0, 0, 0];
 // How far from the knight's head towards p the view is clear: rays (centre
 // plus the four corners of a small box round it, for the near plane) against
 // the colliders, and a sweep over the terrain. Leaves _head and _dir set.
@@ -503,15 +523,21 @@ function clearAlong(p) {
   _dir.divideScalar(len);
   _right.crossVectors(_dir, camera.up).normalize();
   _up.crossVectors(_right, _dir).normalize();
-  let best = len;
-  const R = 0.28;
+  // Five rays, the centre and the corners of a box round it. Something thin
+  // (a trunk, a post, a lantern) blocks one or two and is let pass in front of
+  // the lens; the view counts as blocked where three agree (a wall, a roof),
+  // or where anything is right at the lens (the camera would be inside it).
+  // Pulling in for every trunk on the way made the camera pump in and out.
+  const R = 0.7, hits = _hits;
   for (let i = 0; i < 5; i++) {
     const sx = i === 0 ? 0 : (i % 2 ? R : -R), sy = i === 0 ? 0 : (i < 3 ? R : -R);
     _o.copy(_head).addScaledVector(_right, sx * 0.5).addScaledVector(_up, sy * 0.5);
-    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = best;   // (ignore what he is brushing against)
+    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = len;   // (ignore what he is brushing against)
     const hit = camRay.intersectObjects(colliders, false)[0];
-    if (hit) best = Math.min(best, hit.distance);
+    hits[i] = hit ? hit.distance : len;
   }
+  hits.sort((a, b) => a - b);
+  let best = hits[0] > len - 0.8 ? hits[0] : hits[2];
   // terrain: walk out along the ray and stop where it would go under the ground
   for (let t = 0.5; t < best; t += 0.25) {
     const x = _head.x + _dir.x * t, y = _head.y + _dir.y * t, z = _head.z + _dir.z * t;
@@ -520,16 +546,27 @@ function clearAlong(p) {
   return best;
 }
 // The final clamp: the camera stops just in front of the first thing in the
-// way. The clamp moves in fast (25 m/s, so a post or trunk crossing the view
-// is a quick zoom, not a jump) and lets out at 4 m/s; when it brings the
-// camera close it lifts it over his head instead of into it.
-let clampLen = Infinity, clampLift = 0;
+// way. A new block must hold for a moment (0.15 s) before the clamp moves, so
+// a wall corner swept past does not pump the camera; then it moves in at
+// up to 9 m/s (at once if the camera would be inside it) and lets out at 2.5 m/s,
+// eased. When it brings the camera close it lifts it over his head.
+let clampLen = Infinity, clampLift = 0, blockT = 0, clampV = 0;
 function keepCameraClear(pos, dt = 0) {
   if (!knight || !colliders.length) return;
   const best = clearAlong(pos), len = pos.distanceTo(_head);
   if (len < 0.3) return;
   const want = best >= len ? len : Math.max(0.45, best - 0.35);
-  clampLen = want < clampLen ? Math.max(want, Math.min(clampLen, len) - dt * 25) : Math.min(want, clampLen + dt * 4);
+  const cur = Math.min(clampLen, len);
+  blockT = want < cur - 0.05 ? blockT + dt : 0;
+  // the pull-in speeds up and slows down (a ramp, not a step), so even a
+  // gateway reads as a dolly; only a camera about to be inside a wall jumps
+  if (want < cur - 0.05 && (want < 1.2 || blockT > 0.15)) {
+    clampV = want < 1.2 ? 25 : Math.min(clampV + dt * 30, 9, Math.sqrt(2 * 30 * (cur - want)) + 0.5);
+    clampLen = Math.max(want, cur - dt * clampV);
+  } else {
+    clampV = Math.max(0, clampV - dt * 40);
+    clampLen = want < cur - 0.05 ? cur : Math.min(want, cur + dt * (0.6 + 1.9 * Math.min(1, (want - cur) / 1.5)));
+  }
   camRig.blocked = want < len - 0.5;
   let lift = 0;
   if (clampLen < len) {

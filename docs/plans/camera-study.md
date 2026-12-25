@@ -270,9 +270,9 @@ Left alone: after a 4 s hold of E the view coasts another 54° on desktop and 69
 
 ## 5. The bobbing camera, after `f3ac525`
 
-`f3ac525` on `claude/quirky-wright-5viwp0` smooths the chase camera. It was made after this branch split off. The two merge without conflicts, and the merged code was tested in a scratch copy only.
+`f3ac525` on `claude/quirky-wright-5viwp0` smooths the chase camera. It was made after this branch split off. **Update: it is now merged into `claude/camera-study`, with the drag fix below.**
 
-**Verdict.** It roughly halves the bobbing. It also makes drags feel late, which needs a small fix before both ship.
+**Verdict.** It roughly halves the bobbing. On its own it also makes drags feel late. That is fixed here.
 
 In/out moves count each time the camera changes direction by more than 0.3 m.
 
@@ -291,15 +291,13 @@ In/out moves count each time the camera changes direction by more than 0.3 m.
 - **10 (reversal):** partly. Peak turn is lower, but still over the 120°/s target.
 - **1, 3, 5:** it doesn't touch that code. The rest were not re-tested.
 
-**New: drags lag.** The spring also smooths the visitor's own drag. After a 200 px drag in 0.33 s, the view had turned 27° at release before the change, and 3° after it. Both end near 65 to 68°. Tested fix, in `smoothChase()`, which restores 27° and leaves the four walks unchanged:
+**Drags lagged, now fixed.** The spring also smooths the visitor's own drag. After a 200 px drag in 0.33 s, the view had turned 27° at release before the change, and 3° after it. Both end near 65 to 68°. The fix, in `smoothChase()`, restores 27° and leaves the walks as smooth:
 
 ```js
 if (cam.manual && dt > 0) { tgtV.subVectors(tgt, tgtS).divideScalar(dt).clampLength(0, 6); tgtS.copy(tgt); }
 else springTo(tgtS, tgtV, tgt, dt, SPRING_W);
 ```
 
-It needs `cam.manual` from this branch.
+After the merge, every check for steps 1 to 3 was run again on the main site and Runemere, and all passed. The same key after a pause still changes heading by 0° in all ten cases (phone). When a drag during a walk hands back to the camera, its speed changes by at most 0.41 m/s in one frame.
 
 **What still bobs.** The camera changed its chosen spot 11 times on 12→2 and 5 times on 5→9, the same as before. Raising the 0.6 s wait before it returns to the default spot to 2 s made 12→2 worse (13 changes, 6 in/out moves), so don't do that. A likely cause, not tested: `spotClear()` still rejects a spot on a single waist ray, so a thin post can trigger a change that `clearAlong()` would now ignore.
-
-**Comments to correct.** The note above `keepCameraClear()` says 0.25 s and 8 m/s. The code uses 0.15 s and 9 m/s.
