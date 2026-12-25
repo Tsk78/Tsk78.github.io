@@ -489,6 +489,7 @@ const GRAZE = [
   [{ x: 17.2, z: 4.0 }, { x: 19.4, z: 5.2 }, { x: 20.2, z: 3.4 }, { x: 18.6, z: 6.6 }],
   [{ x: 20.0, z: -4.0 }, { x: 21.0, z: -5.6 }, { x: 19.6, z: -2.6 }],
 ];
+const HORSE_H = +(new URLSearchParams(location.search).get('horseh') || 1.5);   // m, ground to ears (?horseh= to try others; the knight is 1.86)
 function horse(scene, loader, world) {
   // graze spots clear of buildings, trees and rocks
   const clear = (s) => !inWater(s.x, s.z, 0.8) && !(world.obstacles || []).some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r + 1.4);
@@ -497,8 +498,11 @@ function horse(scene, loader, world) {
   const H = { ready: false, st: 'graze', t: 4, pos: new THREE.Vector2(SPOTS[1].x, SPOTS[1].z), yaw: 0.4, to: null, act: {}, cur: null };
   loader.loadAsync('assets/life/horse.glb').then((g) => {
     const root = g.scene;
-    const box = new THREE.Box3().setFromObject(root);
-    const s = 1.75 / Math.max(0.01, box.max.y - box.min.y);   // about 1.75 m to the ears
+    // precise: the skinned mesh's posed vertices (the loose box of a skinned
+    // model can come out short, which scaled the horse up to a giant)
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root, true);
+    const s = HORSE_H / Math.max(0.01, box.max.y - box.min.y);   // to the ears, as tall as his shoulder
     root.scale.setScalar(s);
     root.traverse((m) => {
       if (!m.isMesh) return;
@@ -515,7 +519,7 @@ function horse(scene, loader, world) {
     H.group = new THREE.Group(); H.group.add(root); scene.add(H.group);
     H.mixer = new THREE.AnimationMixer(root);
     for (const c of g.animations) H.act[c.name] = H.mixer.clipAction(c);
-    H.walkSpeed = 1.1;   // m/s at which the walk clip's hooves stay put (scaled to this size)
+    H.walkSpeed = 1.1 * HORSE_H / 1.75;   // m/s at which the walk clip's hooves stay put (scaled to this size)
     play('Eating', 0);
     H.ready = true;
   }).catch((e) => console.warn('horse', e));
