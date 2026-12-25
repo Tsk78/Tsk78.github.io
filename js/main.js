@@ -14,6 +14,8 @@ import { makeKatana } from './ronin.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { createRoute } from './route.js';
+import { firstHit, warm } from './bvh.js';
+import { damp, springStep } from './damp.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
@@ -261,6 +263,10 @@ function shotFor(n, P) {
   return { face: s.face, swing: s.swingP ?? s.swing, pitch: s.pitchP ?? s.pitch + 4, dist: s.distP ?? s.dist * 0.95, fov: s.fovP ?? s.fov + 10,
     screen: s.screenP ?? [0.5 - (0.5 - s.screen[0]) * 0.5, s.screen[1] - 0.02], lookY: s.lookYP ?? s.lookY };
 }
+// The camera's own turns go through springs: the swing in behind him or onto a
+// stop's angle (yawS), and the swing to a clear spot (altS). Together they stay
+// under TURN_MAX, whatever they are chasing.
+const yawS = { v: 0 }, altS = { v: 0 }, TURN_MAX = THREE.MathUtils.degToRad(100);
 const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 function updateCamYaw(dt) {
   if (!knight) return;
@@ -273,6 +279,11 @@ function updateCamYaw(dt) {
   if (n !== null) chase.shot = n;
   chase.shotT = Math.max(0, Math.min(1, chase.shotT + (n !== null ? dt : -dt * 1.5) / S));
   chase.dollyT = Math.max(0, Math.min(1, chase.dollyT + (state.openStop !== null && n !== null ? dt : -dt * 1.5) / S));
+  if (reduceMotion) {   // cuts: the shot is on or off, and exploreCamera starts settled on it
+    const shot = n !== null ? 1 : 0, dolly = shot && state.openStop !== null ? 1 : 0;
+    if (shot !== chase.cutS || dolly !== chase.cutD || (shot && n !== chase.cutN)) view.snap = true;
+    chase.shotT = chase.cutS = shot; chase.dollyT = chase.cutD = dolly; chase.cutN = n;
+  }
   chase.sw = easeIO(chase.shotT);
   const dp = Math.hypot(k.x - POND.x, k.z - POND.z);
   if (n !== null) {
@@ -286,14 +297,20 @@ function updateCamYaw(dt) {
   else if (cam.manual && (knight.moving || steering) && (cam.manualT -= dt) <= 0) cam.manual = false;
   if (!cam.manual) {
     cam.ease = Math.min(1, cam.ease + dt / 0.8);   // take over gently
-    if (target !== null) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate * cam.ease);
-  }
+    // (a spring of 2 x rate trails as far behind as the old lerp at rate; quicker
+    // when he has turned right round, so he doesn't run at the lens for long)
+    if (target !== null && n !== null && reduceMotion) { cam.yaw = target; yawS.v = 0; }
+    else if (target !== null) {
+      const err = angleTo(cam.yaw, target), w = 2 * rate * cam.ease * (Math.abs(err) > Math.PI / 2 ? 1.6 : 1);
+      cam.yaw += springStep(yawS, err, w, dt, TURN_MAX * 0.8);
+    } else cam.yaw += (yawS.v *= Math.exp(-6 * dt)) * dt;
+  } else yawS.v = 0;
   // look-ahead: when he walks across the frame he slides to the trailing side,
   // leaving room in front of him
   const v = knight.moving || knight.input?.x || knight.input?.z ? Math.min(1, (knight.speed || 0) / 3) : 0;
   const r = knight.group.rotation.y, c = Math.cos(cam.yaw), sn = Math.sin(cam.yaw);
   const across = (Math.sin(r) * c + Math.cos(r) * sn) * v;   // his walk along the camera's right
-  chase.lead += (across - chase.lead) * Math.min(1, dt * 1.2);
+  chase.lead += (across - chase.lead) * damp(1.2, dt);
 }
 // Chase framing (look v2): the camera sits R from a pivot at the knight's
 // chest, pitched down on him over his shoulder, and is aimed so the pivot sits
@@ -302,13 +319,14 @@ function updateCamYaw(dt) {
 const CAM1 = { dist: 6.3, distP: 7.5, pitch: 9, pitchP: 11, lookY: 1.45, ahead: 2.4 };   // look v1
 const chase = { R: 8, pitch: 0.5, ahead: 1, pivot: new THREE.Vector3(), sw: 0, shot: null, shotT: 0, dollyT: 0, lead: 0,
   fov: 40, sx: 0.5, sy: 0.5,
-  altYaw: 0, altLift: 0, altH: 1, swingLift: 0, choice: 0, okT: 0, badT: 0, searchT: 0 };   // alt*: the clear spot in use (see findClearTarget)
+  altYaw: 0, altLift: 0, altH: 1, swingLift: 0, choice: 0, cutS: 0, cutD: 0, cutN: null, holdT: 9, okT: 0, badT: 0, searchT: 0 };   // alt*: the clear spot in use (see findClearTarget)
+let cardTop = 0;   // where the project card starts, px from the top (see measureCard)
 function chaseParams() {
   const lc = V2 ? CONFIG.look2.cam : CAM1, P = innerWidth < innerHeight, w = chase.sw;
   const s = w > 0 && chase.shot !== null ? shotFor(chase.shot, P) : null;
   const mix = (a, b) => (s && b !== undefined ? a + (b - a) * w : a);
   const scr = (P ? lc.screenP : lc.screen) || [0.5, 0.5];
-  const dolly = 1 - (1 - (lc.dolly ?? 1)) * easeIO(chase.dollyT);
+  const dolly = 1 - (1 - ((P ? lc.dollyP : lc.dolly) ?? 1)) * easeIO(chase.dollyT);
   chase.R = mix(P ? lc.distP : lc.dist, s && s.dist) * dolly;
   chase.pitch = THREE.MathUtils.degToRad(mix(P ? lc.pitchP : lc.pitch, s && s.pitch));
   chase.fov = mix(fovFor(), s && s.fov);
@@ -318,6 +336,13 @@ function chaseParams() {
   const ld = (lc.lead || 0) * (P ? 0.5 : 1), sxM = P ? 0.38 : 0.3;
   chase.sx = THREE.MathUtils.clamp(mix(scr[0], s && s.screen[0]) - ld * chase.lead * (1 - w), sxM, 1 - sxM);
   chase.sy = mix(scr[1], s && s.screen[1]);
+  // portrait: the open card fills the bottom of the screen, so as the camera
+  // dollies in he moves up until his feet stand just above the card
+  if (P && cardTop > 0 && chase.dollyT > 0) {
+    const feet = 1.12 * mix(lc.lookY, s && s.lookY) * Math.cos(chase.pitch) / (2 * Math.tan(THREE.MathUtils.degToRad(chase.fov) / 2) * chase.R);
+    const sy = (cardTop - 14) / innerHeight - feet;
+    chase.sy += (Math.min(chase.sy, sy) - chase.sy) * easeIO(chase.dollyT);
+  }
   const k = knight.group.position;
   chase.pivot.set(k.x, k.y + mix(lc.lookY, s && s.lookY), k.z);
 }
@@ -379,14 +404,58 @@ function punchNow(dt) {
   const a = 0.18, x = punch.t;   // in over the first 18%, out on an ease
   return punch.deg * (x < a ? Math.sin((x / a) * Math.PI / 2) : 1 - easeIO((x - a) / (1 - a)));
 }
+// Between the near and the map view the camera travels round him: distance,
+// angles, lens and his place on screen all ease together, so he stays in the
+// picture. 0.6 s, longer when it has far to turn (at most ~2.5 degrees a frame).
+const view = { look: new THREE.Vector3(), sx: 0.5, sy: 0.5, fov: 40, t: 1, dur: 0.6, snap: false, from: null };
+const _vo = new THREE.Vector3();
+// a view as angles and distance from its look point, and that point from him
+function viewParts(pos, v) {
+  _vo.subVectors(pos, v.look);
+  const r = _vo.length() || 1;
+  return { yaw: Math.atan2(_vo.x, _vo.z), el: Math.asin(_vo.y / r), r, rel: v.look.clone().sub(knight.group.position), sx: v.sx, sy: v.sy, fov: v.fov };
+}
+function blendView(dt) {
+  const a = view.from, b = viewParts(camera.position, view), turn = angleTo(a.yaw, b.yaw);
+  if (view.t === 0) view.dur = Math.max(0.6, THREE.MathUtils.radToDeg(Math.hypot(turn, b.el - a.el)) * 1.5 / 140);
+  view.t = Math.min(1, view.t + dt / view.dur);
+  const u = view.t * view.t * (3 - 2 * view.t), mix = (p, q) => p + (q - p) * u;
+  const yaw = a.yaw + turn * u, el = mix(a.el, b.el), r = mix(a.r, b.r);
+  view.look.copy(a.rel).lerp(b.rel, u).add(knight.group.position);
+  view.sx = mix(a.sx, b.sx); view.sy = mix(a.sy, b.sy); view.fov = mix(a.fov, b.fov);
+  const p = camera.position.set(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(r).add(view.look);
+  p.y = Math.max(p.y, heightAt(p.x, p.z) + 0.8);
+  if (mist) mist.uniforms.uAmt.value = cam.map ? 1 - u : u;   // from above the mist would grey out the whole map
+}
 // One frame of the explore camera: target, eased rig, collision, the aim at
 // the off-centre screen point, lens (shot FOV + punch) and handheld drift.
 let driftT = Math.random() * 100;
+// On a slow frame the camera takes several short steps along the way he came,
+// so it goes the same way at 10 frames a second as at 60.
+const heroWas = { p: new THREE.Vector3(), r: 0 }, heroNow = new THREE.Vector3();
 function exploreCamera(dt) {
+  const g = knight.group, n = Math.min(8, Math.ceil(dt * 60 - 0.1)), r = g.rotation.y;
+  if (n > 1 && heroWas.p.distanceTo(g.position) < 2) {
+    heroNow.copy(g.position);
+    const turn = angleTo(heroWas.r, r);
+    for (let i = 1; i < n; i++) {
+      g.position.lerpVectors(heroWas.p, heroNow, i / n); g.rotation.y = r - turn * (1 - i / n);
+      cameraStep(dt / n);
+    }
+    g.position.copy(heroNow); g.rotation.y = r;
+    dt /= n;
+  }
+  cameraStep(dt);
+  heroWas.p.copy(g.position); heroWas.r = r;
+}
+function cameraStep(dt) {
   updateCamYaw(dt);
+  if (view.snap && reduceMotion && !cam.map) { chase.holdT = 9; for (let i = 0; i < 30; i++) findClearTarget(0.1); }   // cut to a spot that is already clear
   findClearTarget(dt);
   followTargets(tmpP, tmpL);
-  const k = Math.min(1, dt * 3.2);
+  const fresh = view.snap; view.snap = false;   // the other view was just chosen: start settled, blendView does the move
+  if (fresh) { camPos.copy(tmpP); camLook.copy(tmpL); camRig.on = false; clampLen = Infinity; clampLift = 0; }
+  const k = damp(cam.map ? 6 : 3.2, dt);
   camLook.lerp(tmpL, k);
   // portrait: the frame is only ~3 m wide where he stands, so the eased aim
   // may trail him by at most 0.3 m (at a walk it would lag ~1 m, a third of
@@ -396,10 +465,13 @@ function exploreCamera(dt) {
   if (!cam.map) keepCameraClear(camPos, dt);   // (the map view looks down from above: no pull-ins beside buildings)
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
-  if (cam.map) { camera.lookAt(camLook); return; }
-  const fov = chase.fov + punchNow(dt);
+  Object.assign(view, cam.map ? { sx: 0.5, sy: 0.5, fov: fovFor() } : { sx: chase.sx, sy: chase.sy, fov: chase.fov });
+  view.look.copy(camLook);
+  if (view.t < 1) blendView(dt);
+  const fov = view.fov + (cam.map ? 0 : punchNow(dt));
   if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  camera.lookAt(aimAt(camera.position, camLook, chase.sx, chase.sy, fov, tmpA));
+  camera.lookAt(aimAt(camera.position, view.look, view.sx, view.sy, fov, tmpA));
+  if (cam.map) return;
   const lc = CONFIG.look2.cam;
   if (V2 && !reduceMotion && lc.drift) {   // handheld: two slow incommensurate sways, a quarter of a degree
     driftT += dt;
@@ -503,7 +575,7 @@ function smoothChase(pos, tgt, k, dt = 1 / 60) {
   else springTo(tgtS, tgtV, tgt, dt, SPRING_W);
   tgt = tgtS;
   camRig.head.lerp(_hn, k);
-  if (camRig.blocked) k = Math.min(1, k * 1.8);   // its view is blocked: hurry to the (clear) target (not so fast it snaps)
+  if (camRig.blocked) k = 1 - Math.pow(1 - k, 1.8);   // its view is blocked: hurry to the (clear) target (not so fast it snaps)
   _to.subVectors(tgt, _hn);
   const la = camRig.off.length(), lb = _to.length();
   camRig.off.divideScalar(la || 1).lerp(_to.divideScalar(lb || 1), k).normalize().multiplyScalar(la + (lb - la) * k);
@@ -511,7 +583,7 @@ function smoothChase(pos, tgt, k, dt = 1 / 60) {
 }
 
 // Camera collision: the solid scene meshes the camera keeps its view of the
-// knight clear of (see clearAlong).
+// knight clear of (see clearAlong). Rays go through js/bvh.js.
 const colliders = [];
 function collectColliders() {
   colliders.length = 0;
@@ -525,6 +597,7 @@ function collectColliders() {
     if (!o.castShadow) return;                                 // decals, glows, sky, the ground (swept below)
     colliders.push(o);
   });
+  warm(colliders);
 }
 const camRay = new THREE.Raycaster(), _head = new THREE.Vector3(), _dir = new THREE.Vector3(), _o = new THREE.Vector3();
 const _right = new THREE.Vector3(), _up = new THREE.Vector3(), _hits = [0, 0, 0, 0, 0];
@@ -549,9 +622,7 @@ function clearAlong(p) {
   for (let i = 0; i < 5; i++) {
     const sx = i === 0 ? 0 : (i % 2 ? R : -R), sy = i === 0 ? 0 : (i < 3 ? R : -R);
     _o.copy(_head).addScaledVector(_right, sx * 0.5).addScaledVector(_up, sy * 0.5);
-    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = len;   // (ignore what he is brushing against)
-    const hit = camRay.intersectObjects(colliders, false)[0];
-    hits[i] = hit ? hit.distance : len;
+    hits[i] = Math.min(len, firstHit(_o, _dir, 0.4, len, colliders));   // (from 0.4 m: ignore what he is brushing against)
   }
   hits.sort((a, b) => a - b);
   let best = hits[0] > len - 0.8 ? hits[0] : hits[2];
@@ -590,9 +661,7 @@ function keepCameraClear(pos, dt = 0) {
     pos.copy(_head).addScaledVector(_dir, clampLen);
     if (clampLen < 2.2) {
       lift = (2.2 - clampLen) * 1.8;
-      camRay.set(pos, camera.up); camRay.near = 0; camRay.far = lift + 0.4;
-      const hit = camRay.intersectObjects(colliders, false)[0];
-      if (hit) lift = Math.max(0, hit.distance - 0.4);
+      lift = Math.max(0, Math.min(lift, firstHit(pos, camera.up, 0, lift + 0.4, colliders) - 0.4));
     }
   }
   clampLift += Math.max(-dt * 8, Math.min(dt * 8, lift - clampLift));   // eased, so a flickering hit cannot pop it
@@ -640,12 +709,11 @@ function spotClear(i) {
     const k = knight.group.position;
     _o.set(k.x, k.y + 0.8, k.z); _dir.subVectors(_cand, _o);
     const len = _dir.length(); _dir.divideScalar(len);
-    camRay.set(_o, _dir); camRay.near = 0.4; camRay.far = len;
-    const hit = camRay.intersectObjects(colliders, false)[0];
-    if (hit && hit.distance < len * 0.85) spotRatio = Math.min(spotRatio, 0.9);
+    if (firstHit(_o, _dir, 0.4, len, colliders) < len * 0.85) spotRatio = Math.min(spotRatio, 0.9);
   }
   return spotRatio >= 0.92;
 }
+const SPOT_HOLD = 0.8;
 function findClearTarget(dt) {
   if (!knight || !colliders.length || cam.map) return;
   chaseParams();
@@ -655,18 +723,18 @@ function findClearTarget(dt) {
   const ok0 = spotClear(0);
   chase.okT = ok0 ? chase.okT + dt : 0; chase.badT = ok0 ? 0 : chase.badT + dt;
   let c = chase.choice;
-  if (c !== 0 && chase.okT > 0.6) c = 0;
+  chase.holdT += dt;   // (each spot is kept for a moment, so passing posts don't pass the camera about)
+  if (c !== 0 && chase.okT > 0.6 && chase.holdT > SPOT_HOLD) c = 0;
   // (an overhead, low-close or far-swung spot is a last resort: while it is in use, look
   // again every half second for a plainer one)
-  else if ((chase.searchT -= dt) <= 0 && (c === 0 ? chase.badT > 0.12 : !spotClear(c) || (CANDS[c][2] < 0.7 || Math.abs(CANDS[c][0]) > 1.0) && (chase.searchT = 0.5))) {
+  else if ((chase.searchT -= dt) <= 0 && chase.holdT > SPOT_HOLD && (c === 0 ? chase.badT > 0.12 : !spotClear(c) || (CANDS[c][2] < 0.7 || Math.abs(CANDS[c][0]) > 1.0) && (chase.searchT = 0.5))) {
     // nothing clear (he is in a corner): take the least blocked spot, and
     // look again in a moment rather than every frame
     const [cy, cl] = CANDS[c], curRatio = c === 0 ? 0 : spotRatio;
     let best = -1, bestCost = Infinity, most = c, mostRatio = curRatio + 0.15;
     // the low close spots are for a gateway or a roof over him; in the open
     // (beside a wall, say) they drop the lens to his knees, so skip them there
-    camRay.set(_hn.set(k.x, k.y + 1.6, k.z), camera.up); camRay.near = 0.2; camRay.far = 6;
-    const roofed = camRay.intersectObjects(colliders, false).length > 0;
+    const roofed = firstHit(_hn.set(k.x, k.y + 1.6, k.z), camera.up, 0.2, 6, colliders) < 6;
     for (let i = 1; i < CANDS.length; i++) {
       if (CANDS[i][1] < 0 && !roofed) continue;
       const [y, l, hs] = CANDS[i], cost = Math.abs(y - cy) + 0.3 * Math.abs(l - cl) + 0.25 * Math.abs(y) + 0.15 * Math.abs(l) + (hs < 0.5 ? 1.5 : l < 0 ? 0.6 : 0);
@@ -676,15 +744,16 @@ function findClearTarget(dt) {
     if (best > 0) c = best;
     else { c = most; chase.searchT = 0.5; }
   }
+  if (c !== chase.choice) chase.holdT = 0;
   chase.choice = c;
   // ease towards it, rising while it swings round (an arc over whatever is
   // beside him rather than through it)
-  const e = Math.min(1, dt * 2.2), [ty, tl, th] = CANDS[c];
-  chase.altYaw += (ty - chase.altYaw) * e;
+  const e = damp(2.2, dt), [ty, tl, th] = CANDS[c];
+  chase.altYaw += springStep(altS, ty - chase.altYaw, 4.4, dt, Math.max(0.35, TURN_MAX - Math.abs(yawS.v)));
   chase.altLift += (tl - chase.altLift) * e;
   chase.altH += (th - chase.altH) * e;
   // (a spot that is already lifted needs less arc, or he ends up small)
-  chase.swingLift += (2.5 * Math.min(1, Math.abs(ty - chase.altYaw) / 0.6) * Math.max(0.2, 1 - Math.max(0, chase.altLift) / 3.5) - chase.swingLift) * Math.min(1, dt * 4);
+  chase.swingLift += (2.5 * Math.min(1, Math.abs(ty - chase.altYaw) / 0.6) * Math.max(0.2, 1 - Math.max(0, chase.altLift) / 3.5) - chase.swingLift) * damp(4, dt);
 }
 
 // ------------------------------------------------------------ navigation
@@ -821,7 +890,7 @@ function standAt(n) {
   if (S) {
     const dx = S.face[0] - N.x, dz = S.face[1] - N.z;
     knight.yaw = Math.atan2(dx, dz);
-    cam.yaw = Math.atan2(dx, -dz) + THREE.MathUtils.degToRad(S.swing); cam.dragYaw = 0;
+    cam.yaw = Math.atan2(dx, -dz) + THREE.MathUtils.degToRad(S.swing); cam.manual = false; cam.ease = 1; yawS.v = altS.v = 0;
     chase.shot = n; chase.shotT = 1; chase.dollyT = 0; chase.lead = 0;
   }
   knight.update(0);
@@ -832,10 +901,11 @@ function standAt(n) {
 
 // ------------------------------------------------------------ view toggle
 function setView(map) {
+  if (map === cam.map) return;
   cam.map = map;
-  if (mist) mist.uniforms.uAmt.value = map ? 0 : 1;   // from above the mist would grey out the whole map
-  camera.fov = fovFor();
-  camera.updateProjectionMatrix();
+  if (state.mode === 'explore' && !reduceMotion) { view.from = viewParts(camera.position, view); view.t = 0; }
+  else { view.t = 1; if (mist) mist.uniforms.uAmt.value = map ? 0 : 1; }   // a cut
+  view.snap = true;
 }
 
 // ------------------------------------------------------------ input
@@ -963,6 +1033,9 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-pitch', 'p-link', 'p-facts'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
+const measureCard = () => { cardTop = panel.offsetTop; };   // (offsetTop leaves out the card's slide-in transform)
+new ResizeObserver(measureCard).observe(panel);
+addEventListener('resize', measureCard);
 // each card has an address (js/route.js); Back and Forward close and reopen it
 const PAGE_TITLE = document.title;
 const route = createRoute({
@@ -1006,7 +1079,7 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
     E('dd', {}, ...(Array.isArray(v) ? v.flatMap((l) => [E('a', { href: l.url, target: '_blank', rel: 'noopener', textContent: l.label }), ' ']) : [/^\[.*\]$/.test(v) ? E('span', { className: 'todo', textContent: v }) : v])))));
   panel.classList.toggle('pass', !!p.pass);   // About: his travel pass (its links are in the Find row)
   pEls['p-link'].hidden = !!p.pass;
-  panel.inert = false; panel.classList.add('open');
+  panel.inert = false; panel.classList.add('open'); measureCard();
   sound.chime();
   // a small shower of gold digits over the knight as the stop opens
   if (V2 && knight) bursts.burst(tmpB.set(knight.group.position.x, knight.group.position.y + 2.1, knight.group.position.z), { n: 60, speed: 2.6, up: 2.4, sparks: 0.25, size: 0.12, life: 1.5 });
@@ -1238,6 +1311,7 @@ function finishIntro(seen) {
   knight.spin = 0;
   if (introTrail) { introTrail.stop(); introTrail.S.length = 0; introTrail.mesh.visible = false; }
   knight.fadeTo('idle', 0.4);
+  followTargets(camPos, camLook);   // the chase camera starts from its own aim (him), not from the intro's far look point
   showHud();
   // the cycle carries on from the visitor's time (reduced motion: held there)
   if (dayNight.mode === 'hold') dayNight.setMode(reduceMotion ? dayNight.label : 'auto');
@@ -1307,14 +1381,15 @@ function shotAt(t) {
     return { p: V(LIE, -3.7 + 0.3 * u, 0.8 + 0.25 * up, 0.35 - 0.4 * u), l: V(LIE, 0, 0.35 + 0.65 * up, 0.75 - 0.85 * up), fov: 42, roll: 0 };
   }
   const K = knight.group.position;
-  if (t < T.grip) return { p: V(K, 1.25, 1.75, 3.6), l: V(K, -0.15, 0.9, -2.4), fov: 38, roll: 0 };
+  if (t < T.grip) return { p: V(K, -1.25, 1.75, 3.6), l: V(K, 0.15, 0.9, -2.4), fov: 38, roll: 0 };
   if (t < T.sheathe) {
     const u = ss(t, T.grip, T.sheathe);
     // low hero angle from beside the boulder (the scanned one would hide him from straight ahead)
     return { p: V(PULL, -2.3 + 0.1 * u, 1.05 - 0.05 * u, -3.1 + 0.3 * u), l: V(PULL, 0, 1.25, 0), fov: 34, roll: 0 };
   }
-  // three-quarter back view, then crane into the chase camera
-  const s6 = { p: V(PULL, 1.6, 2.3, 3.8), l: V(PULL, 0, 1.25, 0), fov: 30, roll: 0 };
+  // three-quarter back view (every shot from T.rise on stays on his west side,
+  // so he never flips across the frame at a cut), then crane into the chase camera
+  const s6 = { p: V(PULL, -1.6, 2.3, 3.8), l: V(PULL, 0, 1.25, 0), fov: 30, roll: 0 };
   const f = { p: new THREE.Vector3(), l: new THREE.Vector3(), fov: fovFor(), roll: 0 };
   followTargets(f.p, f.l);
   // end on the exact look the chase camera will use (him off-centre, not

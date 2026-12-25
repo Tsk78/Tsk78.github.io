@@ -1,6 +1,6 @@
 # Camera study
 
-Audit of commit `8c3afc5` on `claude/quirky-wright-5viwp0`. **Update: problems 1, 2, 3 and 5 are now fixed on `claude/camera-study`** (steps 1 to 3 in section 3, with results). The problem write-ups and line numbers below describe the audited commit, before the fixes.
+Audit of commit `8c3afc5` on `claude/quirky-wright-5viwp0`. **Update: all nine steps are done on `claude/camera-study`, with one partial miss at 10 fps.** Results for steps 1 to 3 are in section 3, and for steps 4 to 9 in section 6. The problem write-ups and line numbers below describe the audited commit, before the fixes.
 
 **Verdict.** The framing and the collision system are good. The faults are in who owns the camera. The authored shot takes over the moment a key is released, manual look is overruled, and one world still steers off a camera that is turning underneath the walk. Fix ownership and input first. Leave the lens, distances and stop shots alone.
 
@@ -226,12 +226,12 @@ if (P && state.openStop !== null) {
 | 1, done | Runemere key latch (1) | Holding A, D or S for 10 s in open ground ends at least 15 m away |
 | 2, done | Pointer handling (3) | Two fingers with 1 px of movement turn the view under 2°. A release over the HUD ends the drag. Out-and-back never walks |
 | 3, done | One manual state (5), shot dwell (2) | Holding E passes 180°. A drag at rest stays put for 10 s. The same key after 0.8 s changes heading under 10° at stops 2, 5, 6, 7 and 9 |
-| 4 | Phone card framing (4) | At 390×844, his whole box is above the card at every stop |
-| 5 | Cheap colliders (6) | Camera cost under 2 ms at stops 0 and 12 on this container, and no new clipping at any stop |
-| 6 | Map view (7, 8) | Distance stays within 15 to 17 m on 4→9 and 9→2. No frame of the toggle turns over 3° |
-| 7 | Intro hand-off (9) | The turn from the last intro frame to the first play frame is under 0.5° |
-| 8 | Yaw spring (10), Runemere flights (11, 12) | No automatic turn over 120°/s. No flight crosses a collider. Travel always lands on the authored distance |
-| 9 | Intro line, reduced motion, damping (13, 14, 15) | Reviewed by eye. 10 fps and 144 fps agree within 2° |
+| 4, done | Phone card framing (4) | At 390×844, his whole box is above the card at every stop |
+| 5, done | Cheap colliders (6) | Camera cost under 2 ms at stops 0 and 12 on this container, and no new clipping at any stop |
+| 6, done | Map view (7, 8) | Distance stays within 15 to 17 m on 4→9 and 9→2. No frame of the toggle turns over 3° |
+| 7, done | Intro hand-off (9) | The turn from the last intro frame to the first play frame is under 0.5° |
+| 8, done | Yaw spring (10), Runemere flights (11, 12) | No automatic turn over 120°/s. No flight crosses a collider. Travel always lands on the authored distance |
+| 9, mostly | Intro line, reduced motion, damping (13, 14, 15) | Reviewed by eye. 10 fps and 144 fps agree within 2° |
 
 Step 4 changes phone framing, so the owner should see it before it ships.
 
@@ -301,3 +301,47 @@ else springTo(tgtS, tgtV, tgt, dt, SPRING_W);
 After the merge, every check for steps 1 to 3 was run again on the main site and Runemere, and all passed. The same key after a pause still changes heading by 0° in all ten cases (phone). When a drag during a walk hands back to the camera, its speed changes by at most 0.41 m/s in one frame.
 
 **What still bobs.** The camera changed its chosen spot 11 times on 12→2 and 5 times on 5→9, the same as before. Raising the 0.6 s wait before it returns to the default spot to 2 s made 12→2 worse (13 changes, 6 in/out moves), so don't do that. A likely cause, not tested: `spotClear()` still rejects a spot on a single waist ray, so a thin post can trigger a change that `clearAlong()` would now ignore.
+
+## 6. Results for steps 4 to 9
+
+Measured against `28735b9`, with the same simulated clock. Desktop is 1280×720, phone 390×844.
+
+| Step | Check | Before | After | |
+|---|---|---|---|---|
+| 4 | Phone: his box above the open card, stops 2, 5, 6, 7, 8, 9 | None of 6 | All 6, by 23 to 31 px | Pass |
+| 5 | Camera cost at stop 0 / stop 12 | 20.0 / 14.4 ms | 0.5 / 0.4 ms | Pass |
+| 5 | New clipping | | None: hits identical on 1,680 random rays | Pass |
+| 6 | Map distance while walking 4→9 / 9→2 | up to 18.2 / 17.2 m | 16.0 to 16.9 m / 16.0 to 16.8 m | Pass |
+| 6 | Largest turn in one frame of the toggle | 12.8 to 23.1° | 1.7 to 2.5° | Pass |
+| 7 | Turn from the last intro frame to the first play frame | 8.3° | 0.02 to 0.20° | Pass |
+| 8 | Main: worst automatic turn on five walks | 173°/s | 80°/s | Pass |
+| 8 | Runemere: worst flight / hand-back | 386 / 424°/s | 79 / 100°/s | Pass |
+| 8 | Flights through a collider | K6→K7, through the keep | None | Pass |
+| 8 | Zoom out, tilt, then travel | Stays at 23.0 m, 60° | Lands on 8.8 m, 14°, as without the zoom | Pass |
+| 9 | 30 and 144 fps against 60 fps, four walks | Up to 60° apart (two walks) | Within 1.5° | Pass |
+| 9 | 10 fps against 60 fps | 12 to 21° (two walks) | 1 to 11° | **Miss** (target 2°) |
+| 9 | Reduced motion: a stop's shot and an opening card | Swings | One cut | Pass |
+
+The step 1 to 3 checks were run again at the end, and all passed. No page errors.
+
+**What was done differently from the plan**
+
+- **Step 5** uses a search tree over the real triangles (`js/bvh.js`), not box stand-ins. Boxes would have changed what the camera avoids. A slow 20 fps frame now runs three short camera steps, and costs 1.3 to 2.0 ms.
+- **Step 4** also backs the camera off to 1.2× when a card opens in portrait. Moving him up alone cropped the landmark out of the picture. The value is `dollyP` in `js/config.js`.
+- **Step 6:** once the card opens, the map view still shifts towards the building, up to 18.2 m from him. That is the existing design. The figures above are for the walk.
+- **Step 8:** Runemere's flights bend round whatever is in the way, for any pair of stops. No via point was added by hand.
+- **Step 9:** in the intro, every shot after he wakes is on his west side. The cuts at 8.4 s and 10.4 s now turn 130° and 119° (were 156° and 162°).
+
+**Still open**
+
+- **10 fps.** The miss comes in the middle of a fast reversal, where a tenth of a second is worth 8°.
+- **Some movement on 12→2.** The camera still changes spots 11 times there, and moves in or out by more than 0.3 m six times. No step covered this. It is slower and never hides him for more than 0.2 s.
+- **Real phones.** Still untested.
+
+Phone cards, before and after:
+
+| Stop | Before | After |
+|---|---|---|
+| 2 | ![Stop 2 before, caught as the card fades in over him](camera-study/phone-stop-2-before.jpg) | ![Stop 2 after](camera-study/phone-stop-2-after.jpg) |
+| 6 | ![Stop 6 before](camera-study/phone-stop-6-before.jpg) | ![Stop 6 after](camera-study/phone-stop-6-after.jpg) |
+| 9 | ![Stop 9 before](camera-study/phone-stop-9-before.jpg) | ![Stop 9 after](camera-study/phone-stop-9-after.jpg) |
