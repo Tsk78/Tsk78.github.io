@@ -1664,8 +1664,8 @@ function updateReach() {
       if (d < best) { best = d; p = PROJECTS.find((q) => q.node === s.node) || null; }
     }
     if (p && state.pendingStop === p.node) p = null;    // on his way there: the card opens by itself
-    // in the arch's opening (within 1.6 m of its centre line, between the piers)
-    if (!p && !knight.moving && Math.hypot(knight.pos.x - WAYSTONE.x, knight.pos.y - WAYSTONE.z) < 1.6) p = CROSS;
+    // at the arch (within 3 m of its centre: in the opening or just before it)
+    if (!p && !knight.moving && Math.hypot(knight.pos.x - WAYSTONE.x, knight.pos.y - WAYSTONE.z) < 3) p = CROSS;
   }
   if (p) {
     _rv.copy(SHARED.uKnightHead.value); _rv.y += 0.05;  // level with his face, under the brim
