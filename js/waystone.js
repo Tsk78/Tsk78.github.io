@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt } from './world.js';
+import { lin } from './palette.js';
 
 // The Waystone Arch: two weathered monoliths and a lintel carved with
 // "SURAJ KUMAR / CS & DESIGN · SUTD" in Elder Futhark, whose runes glow at
@@ -60,9 +61,10 @@ export function addWaystone(scene, loader, world) {
       m.castShadow = m.receiveShadow = true;
       const mat = m.material;
       if (mat.emissiveMap) {
-        // the runes: a faint ember by day, bright enough to bloom at night
-        mat.emissive.setRGB(1, 1, 1);
-        m.onBeforeRender = () => { mat.emissiveIntensity = 0.35 + 3.2 * (lamp ? lamp.value : 1); };
+        // the runes: a faint ember by day, a warm amber glow at night (they
+        // used to go white-hot and bloom into a bar; now they read as letters)
+        mat.emissive.copy(lin('amber'));
+        m.onBeforeRender = () => { mat.emissiveIntensity = 0.35 + 1.6 * (lamp ? lamp.value : 1); };
       }
     });
     scene.add(arch);

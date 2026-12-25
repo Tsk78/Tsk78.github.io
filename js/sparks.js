@@ -170,8 +170,10 @@ export function lanternHalos(points, lamp) {
     vertexShader: /* glsl */`attribute float aPh; uniform float uTime, uLamp, uPx; varying float vF;
       void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vF = uLamp * (0.9 + 0.06 * sin(uTime * 7.0 + aPh * 2.0) + 0.04 * sin(uTime * 13.0 + aPh));
-        // the halo stays a few pixels across however far the lantern is
-        gl_PointSize = uPx * clamp(240.0 / -mv.z, 10.0, 40.0);
+        // the halo stays a few pixels across however far the lantern is, and
+        // a lantern right by the lens dims and stops growing (it filled the frame)
+        vF *= mix(0.4, 1.0, smoothstep(1.2, 4.0, -mv.z));
+        gl_PointSize = uPx * clamp(240.0 / -mv.z, 10.0, 30.0);
         mv.xyz *= 1.0 - 0.3 / max(length(mv.xyz), 0.6);   // just in front of its own flame and cage, for the depth test
         gl_Position = projectionMatrix * mv; }`,
     fragmentShader: DEPTH_GLSL + /* glsl */`varying float vF;
