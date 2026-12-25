@@ -212,6 +212,14 @@ export function plantReeds(scene, { graph, obstacles, phone, material, FOG }) {
       if (clear(x, z, 1.4) && Math.abs(x - riverX(z)) > RIVER_HW + 0.3) { clump(reeds, x, z, 4 + Math.floor(rand() * 3), 0.3, 0.9, 1.5); c++; }
     }
   }
+  // the corridor north-west of the fort to the pond stop (x -13..4, z -26..-18):
+  // clumps along both sides of the path, on a budget of their own
+  reeds.max += phone ? 16 : 36;
+  for (let t = 0; t < 60 && reeds.length / 4 < reeds.max; t++) {
+    const x = -13 + rand() * 17, z = -26 + rand() * 8;
+    const dr = distToRoad(graph, x, z);
+    if (dr > 1.5 && dr < 4.5 && clear(x, z, 1.5)) clump(reeds, x, z, 3 + Math.floor(rand() * 3), 0.3, 0.8, 1.4);
+  }
   // bamboo either side of the falls, in front of the boulders
   tries = 0;
   while (bamboo.length / 4 < maxBamboo && tries++ < 120) {

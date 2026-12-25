@@ -1350,7 +1350,10 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     let k = 0, tries = 0;
     while (k < n && tries < n * 6) {
       tries++;
-      const x = -23 + rand() * 46, z = -21 + rand() * 42;
+      // (one blade in sixteen goes to the corridor north-west of the fort that
+      // leads to the pond stop, outside the main field)
+      const cor = rand() < 1 / 16;
+      const x = cor ? -13 + rand() * 17 : -23 + rand() * 46, z = cor ? -26 + rand() * 8 : -21 + rand() * 42;
       if (inWater(x, z, 0.7)) continue;
       if (heightAt(x, z - 0.4) - heightAt(x, z + 0.4) > 0.9) continue;   // cliff face
       if (obstacles.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r * 0.9) ** 2)) continue;
