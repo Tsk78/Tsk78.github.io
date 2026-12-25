@@ -304,12 +304,13 @@ const CAM1 = { dist: 6.3, distP: 7.5, pitch: 9, pitchP: 11, lookY: 1.45, ahead: 
 const chase = { R: 8, pitch: 0.5, ahead: 1, pivot: new THREE.Vector3(), sw: 0, shot: null, shotT: 0, dollyT: 0, lead: 0,
   fov: 40, sx: 0.5, sy: 0.5,
   altYaw: 0, altLift: 0, altH: 1, swingLift: 0, choice: 0, okT: 0, badT: 0, searchT: 0 };   // alt*: the clear spot in use (see findClearTarget)
+let cardTop = 0;   // where the project card starts, px from the top (see measureCard)
 function chaseParams() {
   const lc = V2 ? CONFIG.look2.cam : CAM1, P = innerWidth < innerHeight, w = chase.sw;
   const s = w > 0 && chase.shot !== null ? shotFor(chase.shot, P) : null;
   const mix = (a, b) => (s && b !== undefined ? a + (b - a) * w : a);
   const scr = (P ? lc.screenP : lc.screen) || [0.5, 0.5];
-  const dolly = 1 - (1 - (lc.dolly ?? 1)) * easeIO(chase.dollyT);
+  const dolly = 1 - (1 - ((P ? lc.dollyP : lc.dolly) ?? 1)) * easeIO(chase.dollyT);
   chase.R = mix(P ? lc.distP : lc.dist, s && s.dist) * dolly;
   chase.pitch = THREE.MathUtils.degToRad(mix(P ? lc.pitchP : lc.pitch, s && s.pitch));
   chase.fov = mix(fovFor(), s && s.fov);
@@ -319,6 +320,13 @@ function chaseParams() {
   const ld = (lc.lead || 0) * (P ? 0.5 : 1), sxM = P ? 0.38 : 0.3;
   chase.sx = THREE.MathUtils.clamp(mix(scr[0], s && s.screen[0]) - ld * chase.lead * (1 - w), sxM, 1 - sxM);
   chase.sy = mix(scr[1], s && s.screen[1]);
+  // portrait: the open card fills the bottom of the screen, so as the camera
+  // dollies in he moves up until his feet stand just above the card
+  if (P && cardTop > 0 && chase.dollyT > 0) {
+    const feet = 1.12 * mix(lc.lookY, s && s.lookY) * Math.cos(chase.pitch) / (2 * Math.tan(THREE.MathUtils.degToRad(chase.fov) / 2) * chase.R);
+    const sy = (cardTop - 14) / innerHeight - feet;
+    chase.sy += (Math.min(chase.sy, sy) - chase.sy) * easeIO(chase.dollyT);
+  }
   const k = knight.group.position;
   chase.pivot.set(k.x, k.y + mix(lc.lookY, s && s.lookY), k.z);
 }
@@ -958,6 +966,9 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
+const measureCard = () => { cardTop = panel.offsetTop; };   // (offsetTop leaves out the card's slide-in transform)
+new ResizeObserver(measureCard).observe(panel);
+addEventListener('resize', measureCard);
 // each card has an address (js/route.js); Back and Forward close and reopen it
 const PAGE_TITLE = document.title;
 const route = createRoute({
@@ -994,7 +1005,7 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
   pEls['p-desc'].textContent = p.desc;
   pEls['p-tags'].replaceChildren(...p.tags.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
   pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
-  panel.inert = false; panel.classList.add('open');
+  panel.inert = false; panel.classList.add('open'); measureCard();
   sound.chime();
   // a small shower of gold digits over the knight as the stop opens
   if (V2 && knight) bursts.burst(tmpB.set(knight.group.position.x, knight.group.position.y + 2.1, knight.group.position.z), { n: 60, speed: 2.6, up: 2.4, sparks: 0.25, size: 0.12, life: 1.5 });
