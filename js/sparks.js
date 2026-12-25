@@ -160,16 +160,25 @@ export class GlyphBursts {
 
 // ------------------------------------------------------------ lantern halos
 // A small warm core at each flame; lamp is the shared 0..1 'lamps on' value.
-export function lanternHalos(points, lamp) {
+// A lantern can be marked waiting (userData.mark(i, 0)): it burns a little low
+// and breathes, 0.25 Hz, until marked read (1). Never more than a third under
+// full, so the frame keeps its key light. column: 40 extra motes that rise as
+// glyphs over one spot (userData.column) in the map view; they are part of the
+// dust's draw, so they cost no draw call.
+export function lanternHalos(points, lamp, { column = false } = {}) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap((p) => [p.x, p.y, p.z]), 3));
   g.setAttribute('aPh', new THREE.Float32BufferAttribute(points.map((_, i) => i * 2.1), 1));
+  const lit = new THREE.Float32BufferAttribute(points.map(() => 1), 1), want = points.map(() => 1);
+  g.setAttribute('aLit', lit);
+  const uBreath = { value: 1 }, uCol = { value: new THREE.Vector4(0, 0, 0, 0) };
   const uTime = { value: 0 };
   const pts = new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { uLamp: lamp, uTime, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen, uPx: { value: 1 } },
-    vertexShader: /* glsl */`attribute float aPh; uniform float uTime, uLamp, uPx; varying float vF;
+    uniforms: { uLamp: lamp, uTime, uBreath, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen, uPx: { value: 1 } },
+    vertexShader: /* glsl */`attribute float aPh, aLit; uniform float uTime, uLamp, uPx, uBreath; varying float vF;
       void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vF = uLamp * (0.9 + 0.06 * sin(uTime * 7.0 + aPh * 2.0) + 0.04 * sin(uTime * 13.0 + aPh));
+        vF *= mix(0.8 + 0.13 * uBreath * sin(uTime * 1.5708 + aPh), 1.0, aLit);
         // the halo stays a few pixels across however far the lantern is, and
         // a lantern right by the lens dims and stops growing (it filled the frame)
         vF *= mix(0.4, 1.0, smoothstep(1.2, 4.0, -mv.z));
@@ -189,13 +198,22 @@ export function lanternHalos(points, lamp) {
   // the pool, so the light reads as air with something in it
   const D = 12, dp = [], dr = [];
   points.forEach((p, i) => { for (let k = 0; k < D; k++) { dp.push(p.x, p.y, p.z); dr.push(Math.random(), Math.random(), Math.random(), i * 2.1); } });
+  if (column) for (let k = 0; k < 40; k++) { dp.push(0, 0, 0); dr.push(Math.random(), k / 40, Math.random(), -1); }
   const dg = new THREE.BufferGeometry();
   dg.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
   dg.setAttribute('aR', new THREE.Float32BufferAttribute(dr, 4));
   const dust = new THREE.Points(dg, new THREE.ShaderMaterial({
-    uniforms: { uLamp: lamp, uTime, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen, uPx: pts.material.uniforms.uPx },
-    vertexShader: /* glsl */`attribute vec4 aR; uniform float uTime, uLamp, uPx; varying float vF;
+    uniforms: { uLamp: lamp, uTime, uCol, uBreath, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen, uPx: pts.material.uniforms.uPx },
+    vertexShader: /* glsl */`attribute vec4 aR; uniform float uTime, uLamp, uPx, uBreath; uniform vec4 uCol; varying float vF, vG;
       void main() {
+        vG = step(aR.w, -0.5);
+        if (vG > 0.5) {   // the column over the next stop
+          if (uCol.w < 0.5) { vF = 0.0; gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; return; }
+          float h = fract(aR.y + uTime * 0.05 * uBreath), an = aR.x * 6.2832;
+          vec4 mc = modelViewMatrix * vec4(uCol.xyz + vec3(cos(an) * 0.3 * aR.z, 1.6 + h * 7.0, sin(an) * 0.3 * aR.z), 1.0);
+          vF = 0.95 * smoothstep(0.0, 0.1, h) * (1.0 - h); gl_PointSize = uPx * clamp(300.0 / -mc.z, 6.0, 11.0);
+          gl_Position = projectionMatrix * mc; return;
+        }
         float a = aR.x * 6.2832 + uTime * (0.15 + 0.2 * aR.y), r = 0.25 + 0.85 * aR.z;
         float y = fract(aR.y + uTime * (0.025 + 0.03 * aR.x));            // rises, then starts again at the bottom
         vec3 p = position + vec3(cos(a) * r, -1.1 + y * 1.9, sin(a) * r);
@@ -203,14 +221,23 @@ export function lanternHalos(points, lamp) {
         vF = uLamp * smoothstep(0.0, 0.15, y) * (1.0 - smoothstep(0.75, 1.0, y)) * (1.0 - smoothstep(0.6, 1.1, r)) * (0.6 + 0.4 * sin(uTime * 3.0 + aR.w + aR.x * 9.0));
         gl_PointSize = uPx * clamp(9.0 / -mv.z, 1.5, 3.5);
         gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: DEPTH_GLSL + /* glsl */`varying float vF;
+    fragmentShader: DEPTH_GLSL + /* glsl */`varying float vF, vG;
       void main() { if (vF < 0.02 || gHidden()) discard;
+        if (vG > 0.5) { vec2 q = abs(gl_PointCoord - 0.5); if (min(q.x, q.y) > 0.09) discard; gl_FragColor = vec4(${glsl('gold', 1.0)} * vF, 1.0); return; }   // a '+'
         float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
         gl_FragColor = vec4(${glsl('amber', 0.9)} * (1.0 - d * d) * vF, 1.0); }`,
     transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   dust.frustumCulled = false; dust.userData.raw = true;
   pts.add(dust);
-  pts.userData.tick = (t, px) => { uTime.value = t; pts.material.uniforms.uPx.value = px; };
+  pts.userData.tick = (t, px, still = false) => {
+    uTime.value = t; pts.material.uniforms.uPx.value = px; uBreath.value = still ? 0 : 1;
+    for (let i = 0; i < want.length; i++) if (lit.array[i] !== want[i]) {   // (only while one is changing)
+      const d = want[i] - lit.array[i]; lit.array[i] = Math.abs(d) < 0.01 ? want[i] : lit.array[i] + d * 0.08; lit.needsUpdate = true;
+    }
+  };
+  pts.userData.mark = (i, v) => { want[i] = v; };
+  pts.userData.points = points;
+  pts.userData.column = (p) => { if (p) uCol.value.set(p.x, p.y, p.z, 1); else uCol.value.w = 0; };
   return pts;
 }

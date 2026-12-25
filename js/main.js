@@ -1111,7 +1111,7 @@ function askForget(on) { forgetAsk.hidden = !on; forgetBtn.hidden = on; }
 forgetBtn.addEventListener('click', () => { forgetYes.textContent = visited.size === 1 ? 'Forget 1 stamp' : `Forget ${visited.size} stamps`; askForget(true); document.getElementById('btn-forget-no').focus(); });
 document.getElementById('btn-forget-no').addEventListener('click', () => { askForget(false); forgetBtn.focus(); });
 forgetYes.addEventListener('click', () => {
-  visited.clear(); guide.said.clear(); guide.done = 0;
+  visited.clear(); guide.said.clear(); guide.done = 0; markLamps();
   try { localStorage.removeItem(VISIT_KEY); } catch (e) { /* storage blocked */ }
   askForget(false); forgetBtn.hidden = true; forgetSaid.textContent = 'Forgotten. The book is blank.';
   document.getElementById('satchel-title').focus();
@@ -1311,6 +1311,19 @@ function markVisited(p) {
   visited.add(p.id);
   try { localStorage.setItem(VISIT_KEY, JSON.stringify([...visited])); } catch (e) { /* storage blocked */ }
   guide.cheer = 1.6;
+  markLamps();
+}
+// the lantern nearest each stop shows what the stamp book says in words:
+// low and breathing while its card is unread, steady once it is read
+const _lampAt = new THREE.Vector3();
+function markLamps() {
+  const H = world?.env.halos?.userData; if (!H) return;
+  for (const p of PROJECTS) {
+    const N = NODES[p.node];
+    let best = 0, bd = Infinity;
+    H.points.forEach((q, i) => { const d = Math.hypot(q.x - N.x, q.z - N.z); if (d < bd) { bd = d; best = i; } });
+    H.mark(best, visited.has(p.id) ? 1 : 0);
+  }
 }
 const nextProject = () => PROJECTS.find((p) => !visited.has(p.id)) || null;
 const guide = (window.__guide = { said: new Set(), now: '', up: 0, idle: 0, cheer: 0, done: 0 });
@@ -1571,7 +1584,8 @@ async function boot() {
     scene.updateMatrixWorld(true);
     // (the flames keep their real, HDR colour through the ASCII pass instead of being printed with glyphs)
     scene.traverse((o) => { if (o.isMesh && o.material === world.env.flameMat) { o.userData.clear = true; flames.push(o.getWorldPosition(new THREE.Vector3())); } });
-    if (flames.length) fxPass.scene.add(world.env.halos = lanternHalos(flames, world.env.lamp));
+    if (flames.length) fxPass.scene.add(world.env.halos = lanternHalos(flames, world.env.lamp, { column: !CONFIG.mobile }));
+    markLamps();
   }
   // landmarks (the project buildings) get them too; their materials are shared
   // with the other buildings, which then match
@@ -1742,7 +1756,11 @@ function frame(now) {
   if (reduceMotion) world.update(0, 0); else world.update(dt, state.t);
   introFx.update(dt, state.t, camera);
   bursts.update(reduceMotion ? 1 : dt);
-  if (world.env.halos) world.env.halos.userData.tick(state.t, renderer.getPixelRatio());
+  if (world.env.halos) {
+    const H = world.env.halos.userData, next = cam.map && !CONFIG.mobile && nextProject();
+    H.tick(state.t, renderer.getPixelRatio(), reduceMotion);
+    H.column(next ? _lampAt.set(NODES[next.node].x, heightAt(NODES[next.node].x, NODES[next.node].z), NODES[next.node].z) : null);   // desktop map: a thin rise of glyphs over the next stop
+  }
   sound.update(dt, {
     riverDist: Math.max(0, Math.abs(knight.pos.x - riverX(knight.pos.y)) - RIVER_HW),
     night: SHARED.uNight.value, rain: Math.min(1, SHARED.uRain.value * 2.2),
