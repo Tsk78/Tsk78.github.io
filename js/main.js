@@ -388,6 +388,29 @@ function punchNow(dt) {
   const a = 0.18, x = punch.t;   // in over the first 18%, out on an ease
   return punch.deg * (x < a ? Math.sin((x / a) * Math.PI / 2) : 1 - easeIO((x - a) / (1 - a)));
 }
+// Between the near and the map view the camera travels round him: distance,
+// angles, lens and his place on screen all ease together, so he stays in the
+// picture. 0.6 s, longer when it has far to turn (at most ~2.5 degrees a frame).
+const view = { look: new THREE.Vector3(), sx: 0.5, sy: 0.5, fov: 40, t: 1, dur: 0.6, snap: false, from: null };
+const _vo = new THREE.Vector3();
+// a view as angles and distance from its look point, and that point from him
+function viewParts(pos, v) {
+  _vo.subVectors(pos, v.look);
+  const r = _vo.length() || 1;
+  return { yaw: Math.atan2(_vo.x, _vo.z), el: Math.asin(_vo.y / r), r, rel: v.look.clone().sub(knight.group.position), sx: v.sx, sy: v.sy, fov: v.fov };
+}
+function blendView(dt) {
+  const a = view.from, b = viewParts(camera.position, view), turn = angleTo(a.yaw, b.yaw);
+  if (view.t === 0) view.dur = Math.max(0.6, THREE.MathUtils.radToDeg(Math.hypot(turn, b.el - a.el)) * 1.5 / 140);
+  view.t = Math.min(1, view.t + dt / view.dur);
+  const u = view.t * view.t * (3 - 2 * view.t), mix = (p, q) => p + (q - p) * u;
+  const yaw = a.yaw + turn * u, el = mix(a.el, b.el), r = mix(a.r, b.r);
+  view.look.copy(a.rel).lerp(b.rel, u).add(knight.group.position);
+  view.sx = mix(a.sx, b.sx); view.sy = mix(a.sy, b.sy); view.fov = mix(a.fov, b.fov);
+  const p = camera.position.set(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(r).add(view.look);
+  p.y = Math.max(p.y, heightAt(p.x, p.z) + 0.8);
+  if (mist) mist.uniforms.uAmt.value = cam.map ? 1 - u : u;   // from above the mist would grey out the whole map
+}
 // One frame of the explore camera: target, eased rig, collision, the aim at
 // the off-centre screen point, lens (shot FOV + punch) and handheld drift.
 let driftT = Math.random() * 100;
@@ -395,7 +418,9 @@ function exploreCamera(dt) {
   updateCamYaw(dt);
   findClearTarget(dt);
   followTargets(tmpP, tmpL);
-  const k = Math.min(1, dt * 3.2);
+  const fresh = view.snap; view.snap = false;   // the other view was just chosen: start settled, blendView does the move
+  if (fresh) { camPos.copy(tmpP); camLook.copy(tmpL); camRig.on = false; clampLen = Infinity; clampLift = 0; }
+  const k = Math.min(1, dt * (cam.map ? 6 : 3.2));
   camLook.lerp(tmpL, k);
   // portrait: the frame is only ~3 m wide where he stands, so the eased aim
   // may trail him by at most 0.3 m (at a walk it would lag ~1 m, a third of
@@ -405,10 +430,13 @@ function exploreCamera(dt) {
   if (!cam.map) keepCameraClear(camPos, dt);   // (the map view looks down from above: no pull-ins beside buildings)
   camera.position.copy(camPos);
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 0.9); }
-  if (cam.map) { camera.lookAt(camLook); return; }
-  const fov = chase.fov + punchNow(dt);
+  Object.assign(view, cam.map ? { sx: 0.5, sy: 0.5, fov: fovFor() } : { sx: chase.sx, sy: chase.sy, fov: chase.fov });
+  view.look.copy(camLook);
+  if (view.t < 1) blendView(dt);
+  const fov = view.fov + (cam.map ? 0 : punchNow(dt));
   if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  camera.lookAt(aimAt(camera.position, camLook, chase.sx, chase.sy, fov, tmpA));
+  camera.lookAt(aimAt(camera.position, view.look, view.sx, view.sy, fov, tmpA));
+  if (cam.map) return;
   const lc = CONFIG.look2.cam;
   if (V2 && !reduceMotion && lc.drift) {   // handheld: two slow incommensurate sways, a quarter of a degree
     driftT += dt;
@@ -835,10 +863,11 @@ function standAt(n) {
 
 // ------------------------------------------------------------ view toggle
 function setView(map) {
+  if (map === cam.map) return;
   cam.map = map;
-  if (mist) mist.uniforms.uAmt.value = map ? 0 : 1;   // from above the mist would grey out the whole map
-  camera.fov = fovFor();
-  camera.updateProjectionMatrix();
+  if (state.mode === 'explore' && !reduceMotion) { view.from = viewParts(camera.position, view); view.t = 0; }
+  else { view.t = 1; if (mist) mist.uniforms.uAmt.value = map ? 0 : 1; }   // a cut
+  view.snap = true;
 }
 
 // ------------------------------------------------------------ input
