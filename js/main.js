@@ -33,7 +33,22 @@ const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
 const loaderEl = document.getElementById('loader');
 const barEl = document.getElementById('loader-bar');
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// "still" or "full" from the satchel, else what the system asks for. The CSS
+// follows the same choice through html.still / html.moving.
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } } };
+const MOTION_KEY = 'tsk78-motion', KEYS_KEY = 'tsk78-keys';
+const wantsStill = matchMedia('(prefers-reduced-motion: reduce)');
+let reduceMotion = false;
+function setMotion(still, save = true) {
+  reduceMotion = still;
+  document.documentElement.classList.toggle('still', still);
+  document.documentElement.classList.toggle('moving', !still);
+  if (save) store.set(MOTION_KEY, still ? 'still' : 'full');
+}
+{ const m = store.get(MOTION_KEY); setMotion(m ? m === 'still' : wantsStill.matches, false); }
+wantsStill.addEventListener('change', () => { if (!store.get(MOTION_KEY)) setMotion(wantsStill.matches, false); });
+let letterKeys = store.get(KEYS_KEY) !== 'off';   // off: V, 1 to 6, WASD and QE do nothing (WCAG 2.1.4)
+document.documentElement.classList.toggle('no-letters', !letterKeys);
 
 THREE.Cache.enabled = true;       // the KayKit models share one texture: fetch it once
 
@@ -678,7 +693,7 @@ function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('sho
 // updateReach and updateGuide, and placeLabel keeps them off him and the nav.
 let hintUntil = 0;
 function oneLine() {
-  const line = toastEl.textContent ? 'trip' : state.mode === 'intro' ? 'skip' : state.openStop !== null ? 'card' : performance.now() < hintUntil ? 'hint' : 'load';
+  const line = toastEl.textContent ? 'trip' : document.body.classList.contains('playing') ? 'skip' : state.openStop !== null ? 'card' : performance.now() < hintUntil ? 'hint' : 'load';
   if (document.body.dataset.line !== line) document.body.dataset.line = line;
 }
 // for screen readers: a card that opened without taking focus is said once
@@ -764,15 +779,12 @@ function standAt(n) {
 }
 
 // ------------------------------------------------------------ view toggle
-const viewBtn = document.getElementById('btn-view');
 function setView(map) {
   cam.map = map;
   if (mist) mist.uniforms.uAmt.value = map ? 0 : 1;   // from above the mist would grey out the whole map
   camera.fov = fovFor();
   camera.updateProjectionMatrix();
-  if (viewBtn) { viewBtn.textContent = map ? 'Map' : 'Near'; viewBtn.setAttribute('aria-pressed', String(map)); }
 }
-if (viewBtn) viewBtn.addEventListener('click', () => setView(!cam.map));
 
 // ------------------------------------------------------------ input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -804,6 +816,7 @@ const ORBIT_KEYS = new Set(['KeyQ', 'KeyE']);
 const KEY_CODE = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', e: 'KeyE', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight' };
 const codeOf = (e) => e.code || KEY_CODE[(e.key || '').toLowerCase()] || '';   // (some phone keyboards send no code)
 addEventListener('keydown', (e) => {
+  if (satchel.open) return;
   if (e.target.closest && e.target.closest('input, textarea, select, #simple')) return;
   if (!document.getElementById('simple').hidden) return;
   const onControl = e.target.closest && e.target.closest('button, a, input, .menu');
@@ -811,6 +824,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase(), code = codeOf(e);
   // (a focused HUD button doesn't swallow them: after a click the focus stays on
   // the button, and the arrows used to do nothing until something else was clicked)
+  if (!letterKeys && e.key.length === 1 && !e.key.startsWith(' ')) return;
   const inMenu = e.target.closest && e.target.closest('.menu, [role="menu"]');
   if ((MOVE_KEYS[code] || ORBIT_KEYS.has(code)) && !inMenu && !e.metaKey && !e.ctrlKey && !e.altKey) { held.add(code); e.preventDefault(); return; }
   if (k === 'v' && !onControl) { setView(!cam.map); return; }
@@ -980,43 +994,56 @@ menuBtn.addEventListener('click', () => toggleMenu());
 addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) toggleMenu(false); });
 // any other HUD control closes it too (keyboard or touch, not only a pointer press)
 document.querySelector('.hud').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== menuBtn && !menu.contains(b) && !menu.hidden) toggleMenu(false); }, true);
-document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); travelTo(PROJECTS[0]); });
-const timeBtn = document.getElementById('btn-time');
-const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
-function setTimeLabel() {
-  if (!dayNight) return;
-  const cycling = dayNight.mode === 'auto' || dayNight.mode === 'hold';
-  timeBtn.textContent = cycling ? `${dayNight.label}` : dayNight.mode;
-  timeBtn.title = cycling ? 'Time: following the day/night cycle (click to choose)' : 'Time: fixed (click to change)';
-  timeBtn.setAttribute('aria-label', `Time of day: ${timeBtn.textContent}${cycling ? ', cycling' : ''}`);
-}
-timeBtn.addEventListener('click', () => {
-  const i = TIME_MODES.indexOf(dayNight.mode);
-  dayNight.setMode(TIME_MODES[(i + 1) % TIME_MODES.length]);
-  timeBtn.classList.toggle('fixed', dayNight.mode !== 'auto');
-  setTimeLabel();
-});
-setInterval(setTimeLabel, 1000);
+
+// ------------------------------------------------------------ satchel
+// Everything that isn't a project: a native dialog, so focus, Esc and the
+// inert page behind it come from the browser. Each row is a radio group.
+const satchel = document.getElementById('satchel'), satchelBtn = document.getElementById('btn-satchel');
 const sound = new Ambience();
-const soundBtn = document.getElementById('btn-sound');
-function showSound() { soundBtn.setAttribute('aria-pressed', String(sound.wanted)); soundBtn.querySelector('.lbl').textContent = sound.wanted ? ' On' : ' Off'; }
-soundBtn.addEventListener('click', () => { sound.setOn(!sound.wanted); showSound(); });
 // a saved "on" can only start after the visitor's first click or key
 if (sound.wanted) {
-  const resume = () => { sound.setOn(true); removeEventListener('pointerdown', resume); removeEventListener('keydown', resume); };
+  const resume = () => { sound.setOn(sound.wanted); removeEventListener('pointerdown', resume); removeEventListener('keydown', resume); };
   addEventListener('pointerdown', resume); addEventListener('keydown', resume);
 }
-showSound();
-const themeBtn = document.getElementById('btn-theme');
 function setTheme(mono) {
   ascii.mat.uniforms.uMono.value = mono ? 1 : 0;
-  themeBtn.textContent = mono ? 'Amber' : 'Colour';
-  themeBtn.setAttribute('aria-pressed', String(mono));
-  try { localStorage.setItem('tsk78-theme', mono ? 'amber' : 'colour'); } catch (e) { /* storage blocked */ }
+  store.set('tsk78-theme', mono ? 'amber' : 'colour');
 }
-themeBtn.addEventListener('click', () => setTheme(!ascii.mat.uniforms.uMono.value));
-try { setTheme(localStorage.getItem('tsk78-theme') === 'amber'); } catch (e) { setTheme(false); }
-
+setTheme(store.get('tsk78-theme') === 'amber');
+const SETTINGS = {
+  view: { get: () => (cam.map ? 'map' : 'near'), set: (v) => setView(v === 'map') },
+  time: { get: () => (!dayNight || dayNight.mode === 'hold' ? 'auto' : dayNight.mode), set: (v) => dayNight?.setMode(v) },
+  sound: { get: () => (sound.wanted ? 'on' : 'off'), set: (v) => sound.setOn(v === 'on') },
+  ink: { get: () => (ascii.mat.uniforms.uMono.value ? 'amber' : 'colour'), set: (v) => setTheme(v === 'amber') },
+  motion: { get: () => (reduceMotion ? 'still' : 'full'), set: (v) => { setMotion(v === 'still'); if (reduceMotion && dayNight?.mode === 'auto') dayNight.setMode(dayNight.label); } },
+  keys: { get: () => (letterKeys ? 'on' : 'off'), set: (v) => { letterKeys = v === 'on'; store.set(KEYS_KEY, v); held.clear(); document.documentElement.classList.toggle('no-letters', !letterKeys); } },
+};
+function fillSatchel() {
+  for (const k in SETTINGS) for (const i of satchel.querySelectorAll(`[name="s-${k}"]`)) i.checked = i.value === SETTINGS[k].get();
+  askForget(false); forgetSaid.textContent = '';
+  forgetBtn.hidden = !visited.size;
+}
+satchel.addEventListener('change', (e) => SETTINGS[e.target.name.slice(2)]?.set(e.target.value));
+satchelBtn.addEventListener('click', () => {
+  if (state.mode === 'intro') skipIntro();
+  if (state.mode !== 'explore') return;
+  held.clear(); fillSatchel(); satchel.showModal(); document.getElementById('satchel-title').focus();
+});
+document.getElementById('satchel-close').addEventListener('click', () => satchel.close());
+satchel.addEventListener('click', (e) => { if (e.target === satchel) satchel.close(); });   // (the dark round it)
+document.getElementById('btn-about').addEventListener('click', () => { satchel.close(); satchelBtn.focus(); travelTo(PROJECTS[0]); });
+// forgetting asks once, and clears only the stamps
+const forgetBtn = document.getElementById('btn-forget'), forgetAsk = document.getElementById('s-forget-ask'), forgetSaid = document.getElementById('s-forget-said');
+const forgetYes = document.getElementById('btn-forget-yes');
+function askForget(on) { forgetAsk.hidden = !on; forgetBtn.hidden = on; }
+forgetBtn.addEventListener('click', () => { forgetYes.textContent = visited.size === 1 ? 'Forget 1 stamp' : `Forget ${visited.size} stamps`; askForget(true); document.getElementById('btn-forget-no').focus(); });
+document.getElementById('btn-forget-no').addEventListener('click', () => { askForget(false); forgetBtn.focus(); });
+forgetYes.addEventListener('click', () => {
+  visited.clear(); guide.said.clear(); guide.done = 0;
+  try { localStorage.removeItem(VISIT_KEY); } catch (e) { /* storage blocked */ }
+  askForget(false); forgetBtn.hidden = true; forgetSaid.textContent = 'Forgotten. The book is blank.';
+  document.getElementById('satchel-title').focus();
+});
 
 // ------------------------------------------------------------ intro
 // He lies in the grass looking up at the visitor's own sky. We see what he
@@ -1491,18 +1518,16 @@ async function boot() {
   world.weather.onBolt = (d) => sound.thunder(d);
   const wq = { clear: 0.02, drizzle: 0.1, rain: 0.35, storm: 0.85 }[params.get('weather')];
   if (wq !== undefined) { world.weather.fixed = wq; world.weather.rain = wq; }
-  timeBtn.hidden = false;
   // ?time=day|dusk|night|dawn starts at that time, held
   const tq = (params.get('time') || '').toLowerCase();
   const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.752 }[tq];
-  if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
+  if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); }
   else {
     // opens at dusk (twilight just after sunset: afterglow, lamps lit); ?time=local uses the visitor's own clock instead.
     // Held still during the intro, then the cycle carries on from there.
     if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.752;
     dayNight.setMode('hold');
   }
-  setTimeLabel();
 
   // stone with the sword in it
   // the stone: a scanned boulder in the textured world, KayKit otherwise

@@ -1,5 +1,7 @@
 # VRMMO genre study and plan
 
+**Status, 25 December 2026:** the first batch (ideas 3, 1, 4, 2, 5) is built, one commit each. Two changes from the plan. Turning single keys off also turns off `WASD` and `Q`/`E`, because WCAG 2.1.4 counts them; the arrows still walk. Runemere keeps its own project emblems and marks the opened ones "read". Still to do by hand: timing on a real phone, and the ten-second test with a stranger.
+
 Research and plan only. No site code changes on this branch.
 
 **Recommendation.** Borrow the genre's structure and drop its look. The site already has a hero, a guide, a waking scene, landmarks and saved progress. What it lacks is the part of an RPG interface that helps you find things: a log that shows what is left, travel that takes a second, one menu, and addresses you can share. Build those first, on the main site.
