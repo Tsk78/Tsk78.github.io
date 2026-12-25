@@ -31,14 +31,16 @@ downstream. Each building is a project: walk up to it to open its card.
 - Click / tap the ground to walk; click a building to go to it
 - `WASD` or arrow keys walk (camera-relative), hold `Shift` to run; stop next to a
   building to open its card
-- The time-of-day button cycles Auto (a full day every 5 minutes), Day, Dusk,
-  Night and Dawn
-- Drag, or `Q` / `E`, turns the camera; `V` (or the `Near`/`Map` button) swaps the
+- Drag, or `Q` / `E`, turns the camera; `V` swaps the
   low chase camera for the high map view
 - Near a building with its card closed, a floating "Read" prompt appears over
   the knight: click or tap it, or press `Enter`, to open the card
-- `Projects` menu or keys `1`–`6` jump to a project, `Esc` closes a card
-- `Colour` / `Amber` switches the glyph palette
+- `Book` (the stamp book) or keys `1`–`6` take the lantern road straight to a
+  project, `Esc` closes its card. Read cards are stamped (`tsk78-visited`)
+- Each card has an address (`/#/keyglance`, see `slug` in `js/projects.js` and
+  `js/route.js`); Back closes it, and without WebGL it opens the plain list there
+- `Satchel` holds About and the settings: view, time of day (auto is a full day
+  every 5 minutes), sound, ink colour, motion, letter keys, and forgetting the stamps
 - Any click or key skips the intro
 
 ## Editing

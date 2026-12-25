@@ -13,6 +13,7 @@ import { Knight3D, walkHeight, makeSword, RIM, RONIN } from './knight.js';
 import { makeKatana } from './ronin.js';
 import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
+import { createRoute } from './route.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
@@ -32,7 +33,22 @@ const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('gl');
 const loaderEl = document.getElementById('loader');
 const barEl = document.getElementById('loader-bar');
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// "still" or "full" from the satchel, else what the system asks for. The CSS
+// follows the same choice through html.still / html.moving.
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } } };
+const MOTION_KEY = 'tsk78-motion', KEYS_KEY = 'tsk78-keys';
+const wantsStill = matchMedia('(prefers-reduced-motion: reduce)');
+let reduceMotion = false;
+function setMotion(still, save = true) {
+  reduceMotion = still;
+  document.documentElement.classList.toggle('still', still);
+  document.documentElement.classList.toggle('moving', !still);
+  if (save) store.set(MOTION_KEY, still ? 'still' : 'full');
+}
+{ const m = store.get(MOTION_KEY); setMotion(m ? m === 'still' : wantsStill.matches, false); }
+wantsStill.addEventListener('change', () => { if (!store.get(MOTION_KEY)) setMotion(wantsStill.matches, false); });
+let letterKeys = store.get(KEYS_KEY) !== 'off';   // off: V, 1 to 6, WASD and QE do nothing (WCAG 2.1.4)
+document.documentElement.classList.toggle('no-letters', !letterKeys);
 
 THREE.Cache.enabled = true;       // the KayKit models share one texture: fetch it once
 
@@ -402,6 +418,7 @@ window.__cam = {
   shots: SHOTS, chase, node12: [NODES[12].x, NODES[12].z], yaw(y) { cam.yaw = y; },
   hero: () => ({ ...heroRect() }),   // his box on screen, CSS px
   place(n, dx = 0, dz = 0) { cam.manual = false; cam.ease = 1; keyDwell = 0; knight.setPath([], true); state.pendingStop = null; knight.pos.set(NODES[n].x + dx, NODES[n].z + dz); knight.update(0); },
+  stand: () => canStand(knight.pos.x, knight.pos.y),   // is he clear of buildings and the river here?
   settle(sec = 4) { for (let t = 0; t < sec; t += 0.05) exploreCamera(0.05); },
   // walk him and run the camera for sec seconds without rendering, sampling
   // frame() every `every` seconds (e.g. after __goTo(0, 0, 12))
@@ -693,8 +710,9 @@ function pushOut(x, z) {
 function goTo(x, z, stopNode = null, fast = false) {
   const k = knight.pos;
   keyDwell = 0;
+  leaveRoad();
   state.pendingStop = stopNode;
-  if (!fast) { arriveFocus = false; toast(''); }
+  if (!fast) { arriveFocus = false; toast(''); route.cancelled(); }
   if (stopNode !== null) { x = NODES[stopNode].x; z = NODES[stopNode].z; }
   else {
     // clicked into the river: walk to the nearest road point instead
@@ -715,12 +733,26 @@ function goTo(x, z, stopNode = null, fast = false) {
   closePanel();
 }
 
-// picking a stop from the menu, keys or About: run there, then open its card
-// on arrival (with focus, since a control asked for it)
+// Following the pixie walks him there: he runs, then the card opens on
+// arrival (with focus, since a control asked for it). The menu, the keys and
+// the addresses take the lantern road instead (below).
 const toastEl = document.getElementById('toast');
-function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('show', !!text); }
+function toast(text) { toastEl.textContent = text; toastEl.classList.toggle('show', !!text); oneLine(); }
+// One voice at a time. Of the lines along the bottom (the trip under way, the
+// skip line, the key hints, the loading chip) only the first that has
+// something to say is shown, and none while a card is open; css reads data-line.
+// The floating labels (Read, the pixie's) follow the same order in
+// updateReach and updateGuide, and placeLabel keeps them off him and the nav.
+let hintUntil = 0;
+function oneLine() {
+  const line = toastEl.textContent ? 'trip' : document.body.classList.contains('playing') ? 'skip' : state.openStop !== null ? 'card' : performance.now() < hintUntil ? 'hint' : 'load';
+  if (document.body.dataset.line !== line) document.body.dataset.line = line;
+}
+// for screen readers: a card that opened without taking focus is said once
+const voiceEl = document.body.appendChild(Object.assign(document.createElement('p'), { className: 'vh' }));
+voiceEl.setAttribute('role', 'status');
 let arriveFocus = false, arriveReturn = null;
-function travelTo(p) {
+function walkTo(p) {
   const a = document.activeElement;
   arriveReturn = menu.contains(a) ? menuBtn : a;
   const N = NODES[p.node];
@@ -730,16 +762,81 @@ function travelTo(p) {
   toast(`Travelling to ${p.title}…`);
 }
 
+// The lantern road: ink is brushed in from both edges of the screen, a lamp
+// burns in it, and when it draws back he is standing at the stop. The world
+// behind is only cut (standAt): no extra render pass, just these DOM strokes.
+// A newer trip, a walk or Escape takes over from one under way (roadT).
+const road = document.createElement('div');
+road.className = 'road'; road.setAttribute('aria-hidden', 'true');
+const ROAD_ROWS = 10;
+road.innerHTML = Array.from({ length: ROAD_ROWS * 2 }, (_, i) => {
+  const left = i % 2 === 0, row = i >> 1;
+  const line = (k) => {   // ragged bristle ends, two lines to a stroke
+    const n = [7, 4, 9, 5, 8, 3, 6, 10, 4, 7][(row * 3 + k * 7 + (left ? 0 : 5)) % 10], t = '/'.repeat(n) + ' ' + '/'.repeat(n % 3 + 1) + (n > 6 ? '  /' : '');
+    return left ? t : [...t].reverse().join('');
+  };
+  return `<i class="${left ? 'l' : 'r'}" style="top:${row * 100 / ROAD_ROWS}%;--d:${(left ? row : ROAD_ROWS - 1 - row) * 11}ms"><b>${line(0)}\n${line(1)}</b></i>`;
+}).join('') + '<pre> _|_\n/ <b>*</b> \\\n\\___/</pre>';
+document.body.appendChild(road);
+const ROAD = { shut: 400, hold: 110, open: 380 };   // ms
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const nextFrame = () => new Promise((ok) => requestAnimationFrame(ok));
+let roadT = 0, onRoad = false;
+function leaveRoad() { roadT++; onRoad = false; road.classList.remove('shut', 'lit'); }
+async function travelTo(p) {
+  const a = document.activeElement, back = menu.contains(a) ? menuBtn : panel.contains(a) ? panelReturn : a;
+  const N = NODES[p.node], here = Math.hypot(knight.pos.x - N.x, knight.pos.y - N.z) < 1.2 && !knight.moving && !onRoad;
+  const my = ++roadT;
+  closePanel();
+  if (here) { openPanel(p, { returnTo: back }); return; }
+  onRoad = true;
+  state.pendingStop = null; arriveFocus = false;
+  toast(`Lantern road: ${p.title}`);
+  sound.clip('swish', { vol: 0.16, rate: 0.7, filter: -1800 });
+  if (!reduceMotion) {
+    road.classList.add('shut', 'lit');
+    await wait(ROAD.shut);
+    if (my !== roadT) return;
+  }
+  standAt(p.node);
+  if (!reduceMotion) {
+    await Promise.all([wait(ROAD.hold), nextFrame().then(nextFrame)]);   // the new place is drawn before the ink opens
+    if (my !== roadT) return;
+    road.classList.remove('shut');
+    await wait(ROAD.open);
+    if (my !== roadT) return;
+  }
+  leaveRoad();
+  toast('');
+  openPanel(p, { returnTo: back });
+}
+
+// put him at a stop at once, facing its landmark, with the camera already in
+// that stop's shot (SHOTS, world.js): no walk, no swing
+function standAt(n) {
+  const N = NODES[n], S = SHOTS[n] && shotFor(n, innerWidth < innerHeight);
+  state.pendingStop = null; marker.visible = false;
+  knight.cancelCut(); knight.setPath([]); knight.speed = 0;
+  knight.pos.set(N.x, N.z);
+  if (S) {
+    const dx = S.face[0] - N.x, dz = S.face[1] - N.z;
+    knight.yaw = Math.atan2(dx, dz);
+    cam.yaw = Math.atan2(dx, -dz) + THREE.MathUtils.degToRad(S.swing); cam.dragYaw = 0;
+    chase.shot = n; chase.shotT = 1; chase.dollyT = 0; chase.lead = 0;
+  }
+  knight.update(0);
+  camRig.on = false;
+  followTargets(camPos, camLook);
+  for (let i = 0; i < 16; i++) exploreCamera(0.05);   // let it find a clear view before anyone sees it
+}
+
 // ------------------------------------------------------------ view toggle
-const viewBtn = document.getElementById('btn-view');
 function setView(map) {
   cam.map = map;
   if (mist) mist.uniforms.uAmt.value = map ? 0 : 1;   // from above the mist would grey out the whole map
   camera.fov = fovFor();
   camera.updateProjectionMatrix();
-  if (viewBtn) { viewBtn.textContent = map ? 'Map' : 'Near'; viewBtn.setAttribute('aria-pressed', String(map)); }
 }
-if (viewBtn) viewBtn.addEventListener('click', () => setView(!cam.map));
 
 // ------------------------------------------------------------ input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -785,6 +882,7 @@ const ORBIT_KEYS = new Set(['KeyQ', 'KeyE']);
 const KEY_CODE = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', e: 'KeyE', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight' };
 const codeOf = (e) => e.code || KEY_CODE[(e.key || '').toLowerCase()] || '';   // (some phone keyboards send no code)
 addEventListener('keydown', (e) => {
+  if (satchel.open) return;
   if (e.target.closest && e.target.closest('input, textarea, select, #simple')) return;
   if (!document.getElementById('simple').hidden) return;
   const onControl = e.target.closest && e.target.closest('button, a, input, .menu');
@@ -792,10 +890,11 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase(), code = codeOf(e);
   // (a focused HUD button doesn't swallow them: after a click the focus stays on
   // the button, and the arrows used to do nothing until something else was clicked)
+  if (!letterKeys && e.key.length === 1 && !e.key.startsWith(' ')) return;
   const inMenu = e.target.closest && e.target.closest('.menu, [role="menu"]');
   if ((MOVE_KEYS[code] || ORBIT_KEYS.has(code)) && !inMenu && !e.metaKey && !e.ctrlKey && !e.altKey) { held.add(code); e.preventDefault(); return; }
   if (k === 'v' && !onControl) { setView(!cam.map); return; }
-  if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else closePanel(true); return; }
+  if (e.key === 'Escape') { if (!menu.hidden) { toggleMenu(false); menuBtn.focus(); } else if (onRoad) { leaveRoad(); toast(''); route.cancelled(); } else closePanel(true); return; }
   if (onControl) return;
   if (e.key === 'Enter' && reachP && state.mode === 'explore') { openPanel(reachP); return; }   // the floating prompt
   const p = PROJECTS.find((q) => q.key === e.key);
@@ -848,7 +947,7 @@ function readKeys() {
   knight.input.x = x; knight.input.z = z;
   knight.input.run = held.size > 0 && (window.__shift || false);
   if (x || z) {
-    if (!steering) { steering = true; state.pendingStop = null; arriveFocus = false; toast(''); closePanel(); marker.visible = false; }
+    if (!steering) { steering = true; leaveRoad(); state.pendingStop = null; arriveFocus = false; toast(''); route.cancelled(); closePanel(); marker.visible = false; }
   } else if (steering) {
     // released next to a building: open its card
     steering = false;
@@ -864,10 +963,37 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 const panel = document.getElementById('panel');
 const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
+// each card has an address (js/route.js); Back and Forward close and reopen it
+const PAGE_TITLE = document.title;
+const route = createRoute({
+  slugs: PROJECTS.map((p) => p.slug),
+  onRoute(slug) {
+    const p = PROJECTS.find((q) => q.slug === slug);
+    if (!p) { if (onRoad) { leaveRoad(); toast(''); } closePanel(true); return; }
+    if (state.mode === 'loading') return;
+    if (state.mode !== 'explore') skipIntro();
+    travelTo(p);
+  },
+});
+const copyEl = document.querySelector('#p-copy span');
+let copyT = 0;
+function setCopy(text) { clearTimeout(copyT); if (copyEl.textContent !== text) copyEl.textContent = text; }
+document.getElementById('p-copy').addEventListener('click', async () => {
+  const p = PROJECTS.find((q) => q.node === state.openStop); if (!p) return;
+  try { await navigator.clipboard.writeText(route.href(p.slug)); setCopy('Copied'); }
+  catch (e) { setCopy('Copy it from the address bar'); }   // (clipboard blocked: the address is this card's already)
+  copyT = setTimeout(() => setCopy('Copy link'), 2400);
+});
 function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
   if (!byKeys) keyDwell = 0;   // asked for, or walked to by a click: straight into the stop's shot
   state.openStop = p.node;
+  const stamp = document.getElementById('p-stamp');   // inked as the card is first read; already dry after that
+  stamp.textContent = p.mark; stamp.classList.toggle('fresh', !visited.has(p.id));
   markVisited(p);
+  route.opened(p.slug);
+  document.title = `${p.title} · Suraj Kumar (Tsk78)`;
+  setCopy('Copy link');
+  oneLine();
   pEls['p-landmark'].textContent = p.landmark;
   pEls['p-title'].textContent = p.title;
   pEls['p-desc'].textContent = p.desc;
@@ -884,12 +1010,16 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
     if (returnTo) panelReturn = returnTo;
     else if (!panel.contains(a)) panelReturn = menu.contains(a) ? menuBtn : a;
     pEls['p-title'].focus({ preventScroll: true });
-  }
+  } else voiceEl.textContent = `${p.landmark}: ${p.title}. Card open.`;
 }
 function closePanel(restore = false) {
   if (!panel.classList.contains('open')) return;
   const hadFocus = panel.contains(document.activeElement);
   state.openStop = null; panel.classList.remove('open'); panel.inert = true;
+  route.closed();
+  document.title = PAGE_TITLE;
+  voiceEl.textContent = '';
+  oneLine();
   if (hadFocus && document.activeElement && document.activeElement.blur) document.activeElement.blur();
   if (panelReturn === reachEl) updateReach();   // the prompt comes back first, so focus can return to it
   if ((restore || hadFocus) && panelReturn && panelReturn !== document.body && document.contains(panelReturn)) panelReturn.focus({ preventScroll: true });
@@ -899,57 +1029,93 @@ document.getElementById('p-close').addEventListener('click', () => closePanel(tr
 
 const menu = document.getElementById('menu');
 const menuBtn = document.getElementById('btn-projects');
-menu.replaceChildren(...PROJECTS.map((p) => {
-  const b = document.createElement('button');
-  b.type = 'button'; b.innerHTML = `<span class="k">${p.key}</span>${p.title}<small>${p.landmark}</small>`;
+// The stamp book: the six cards as a page of stamps. A stamp is inked once
+// its card has been read (the saved list, tsk78-visited).
+menu.innerHTML = `<p class="book-head"><strong id="book-title">The stamp book</strong><span id="book-count"></span></p>
+${PROJECTS.map((p) => `<button type="button" data-id="${p.id}"><span class="stamp" aria-hidden="true"></span><span class="book-t">${p.title}</span><small>${p.landmark}</small><span class="book-s"></span><span class="k" aria-hidden="true">${p.key}</span></button>`).join('')}
+<button type="button" class="book-list">Read it all as a plain list</button>`;
+const bookRows = [...menu.querySelectorAll('button[data-id]')];
+for (const b of bookRows) {
+  const p = PROJECTS.find((q) => q.id === b.dataset.id);
+  b.querySelector('.stamp').textContent = p.mark;
   b.addEventListener('click', () => { toggleMenu(false); if (state.mode !== 'explore') skipIntro(); travelTo(p); });
-  return b;
-}));
+}
+menu.querySelector('.book-list').addEventListener('click', () => { toggleMenu(false); menuBtn.focus(); window.showSimple(); });
+function fillBook() {
+  const next = nextProject();
+  document.getElementById('book-count').textContent = `${PROJECTS.filter((p) => visited.has(p.id)).length} of ${PROJECTS.length} read`;
+  for (const b of bookRows) {
+    const read = visited.has(b.dataset.id);
+    b.classList.toggle('read', read);
+    b.querySelector('.book-s').textContent = read ? 'read' : next?.id === b.dataset.id ? 'next' : '';
+  }
+}
+// up and down move between the rows, as in any list
+menu.addEventListener('keydown', (e) => {
+  const all = [...menu.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+  const to = { ArrowDown: (i + 1) % all.length, ArrowUp: (i - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault(); all[to].focus();
+});
 function toggleMenu(on = menu.hidden) {
+  if (on) fillBook();
   menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on));
   if (on) menu.querySelector('button')?.focus();
 }
 menuBtn.addEventListener('click', () => toggleMenu());
-addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) toggleMenu(false); });
+addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) toggleMenu(false); });
 // any other HUD control closes it too (keyboard or touch, not only a pointer press)
 document.querySelector('.hud').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== menuBtn && !menu.contains(b) && !menu.hidden) toggleMenu(false); }, true);
-document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); travelTo(PROJECTS[0]); });
-const timeBtn = document.getElementById('btn-time');
-const TIME_MODES = ['auto', 'Day', 'Dusk', 'Night', 'Dawn'];
-function setTimeLabel() {
-  if (!dayNight) return;
-  const cycling = dayNight.mode === 'auto' || dayNight.mode === 'hold';
-  timeBtn.textContent = cycling ? `${dayNight.label}` : dayNight.mode;
-  timeBtn.title = cycling ? 'Time: following the day/night cycle (click to choose)' : 'Time: fixed (click to change)';
-  timeBtn.setAttribute('aria-label', `Time of day: ${timeBtn.textContent}${cycling ? ', cycling' : ''}`);
-}
-timeBtn.addEventListener('click', () => {
-  const i = TIME_MODES.indexOf(dayNight.mode);
-  dayNight.setMode(TIME_MODES[(i + 1) % TIME_MODES.length]);
-  timeBtn.classList.toggle('fixed', dayNight.mode !== 'auto');
-  setTimeLabel();
-});
-setInterval(setTimeLabel, 1000);
+
+// ------------------------------------------------------------ satchel
+// Everything that isn't a project: a native dialog, so focus, Esc and the
+// inert page behind it come from the browser. Each row is a radio group.
+const satchel = document.getElementById('satchel'), satchelBtn = document.getElementById('btn-satchel');
 const sound = new Ambience();
-const soundBtn = document.getElementById('btn-sound');
-function showSound() { soundBtn.setAttribute('aria-pressed', String(sound.wanted)); soundBtn.querySelector('.lbl').textContent = sound.wanted ? ' On' : ' Off'; }
-soundBtn.addEventListener('click', () => { sound.setOn(!sound.wanted); showSound(); });
 // a saved "on" can only start after the visitor's first click or key
 if (sound.wanted) {
-  const resume = () => { sound.setOn(true); removeEventListener('pointerdown', resume); removeEventListener('keydown', resume); };
+  const resume = () => { sound.setOn(sound.wanted); removeEventListener('pointerdown', resume); removeEventListener('keydown', resume); };
   addEventListener('pointerdown', resume); addEventListener('keydown', resume);
 }
-showSound();
-const themeBtn = document.getElementById('btn-theme');
 function setTheme(mono) {
   ascii.mat.uniforms.uMono.value = mono ? 1 : 0;
-  themeBtn.textContent = mono ? 'Amber' : 'Colour';
-  themeBtn.setAttribute('aria-pressed', String(mono));
-  try { localStorage.setItem('tsk78-theme', mono ? 'amber' : 'colour'); } catch (e) { /* storage blocked */ }
+  store.set('tsk78-theme', mono ? 'amber' : 'colour');
 }
-themeBtn.addEventListener('click', () => setTheme(!ascii.mat.uniforms.uMono.value));
-try { setTheme(localStorage.getItem('tsk78-theme') === 'amber'); } catch (e) { setTheme(false); }
-
+setTheme(store.get('tsk78-theme') === 'amber');
+const SETTINGS = {
+  view: { get: () => (cam.map ? 'map' : 'near'), set: (v) => setView(v === 'map') },
+  time: { get: () => (!dayNight || dayNight.mode === 'hold' ? 'auto' : dayNight.mode), set: (v) => dayNight?.setMode(v) },
+  sound: { get: () => (sound.wanted ? 'on' : 'off'), set: (v) => sound.setOn(v === 'on') },
+  ink: { get: () => (ascii.mat.uniforms.uMono.value ? 'amber' : 'colour'), set: (v) => setTheme(v === 'amber') },
+  motion: { get: () => (reduceMotion ? 'still' : 'full'), set: (v) => { setMotion(v === 'still'); if (reduceMotion && dayNight?.mode === 'auto') dayNight.setMode(dayNight.label); } },
+  keys: { get: () => (letterKeys ? 'on' : 'off'), set: (v) => { letterKeys = v === 'on'; store.set(KEYS_KEY, v); held.clear(); document.documentElement.classList.toggle('no-letters', !letterKeys); } },
+};
+function fillSatchel() {
+  for (const k in SETTINGS) for (const i of satchel.querySelectorAll(`[name="s-${k}"]`)) i.checked = i.value === SETTINGS[k].get();
+  askForget(false); forgetSaid.textContent = '';
+  forgetBtn.hidden = !visited.size;
+}
+satchel.addEventListener('change', (e) => SETTINGS[e.target.name.slice(2)]?.set(e.target.value));
+satchelBtn.addEventListener('click', () => {
+  if (state.mode === 'intro') skipIntro();
+  if (state.mode !== 'explore') return;
+  held.clear(); fillSatchel(); satchel.showModal(); document.getElementById('satchel-title').focus();
+});
+document.getElementById('satchel-close').addEventListener('click', () => satchel.close());
+satchel.addEventListener('click', (e) => { if (e.target === satchel) satchel.close(); });   // (the dark round it)
+document.getElementById('btn-about').addEventListener('click', () => { satchel.close(); satchelBtn.focus(); travelTo(PROJECTS[0]); });
+// forgetting asks once, and clears only the stamps
+const forgetBtn = document.getElementById('btn-forget'), forgetAsk = document.getElementById('s-forget-ask'), forgetSaid = document.getElementById('s-forget-said');
+const forgetYes = document.getElementById('btn-forget-yes');
+function askForget(on) { forgetAsk.hidden = !on; forgetBtn.hidden = on; }
+forgetBtn.addEventListener('click', () => { forgetYes.textContent = visited.size === 1 ? 'Forget 1 stamp' : `Forget ${visited.size} stamps`; askForget(true); document.getElementById('btn-forget-no').focus(); });
+document.getElementById('btn-forget-no').addEventListener('click', () => { askForget(false); forgetBtn.focus(); });
+forgetYes.addEventListener('click', () => {
+  visited.clear(); guide.said.clear(); guide.done = 0;
+  try { localStorage.removeItem(VISIT_KEY); } catch (e) { /* storage blocked */ }
+  askForget(false); forgetBtn.hidden = true; forgetSaid.textContent = 'Forgotten. The book is blank.';
+  document.getElementById('satchel-title').focus();
+});
 
 // ------------------------------------------------------------ intro
 // He lies in the grass looking up at the visitor's own sky. We see what he
@@ -1014,6 +1180,7 @@ function startIntro(t0 = 0) {
   aimSky();
   introFx.start({ variant: dayNight.label, at: LIE, hilt: HILT() });
   document.body.classList.add('intro', 'playing');
+  oneLine();
   if (FREEZE) window.__intro = { knight, stoneSword, STONE_POS, T, state, shotAt, step: (h) => { updateIntro(h); knight.update(h); updateIntroTrail(h); } };   // for inspecting frozen frames
 }
 // the blade's ribbon trail (js/trail.js, as in the draw-and-cut) follows the
@@ -1039,6 +1206,8 @@ function swordToBack() { knight.handSword.visible = false; knight.backSword.visi
 function showHud() {
   if (!document.body.classList.contains('intro')) return;
   document.body.classList.remove('intro', 'playing'); document.body.classList.add('ready');
+  hintUntil = performance.now() + 7300;   // (as long as .hint's animation, css)
+  oneLine(); setTimeout(oneLine, 7350);
   introFx.fadeOut(2);
 }
 function finishIntro(seen) {
@@ -1144,16 +1313,16 @@ function markVisited(p) {
   guide.cheer = 1.6;
 }
 const nextProject = () => PROJECTS.find((p) => !visited.has(p.id)) || null;
-const guide = (window.__guide = { idle: 0, cheer: 0, done: 0 });
+const guide = (window.__guide = { said: new Set(), now: '', up: 0, idle: 0, cheer: 0, done: 0 });
 const tipEl = document.createElement('button');
 tipEl.type = 'button'; tipEl.id = 'pixie-tip'; tipEl.className = 'pixie-tip';
-tipEl.addEventListener('click', () => { const p = nextProject(); if (p && state.mode === 'explore') travelTo(p); });
+tipEl.addEventListener('click', () => { const p = nextProject(); if (p && state.mode === 'explore') walkTo(p); });
 document.body.appendChild(tipEl);
 function pixieTapped(x, y) {
   const s = pixie && pixie.visible && pixie.screen();
   if (!s || Math.hypot(s.x - x, s.y - y) > 40) return false;
   const p = nextProject();
-  if (p) travelTo(p); else guide.cheer = 1.2;
+  if (p) walkTo(p); else guide.cheer = 1.2;
   return true;
 }
 const _g = new THREE.Vector3(), _gr = new THREE.Vector3(), _gd = new THREE.Vector3();
@@ -1255,17 +1424,40 @@ function updateGuide(dt) {
   if (!guide.placed || pixie.pos.distanceTo(pixie.target) > 14) { pixie.setTarget(pixie.target, true); guide.placed = true; }
   pixie.update(reduceMotion ? dt * 0.5 : dt);
   // the label rides above her (not while the Read prompt is up: one label at a time)
-  if (reachP) tip = '';
+  if (reachP || onRoad) tip = '';
+  // a line that has been up long enough to read is not said again
+  if (tip && guide.said.has(tip)) tip = '';
   const s = tip && pixie.screen();
-  // (only below the top bar, so the label never sits on the nav)
-  if (s && s.x > 40 && s.x < innerWidth - 40 && s.y > 110 && s.y < innerHeight - 40) {
-    if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; }
-    tipEl.style.transform = `translate(${clampX(s.x, tipW).toFixed(1)}px, ${(s.y - 34).toFixed(1)}px) translate(-50%, -100%)`;
+  let at = null;
+  if (s) {
+    if (tipEl.textContent !== tip) { tipEl.textContent = tip; tipW = tipEl.offsetWidth; tipH = tipEl.offsetHeight; }
+    const x = clampX(s.x, tipW), b = heroRect();
+    at = placeLabel([[x, s.y - 34 - tipH / 2], [x, s.y + 34 + tipH / 2], [clampX(b.x1 + 14 + tipW / 2, tipW), s.y], [clampX(b.x0 - 14 - tipW / 2, tipW), s.y]], tipW, tipH);
+  }
+  if (at) {
+    tipEl.style.transform = `translate(${at[0].toFixed(1)}px, ${at[1].toFixed(1)}px) translate(-50%, -50%)`;
     tipEl.classList.add('show');
-  } else tipEl.classList.remove('show');
+    guide.up += dt; guide.now = tip;
+  } else {
+    if (guide.up > 3) guide.said.add(guide.now);
+    guide.up = 0;
+    tipEl.classList.remove('show');
+  }
 }
 // keep a label centred on x fully on screen (the pixie can fly near the edge)
-let tipW = 0;
+let tipW = 0, tipH = 0;
+// what a label may not cover: the name, the controls, the brand line. Read
+// when they change size, not every frame.
+const noGo = { list: [], read() { noGo.list = ['.brand', '.hud'].map((q) => document.querySelector(q).getBoundingClientRect()).filter((b) => b.width); } };
+const noGoWatch = new ResizeObserver(noGo.read);
+noGoWatch.observe(document.querySelector('.brand')); noGoWatch.observe(document.querySelector('.hud'));
+addEventListener('resize', noGo.read);
+const fits = (x0, y0, x1, y1, b, m) => x0 >= 4 && y0 >= 4 && x1 <= innerWidth - 4 && y1 <= innerHeight - 4
+  && (x1 < b.x0 - m || x0 > b.x1 + m || y1 < b.y0 - m || y0 > b.y1 + m)
+  && noGo.list.every((q) => x1 < q.left - 6 || x0 > q.right + 6 || y1 < q.top - 6 || y0 > q.bottom + 6);
+// first of the spots [centre x, centre y] where a w x h label is clear of him
+// and of the controls; null if there is none (then it stays unsaid)
+const placeLabel = (spots, w, h, m = 6) => spots.find(([x, y]) => fits(x - w / 2, y - h / 2, x + w / 2, y + h / 2, heroRect(), m)) || null;
 function clampX(x, w, pad = 10) {
   const h = w / 2 + pad;
   return innerWidth < 2 * h ? innerWidth / 2 : Math.min(innerWidth - h, Math.max(h, x));
@@ -1318,6 +1510,7 @@ function updateReach() {
     _rv.project(camera);
     if (_rv.z > 1) p = null;
   }
+  if (onRoad) p = null;
   if (p !== reachP) {
     reachP = p;
     if (p) {
@@ -1346,8 +1539,10 @@ function updateReach() {
     x = reachSide > 0 ? b.x1 - pad : b.x0 + pad; ax = reachSide > 0 ? 0 : -100;
     y = Math.min(innerHeight - 90 - h / 2, Math.max(60 + h / 2, hy));
   } else {
+    // (its padding, 16 px, may touch the brim; under his feet if there is no room over it)
     x = clampX(hx, w, 4); ax = -50;
-    y = Math.max(60 + h / 2, b.y0 + 4 - h / 2);
+    const spot = placeLabel([[x, b.y0 + 10 - h / 2], [x, b.y1 - 10 + h / 2]], w, h, -12);
+    y = spot ? spot[1] : Math.max(60 + h / 2, b.y0 + 4 - h / 2);
   }
   reachEl.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(${ax}%, -50%)`;
 }
@@ -1398,18 +1593,16 @@ async function boot() {
   world.weather.onBolt = (d) => sound.thunder(d);
   const wq = { clear: 0.02, drizzle: 0.1, rain: 0.35, storm: 0.85 }[params.get('weather')];
   if (wq !== undefined) { world.weather.fixed = wq; world.weather.rain = wq; }
-  timeBtn.hidden = false;
   // ?time=day|dusk|night|dawn starts at that time, held
   const tq = (params.get('time') || '').toLowerCase();
   const ph = { night: 0.02, dawn: 0.26, day: 0.45, dusk: 0.752 }[tq];
-  if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); timeBtn.classList.add('fixed'); }
+  if (ph !== undefined) { dayNight.p = ph; dayNight.setMode(tq[0].toUpperCase() + tq.slice(1)); }
   else {
     // opens at dusk (twilight just after sunset: afterglow, lamps lit); ?time=local uses the visitor's own clock instead.
     // Held still during the intro, then the cycle carries on from there.
     if (tq === 'local') dayNight.fromClock(); else dayNight.p = 0.752;
     dayNight.setMode('hold');
   }
-  setTimeLabel();
 
   // stone with the sword in it
   // the stone: a scanned boulder in the textured world, KayKit otherwise
@@ -1455,7 +1648,8 @@ async function boot() {
   // &introfreeze to hold it there)
   let seen = false;
   try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch (e) { /* storage blocked */ }
-  if (params.has('skip') || params.has('at')) { startIntro(); skipIntro(false); }
+  const linked = PROJECTS.find((p) => p.slug === route.first);   // opened on a card's address: straight to its stop
+  if (linked || params.has('skip') || params.has('at')) { startIntro(); skipIntro(false); }
   else if (reduceMotion) { intro.still = true; startIntro(); state.introT = 0; }
   else if (params.has('introt')) {
     startIntro(); state.introT = 0;
@@ -1469,7 +1663,8 @@ async function boot() {
     const l = Math.hypot(dx, dz) || 1;
     knight.pos.set(n.x + (dx / l) * 1.5, n.z + (dz / l) * 1.5); knight.update(0);
   }
-  followTargets(camPos, camLook);
+  if (linked) { standAt(linked.node); openPanel(linked); }
+  else followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
   loaderEl.classList.add('done');
   setTimeout(() => loaderEl.remove(), 900);
@@ -1494,6 +1689,7 @@ async function loadTheRest() {
   const pct = Object.assign(document.createElement('span'), { className: 'pct' });
   pct.setAttribute('aria-hidden', 'true');   // the numbers are for eyes; the status is read once
   chip.append(pct);
+  oneLine();
   document.body.appendChild(chip);
   const base = loads.done;
   let shown = 0;
@@ -1524,6 +1720,7 @@ async function loadTheRest() {
 // ------------------------------------------------------------ loop
 let last = 0;
 const stats = (window.__stats = { frames: 0, ms: 0 });
+window.__travelTo = (slug) => travelTo(PROJECTS.find((p) => p.slug === slug));   // tests
 window.__goTo = goTo;   // for tests: walk to a stop, e.g. __goTo(0, 0, 12)
 window.__dbg = () => ({ mode: state.mode, yaw: +THREE.MathUtils.radToDeg(cam.yaw).toFixed(1), introT: +state.introT.toFixed(2), x: +knight.pos.x.toFixed(1), z: +knight.pos.y.toFixed(1), path: knight.path.length, arrived: !knight.moving && state.pendingStop === null && state.openStop !== null && Math.hypot(knight.pos.x - NODES[state.openStop].x, knight.pos.y - NODES[state.openStop].z) < 1.2 });
 const tmpP = new THREE.Vector3(), tmpL = new THREE.Vector3(), tmpB = new THREE.Vector3();

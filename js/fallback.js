@@ -21,6 +21,13 @@
     if (opts.final) hideLoader();
     var h = document.getElementById('simple-title');
     if (h) h.focus();
+    // on a card's address (/#/keyglance): go to that project in the list
+    var id = location.hash.slice(1), item = /^\/[\w-]+$/.test(id) && document.getElementById(id);
+    if (item) {
+      item.scrollIntoView({ block: 'start' });
+      var a = item.querySelector('h2, h3 a');
+      if (a) a.focus({ preventScroll: true });
+    }
   };
   window.hideSimple = function () {
     simple.hidden = true;
