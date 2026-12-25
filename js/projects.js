@@ -33,7 +33,7 @@ export const PROJECTS = [
     title: 'Keyglance',
     pitch: 'A floating cheat-sheet of your keyboard layout, one hotkey away.',
     desc: 'A Raycast command that floats a cheat-sheet of your current keyboard layout over every window, one hotkey away. It reads the real layout from macOS, colours each key by finger, ghosts the old QWERTY letters, and has a typing pad with live WPM. Made for learning Colemak, Dvorak and co.',
-    facts: [['Kind', 'Raycast command'], ['Made of', 'Swift, Raycast'], ['State', '[STATE]']],
+    facts: [['Kind', 'Raycast command'], ['Made of', 'Swift, Raycast'], ['State', 'Working, open source']],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/keyglance' },
   },
   {
@@ -43,7 +43,7 @@ export const PROJECTS = [
     title: 'Wi-Fi fall detection',
     pitch: 'Sensing movement through Wi-Fi with an ESP32 and a grid of phones.',
     desc: 'A hackathon prototype that senses movement through Wi-Fi. A grid of phones sends packets to an ESP32-S3, which reads the channel state information (CSI) of each link and lights up when a link shows sustained unusual variation. Includes tools to log and label data.',
-    facts: [['Kind', 'Hackathon prototype'], ['Made of', 'ESP32, Wi-Fi CSI, C, Python'], ['State', '[STATE]']],
+    facts: [['Kind', 'Hackathon prototype'], ['Made of', 'ESP32, Wi-Fi CSI, C, Python'], ['State', 'Prototype']],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/MVP' },
   },
   {
@@ -53,7 +53,7 @@ export const PROJECTS = [
     title: 'Mandai WildDex',
     pitch: 'An offline wildlife-spotting web app with a map, a camera scan, quests and a journal.',
     desc: 'Our app for the SCS × AWS Kiro hackathon 2026: an offline iOS web app for wildlife spotting, with a map, a camera scan, quests and a journal. It runs fully on the device, honours reduced motion, and installs to the home screen.',
-    facts: [['Kind', 'Offline iOS web app'], ['Made of', 'TypeScript, PWA'], ['State', '[STATE]']],
+    facts: [['Kind', 'Offline iOS web app'], ['Made of', 'TypeScript, PWA'], ['State', 'Demo live']],
     link: { label: 'try the demo', url: 'https://4-fingers.vercel.app' },
   },
   {
@@ -63,7 +63,7 @@ export const PROJECTS = [
     title: 'TELEBOT',
     pitch: 'Picks the events you care about out of busy Telegram group chats.',
     desc: 'Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline.',
-    facts: [['Kind', 'Telegram bot'], ['Made of', 'Python, Telegram, Claude'], ['State', '[STATE]']],
+    facts: [['Kind', 'Telegram bot'], ['Made of', 'Python, Telegram, Claude'], ['State', 'Working, open source']],
     link: { label: 'open repository', url: 'https://github.com/Tsk78/TELEBOT' },
   },
   {
@@ -73,7 +73,7 @@ export const PROJECTS = [
     title: 'MyLifeOS',
     pitch: 'A personal life dashboard for the Mac that keeps everything on the Mac.',
     desc: 'A personal life dashboard for the Mac: daily check-ins, habits, tasks, goals, a journal and a coach. Everything you enter stays on your Mac.',
-    facts: [['Kind', 'Mac dashboard'], ['Made of', '[MADE OF]'], ['State', '[STATE]']],
+    facts: [['Kind', 'Mac dashboard'], ['Made of', 'Swift, SwiftUI'], ['State', 'Released for Mac']],
     link: { label: 'download for Mac', url: 'https://github.com/Tsk78/MyLifeOS-releases/releases' },
   },
 ];
