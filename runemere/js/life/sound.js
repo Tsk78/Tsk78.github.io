@@ -13,7 +13,8 @@ import * as THREE from 'three';
 //                                    'mill', 'forge', 'ravens', 'lantern'
 //   sound.stinger(name, degree)      'lit' (harp + rune chime, degree 0-4 per
 //                                    landmark), 'project' (quill 120 ms),
-//                                    'close' (page turn), 'egg' (hand-bell),
+//                                    'close' (page turn), 'cloth' (map),
+//                                    'stamp' (landmark lit), 'cord' (travel), 'egg' (hand-bell),
 //                                    'ah' (wake chime), 'chime', 'bell'
 //   sound.setStems(n)                0..5 lit landmarks -> drone layers
 //   sound.update(dt)                 follows ctx.env (rain, night) and wind gusts
@@ -136,7 +137,10 @@ export function createSound(ctx, opts = {}) {
       tone(D_DORIAN[(root + 4) % 8] * 4, { t: 0.5, d: 2.4, vol: 0.06 }); tone(D_DORIAN[(root + 4) % 8] * 6.01, { t: 0.5, d: 1.8, vol: 0.03 });
     },
     project() { for (let i = 0; i < 3; i++) noise({ t: i * 0.035, d: 0.04, vol: 0.12, f: 3800 + i * 600, q: 3 }); },   // quill scratch, ~120 ms
-    close() { noise({ d: 0.35, vol: 0.1, type: 'bandpass', f: 1200, q: 0.7, sweep: 400 }); },                          // page turn
+    close() { noise({ d: 0.3, vol: 0.09, type: 'bandpass', f: 1200, q: 0.7, sweep: 400 }); },                          // page turn
+    cloth() { noise({ d: 0.26, vol: 0.09, type: 'lowpass', f: 1500, q: 0.4, sweep: 500 }); },                          // the map unrolled
+    stamp() { tone(118, { d: 0.14, vol: 0.14 }); noise({ d: 0.06, vol: 0.1, type: 'lowpass', f: 1100 }); },            // wood on wood: a landmark lit
+    cord() { noise({ d: 0.2, vol: 0.05, type: 'bandpass', f: 900, q: 0.8, sweep: 1700 }); tone(D_DORIAN[0], { t: 0.04, d: 0.2, vol: 0.09, type: 'triangle' }); },   // the road: a cord let go
     egg() { [0, 0.5].forEach((t) => { tone(880, { t, d: 2.2, vol: 0.12 }); tone(880 * 2.76, { t, d: 1.2, vol: 0.05 }); tone(880 * 5.4, { t, d: 0.6, vol: 0.025 }); }); },   // hand-bell
     bell() { tone(196, { d: 4, vol: 0.18 }); tone(196 * 2.4, { d: 2.5, vol: 0.06 }); tone(196 * 3.9, { d: 1.4, vol: 0.03 }); },
     ah() { tone(587.33, { a: 0.08, d: 1.2, vol: 0.06 }); tone(880, { t: 0.06, a: 0.08, d: 1.4, vol: 0.05 }); },

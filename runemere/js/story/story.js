@@ -428,7 +428,7 @@ export async function createStory({
     d.addEventListener('close', () => { back?.focus?.(); back = null; });
     return {
       el: d,
-      show() { back = document.activeElement; d.showModal(); stops.forEach((s) => d.querySelector(`a[data-stop="${s.id}"]`).dataset.state = hotspots.button(s.id)?.dataset.state || ''); },
+      show() { back = document.activeElement; bus.emit('map'); d.showModal(); stops.forEach((s) => d.querySelector(`a[data-stop="${s.id}"]`).dataset.state = hotspots.button(s.id)?.dataset.state || ''); },
       toggle() { d.open ? d.close() : this.show(); },
     };
   }

@@ -72,6 +72,13 @@ export default function init(RM) {
 
   const poke = () => life.poke();
   for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, poke, { passive: true });
+  // the story's controls, in paper, wood and cord (sound.js; off until asked)
+  const sting = (name) => { try { life.sound?.stinger(name); } catch (e) { /* optional */ } };
+  on('story:open', () => sting('project'));
+  on('story:close', () => sting('close'));
+  on('story:map', () => sting('cloth'));
+  on('story:travel', () => sting('cord'));
+  on('landmarkLit', () => sting('stamp'));
   const spot = (s) => (s?.anchors?.interact?.[0]?.pos || s?.trigger?.pos || RM.player.position).clone();
   const above = (s) => { const p = spot(s); p.y += 1.2; return p; };
   on('landmarkLit', (s) => { try { life.magic?.confetti(above(s)); } catch (e) { /* optional */ } });

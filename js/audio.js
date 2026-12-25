@@ -206,10 +206,28 @@ export class Ambience {
     src.connect(f).connect(g).connect(this.bus.bed); src.start(t, 0, 3.4);
   }
 
-  // a card opens: a bright three-note chime and a rustle of paper-cloth
+  // the controls, in cloth, wood and cord: each under 350 ms, never the only
+  // sign of anything, and silent unless the sound is on. The clips are the CC0
+  // foley already loaded; the low knock and the cord are made here.
+  ui(kind) {
+    if (!this.on || !this.ctx) return;
+    if (kind === 'book') this.clip('cloth', { vol: 0.24, rate: 1.15, maxDur: 0.3, filter: -500 });          // the book falls open
+    else if (kind === 'close') this.clip('cloth', { vol: 0.2, rate: 0.85, maxDur: 0.2, filter: 900 });      // the satchel's flap
+    else if (kind === 'stamp') {                                                                              // wood on wood
+      this.burst(170, 0.12, 0.34);
+      this.clip('wood', { vol: 0.24, rate: 0.85, maxDur: 0.2, filter: 1400 });
+    } else if (kind === 'road') {                                                                             // a cord drawn, then let go
+      this.clip('draw', { vol: 0.12, rate: 0.95, maxDur: 0.24, filter: 1600 });
+      const t = this.ctx.currentTime + 0.05, src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      src.buffer = this.plucks[0]; g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.23);
+      src.connect(g).connect(this.bus.sfx); src.start(t); src.stop(t + 0.24);
+    }
+  }
+
+  // a card opens: a quiet three-note chime and a rustle of paper-cloth
   chime() {
     if (!this.on) return;
-    [880, 1318.5, 1760].forEach((f, i) => this.tone(f, 1.4, 0.05, 'sine', 0, i * 0.07, this.bus.sfx, 0.4));
+    [880, 1318.5, 1760].forEach((f, i) => this.tone(f, 1.2, 0.02, 'sine', 0, i * 0.07, this.bus.sfx, 0.4));
     this.clip('cloth', { vol: 0.18, rate: 1.1, filter: -900 });
   }
 

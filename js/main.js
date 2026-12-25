@@ -792,7 +792,7 @@ async function travelTo(p) {
   onRoad = true;
   state.pendingStop = null; arriveFocus = false;
   toast(`Lantern road: ${p.title}`);
-  sound.clip('swish', { vol: 0.16, rate: 0.7, filter: -1800 });
+  sound.ui('road');
   if (!reduceMotion) {
     road.classList.add('shut', 'lit');
     await wait(ROAD.shut);
@@ -989,6 +989,7 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
   state.openStop = p.node;
   const stamp = document.getElementById('p-stamp');   // inked as the card is first read; already dry after that
   stamp.textContent = p.mark; stamp.classList.toggle('fresh', !visited.has(p.id));
+  if (!visited.has(p.id)) setTimeout(() => sound.ui('stamp'), reduceMotion ? 0 : 380);   // as it lands (css: 0.32 s + 0.14 s)
   markVisited(p);
   route.opened(p.slug);
   document.title = `${p.title} · Suraj Kumar (Tsk78)`;
@@ -1073,6 +1074,7 @@ menu.addEventListener('keydown', (e) => {
 });
 function toggleMenu(on = menu.hidden) {
   if (on) fillBook();
+  if (on && menu.hidden) sound.ui('book');
   menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on));
   if (on) menu.querySelector('button')?.focus();
 }
@@ -1116,6 +1118,7 @@ satchelBtn.addEventListener('click', () => {
   held.clear(); fillSatchel(); satchel.showModal(); document.getElementById('satchel-title').focus();
 });
 document.getElementById('satchel-close').addEventListener('click', () => satchel.close());
+satchel.addEventListener('close', () => sound.ui('close'));
 satchel.addEventListener('click', (e) => { if (e.target === satchel) satchel.close(); });   // (the dark round it)
 document.getElementById('btn-about').addEventListener('click', () => { satchel.close(); satchelBtn.focus(); travelTo(PROJECTS[0]); });
 // forgetting asks once, and clears only the stamps
