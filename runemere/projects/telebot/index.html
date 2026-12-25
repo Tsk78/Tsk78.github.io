@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <base href="../../">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- build:head (generated from content.json by tools/build-page.mjs) -->
+  <title>Suraj Kumar · TELEBOT | Runemere portfolio</title>
+  <meta name="description" content="TELEBOT: Picks the events you care about out of busy Telegram group chats. Watches your Telegram group chats for events, uses Claude to pick the ones…">
+  <link rel="canonical" href="https://tsk78.github.io/runemere/projects/telebot/">
+  <meta name="author" content="Suraj Kumar">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Suraj Kumar · Runemere">
+  <meta property="og:url" content="https://tsk78.github.io/runemere/projects/telebot/">
+  <meta property="og:title" content="Suraj Kumar · TELEBOT">
+  <meta property="og:description" content="TELEBOT: Picks the events you care about out of busy Telegram group chats. Watches your Telegram group chats for events, uses Claude to pick the ones…">
+  <meta property="og:image" content="https://tsk78.github.io/runemere/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A valley drawn in glyphs at night: teal digit water, a stone arch and a lake under a moon made of letters.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Suraj Kumar · TELEBOT">
+  <meta name="twitter:description" content="TELEBOT: Picks the events you care about out of busy Telegram group chats. Watches your Telegram group chats for events, uses Claude to pick the ones…">
+  <meta name="twitter:image" content="https://tsk78.github.io/runemere/og.jpg">
+  <script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"TELEBOT","description":"Picks the events you care about out of busy Telegram group chats. Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline.","url":"https://tsk78.github.io/runemere/projects/telebot/","author":{"@type":"Person","name":"Suraj Kumar","url":"https://tsk78.github.io/runemere/"},"codeRepository":"https://github.com/Tsk78/TELEBOT","keywords":"Python, Telegram, Claude"},{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Suraj Kumar","item":"https://tsk78.github.io/runemere/"},{"@type":"ListItem","position":2,"name":"Works","item":"https://tsk78.github.io/runemere/projects/"},{"@type":"ListItem","position":3,"name":"TELEBOT","item":"https://tsk78.github.io/runemere/projects/telebot/"}]}]</script>
+  <!-- /build:head -->
+  <meta name="theme-color" content="#07080c">
+  <meta name="color-scheme" content="dark">
+  <link rel="alternate" type="text/html" href="codex.html#project-telebot" title="Plain text version">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304040a'/%3E%3Cpath d='M9 27V9M23 27V9M7 9h18' stroke='%23e9e3d6' stroke-width='2.4'/%3E%3Ccircle cx='11.5' cy='17' r='2' fill='%23ff9a3c'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;600&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/runemere.css">
+  <link rel="stylesheet" href="css/story.css">
+  <style>html.has-story .nav-world, html.has-story #panel, html.has-story .title-card, html.has-story #prompt, html.has-story .skip-link { display: none !important; }</style>
+  <!-- the world's assets, fetched early (zone 0: the reader and the arch) -->
+  <link rel="modulepreload" href="../vendor/three/three.module.min.js">
+  <link rel="preload" href="../assets/knight/knight.glb" as="fetch" crossorigin>
+  <link rel="preload" href="models/waystone.glb" as="fetch" crossorigin>
+  <noscript><style>#gl, .hud, .loader, .prompt, .nav-world { display: none !important; } #codex { display: block !important; position: static !important; }</style></noscript>
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
+  </script>
+</head>
+<body class="booting">
+  <!--
+      .  .   R U N E M E R E   .  .            north
+     ~ Silverstair ~   Chronicle .  Moonring     ^
+   Guild Row      \\   /                   .
+   Hearthstead  ( the Mere ~0~ )   Beacon Keep
+        \\      Waystone Arch  ~~ Lettering Brook ~~
+     A portfolio written into a valley. Read plainly: #codex
+  -->
+  <a class="skip-link" href="projects/telebot/#codex">Skip to the plain portfolio</a>
+
+  <canvas id="gl" aria-hidden="true"></canvas>
+
+  <header class="title-card" aria-hidden="true">
+    <p class="tc-name"></p>
+    <p class="tc-role"></p>
+  </header>
+
+  <nav class="nav-world" aria-label="Places in the valley">
+    <button type="button" data-stop="A">Arrival</button>
+    <button type="button" data-stop="B">About</button>
+    <button type="button" data-stop="C">Works</button>
+    <button type="button" data-stop="D">Chronicle</button>
+    <button type="button" data-stop="E">Skills</button>
+    <button type="button" data-stop="F">Contact</button>
+    <button type="button" id="btn-codex" aria-controls="codex" aria-expanded="false">Codex (plain)</button>
+  </nav>
+
+  <p class="prompt" id="prompt" hidden><button type="button" id="prompt-btn"></button></p>
+  <p class="hint" id="hint"><span class="long">click the ground or WASD to walk &middot; drag to look &middot; 1&ndash;6 to travel &middot; Enter to read &middot; P plain</span><span class="short">tap to walk &middot; drag to look</span></p>
+  <p class="speech" id="speech" role="status" aria-live="polite"></p>
+
+  <aside id="panel" class="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" hidden>
+    <button type="button" class="panel-close" id="panel-close" aria-label="Close">&times;</button>
+    <div class="panel-body" id="panel-body"></div>
+  </aside>
+
+  <div class="loader" id="loader" role="status" aria-live="polite">
+    <p class="ld-line" id="ld-line">. . : : ; ;</p>
+    <button type="button" class="ld-skip" id="ld-skip">Skip &#10230;</button>
+  </div>
+
+  <!-- the whole portfolio as plain, prerendered HTML: for search engines,
+       screen readers, no-JS and anyone who presses P -->
+  <main id="codex" class="codex" tabindex="-1">
+  <!-- build:codex (generated from content.json by tools/build-page.mjs) -->
+  <header class="cx-head">
+    <p class="cx-kicker">Runemere &middot; Guild Row</p>
+    <p class="cx-role"><a href="./">Suraj Kumar</a> &middot; CS &amp; Design at SUTD &middot; Singapore</p>
+    <nav class="cx-crumbs" aria-label="Breadcrumb"><ol><li><a href="./">Suraj Kumar</a></li><li><a href="projects/">Works</a></li><li aria-current="page">TELEBOT</li></ol></nav>
+  </header>
+  <article class="cx-route" aria-labelledby="cx-project-telebot-title">
+  <p class="rm-kicker">Guild Row</p>
+
+<h1 id="cx-project-telebot-title" class="rm-title" tabindex="-1">TELEBOT</h1>
+<p class="rm-pitch">Picks the events you care about out of busy Telegram group chats.</p>
+<dl class="rm-meta"><div><dt>Role</dt><dd>Solo</dd></div><div><dt>Team</dt><dd>1 person</dd></div></dl>
+<div class="rm-prose"><p>Watches your Telegram group chats for events, uses Claude to pick the ones that match your interests, and messages you each one with Accept, Reject and Snooze. Accepting sends a calendar file and reminders before every deadline.</p></div>
+<ul class="rm-chips" aria-label="Tools"><li>Python</li><li>Telegram</li><li>Claude</li></ul><p class="rm-actions"><a class="rm-btn" href="https://github.com/Tsk78/TELEBOT" target="_blank" rel="noopener">Source <span aria-hidden="true">↗</span><span class="rm-vh"> (opens in new tab)</span></a></p>
+<nav class="rm-pager" aria-label="More projects"><a href="projects/mandai-wilddex/" rel="prev"><span aria-hidden="true">‹</span> Mandai WildDex</a> <span class="rm-count">4 / 6</span> <a href="projects/mylifeos/" rel="next">MyLifeOS <span aria-hidden="true">›</span></a></nav>
+  </article>
+  <nav class="cx-routes" aria-label="Sections"><ul>
+      <li><a href="./">The valley</a></li>
+      <li><a href="about/">About</a></li>
+      <li><a href="projects/">Works</a></li>
+      <li><a href="chronicle/">Chronicle</a></li>
+      <li><a href="skills/">Skills</a></li>
+      <li><a href="contact/">Contact</a></li>
+      <li><a href="codex.html">Everything on one page (Codex)</a></li>
+    </ul></nav>
+  <!-- /build:codex -->
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

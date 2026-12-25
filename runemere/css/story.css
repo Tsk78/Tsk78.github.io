@@ -310,6 +310,19 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 .rm-endcard[hidden] { display: none; }
 .rm-endcard .rm-actions { justify-content: center; }
 .rm-end-line a { color: var(--rm-bone); text-decoration-color: var(--rm-gold); }
+.rm-endcard .rm-end-close { top: 4px; right: 6px; }
+
+/* the dawn flight: the chrome steps back, one Skip stays (Esc works too) */
+.rm-ending .rm-nav, .rm-ending .rm-travel, .rm-ending .rm-hotspots, .rm-ending .rm-hint, .rm-ending .rm-prompt { opacity: 0; pointer-events: none; transition: opacity 800ms var(--rm-ease); }
+.rm-ending-skip { position: fixed; top: 18px; right: 20px; z-index: 60; padding: 8px 6px; font: 500 15px/1 var(--rm-display); letter-spacing: 0.14em; color: var(--rm-bone); background: none; border: 0; cursor: pointer; opacity: 0.8; }
+.rm-ending-skip:hover { opacity: 1; color: var(--rm-gold); }
+.rm-ending-skip:focus-visible { outline: 2px solid var(--rm-gold); outline-offset: 2px; }
+.rm-ending-skip[hidden] { display: none; }
+
+/* ink-wash crossfade: reduced-motion camera cuts happen under it (§6.5) */
+.rm-wash { position: fixed; inset: 0; z-index: 45; pointer-events: none; opacity: 0; transition: opacity 450ms linear;
+  background: radial-gradient(ellipse at 50% 55%, rgb(var(--indigo-rgb) / 0.96), var(--rm-void) 75%); }
+.rm-wash.rm-in { opacity: 1; }
 
 /* ---------- intro (§2.2) ---------- */
 .rm-intro { position: fixed; inset: 0; z-index: 80; pointer-events: none; transition: opacity 600ms var(--rm-ease); }

@@ -4,6 +4,7 @@
 
 import { createStory } from './story.js';
 import { sleep } from './util.js';
+import { registerServiceWorker, swMessage } from './offline.js';
 
 // Camera key per stop (§7.6). A uses K1, the end frame of the intro.
 const STOP_KEY = { A: 'K1', B: 'K2', C: 'K3', D: 'K5', E: 'K6', F: 'K7' };
@@ -15,7 +16,14 @@ export default async function init(RM) {
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
   const slot = (id) => RM.landmarks?.get?.(id);
   let travelToken = 0;
-  let suppress = { id: null, until: 0 }; // our own travel teleports the reader into a trigger
+  let dawned = false;      // the beacon is lit: time stays at dawn
+  let beaconFx = null;     // the flame column (beacon-fx.js), made on first ignition
+  let crane = null;        // { resolve, skip } while the dawn crane runs
+  // our own travel teleports the reader into a stop's trigger; that arrival is
+  // ours, not the reader's, so it is ignored until the reader leaves the stop
+  // (a time window was not enough: on slow machines the trigger fires late,
+  // after a newer panel opened, and swapped it back)
+  const suppressed = new Set();
 
   const ownCamera = (fn) => {
     RM.cameraRig?.setOverride?.(fn ? (dt, cam) => fn(dt, cam) : null);
@@ -38,15 +46,17 @@ export default async function init(RM) {
     async travelTo(id, { instant } = {}) {
       const s = slot(id);
       if (!s) return;
+      if (crane) crane.skip();
+      ownCamera(null);   // a held ending pose gives way to travel
       const key = STOP_KEY[id];
       const dist = RM.camera.position.distanceTo(s.position);
       const secs = instant ? 0 : Math.min(12, Math.max(1.2, dist / FLY_SPEED));
-      suppress = { id, until: performance.now() + secs * 1000 + 500 };
       const token = ++travelToken;
       RM.cameraRig?.goToKey?.(key, { duration: secs });
       if (secs) await sleep(secs * 1000);
       if (token !== travelToken) return; // a newer travel took over
       const at = s.anchors?.interact?.[0]?.pos || s.position;
+      suppressed.clear(); suppressed.add(id);   // the reader is no longer in any other stop
       RM.player?.teleport?.(at.x, at.z);
     },
     stopTravel() { RM.cameraRig?.release?.(); },
@@ -81,26 +91,96 @@ export default async function init(RM) {
       else cam.clearViewOffset();
       cam.updateProjectionMatrix();
     },
-    light(id) { RM.landmarks?.light?.(id); },
-    timeOfDay(t) { if (!RM.landmarks?.light) RM.time?.set?.(t, 6); },
-    async beacon({ reducedMotion }) {
-      RM.time?.set?.(1, reducedMotion ? 0.5 : 8);
-      RM.emit?.('story:beacon', {});
-      // dawn crane: K7 up to (440, 110, 90) looking back at the arch (§2.6, §7.6)
-      if (reducedMotion) return;
-      const from = RM.camera.position.clone(), to = toWorld([440, 110, 90]);
-      const look = toWorld([70, 60, 0]);
-      let t = 0;
-      ownCamera((dt, cam) => {
-        t = Math.min(1, t + dt / 12);
-        const k = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-        cam.position.lerpVectors(from, to, k); cam.lookAt(look);
-        return true;
-      });
-      await sleep(12000);
+    light(id, { t } = {}) {
+      RM.landmarks?.light?.(id);
+      // landmarks.light eases time to lit / 5; hold dawn once the beacon is lit,
+      // and crossfade in 1 s with the in-app reduced-motion setting (§5.4)
+      const rm = RM.reducedMotion;
+      if (dawned) RM.time?.set?.(1, rm ? 1 : 6);
+      else if (rm && t != null) RM.time?.set?.(t, 1);
     },
-    freeRoam() { ownCamera(null); RM.cameraRig?.release?.(); if (RM.player) RM.player.locked = false; },
-    sound(on) { RM.emit?.('story:sound', { on }); },
+    timeOfDay(t) { if (!RM.landmarks?.light) RM.time?.set?.(dawned ? 1 : t, RM.reducedMotion ? 1 : 6); },
+    // The beacon ignites (§2.6): a 12 m glyph flame on the keep, 24 ravens
+    // fanning out toward the social links, a rune burst, and dawn (t = 1).
+    // restore: lit on an earlier visit, so just show it lit (no ravens, no ramp).
+    async beacon({ reducedMotion, restore = false, socials = 2 } = {}) {
+      dawned = true;
+      RM.time?.set?.(1, restore ? 0.01 : reducedMotion ? 1 : 8);
+      try {
+        beaconFx = beaconFx || await import('./beacon-fx.js').then((m) => m.createBeaconFx(RM));
+        beaconFx.ignite({ reducedMotion, restore });
+      } catch (err) { console.warn('[story] beacon flame', err); }
+      if (restore || reducedMotion) return;
+      const top = beaconFx?.position || toWorld([428, 124, 62]);
+      try { RM.life?.magic?.ignite?.({ position: top.clone(), burst: true }); } catch (err) { /* life is optional */ }
+      // the ravens leave the rookery in two wings over the Mere, one heading
+      // per social link, north-west and south-west of the crane's path west
+      // so none fly through the lens (plan compass: 180 = west; world -Z = north)
+      const n = Math.max(2, socials), dirs = [];
+      for (let i = 0; i < n; i++) {
+        const a = Math.PI + (i % 2 ? 1 : -1) * (0.75 + 0.4 * Math.floor(i / 2));
+        dirs.push(v(Math.cos(a), 0, -Math.sin(a)));
+      }
+      try { RM.life?.ambient?.birds?.burst?.(top.clone().add(v(0, -6, 0)), dirs); } catch (err) { /* life is optional */ }
+    },
+    // The dawn crane (§2.6, §7.6): rise beside the keep with the flame and the
+    // dawn sun behind it, then climb to z 90 and turn west over the Mere toward
+    // the arch, 12 s. Frame-driven (resolves when the shot ends; capped at 30 s
+    // of wall time on slow machines). Reduced motion: a cut to the end pose
+    // (the story covers it with an ink wash). The pose is held afterwards
+    // until travel or free roam.
+    dawnCrane({ reducedMotion } = {}) {
+      if (crane) crane.skip();
+      const cam = RM.camera;
+      const PA = toWorld([398, 112, 46]), LA = toWorld([428, 124, 66]);
+      const PB = toWorld([352, 98, 90]), LB = toWorld([70, 60, 6]);
+      const P0 = cam.position.clone(), d0 = new THREE.Vector3(); cam.getWorldDirection(d0);
+      const fov0 = cam.fov, fovEnd = Math.min(60, Math.max(42, fov0));
+      const dir = (from, to) => to.clone().sub(from).normalize();
+      const yawOf = (d) => Math.atan2(d.x, d.z), pitchOf = (d) => Math.asin(Math.max(-1, Math.min(1, d.y)));
+      const ease = (x) => x * x * x * (x * (6 * x - 15) + 10);   // smootherstep: zero speed and acceleration at the ends
+      const lerpAngle = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
+      const dA = dir(PA, LA), dB = dir(PB, LB);
+      const look = new THREE.Vector3();
+      let t = reducedMotion ? 12 : 0;
+      const pose = (c) => {
+        let pos, yaw, pitch;
+        if (t < 3.5) {
+          const k = ease(t / 3.5);
+          pos = P0.clone().lerp(PA, k);
+          yaw = lerpAngle(yawOf(d0), yawOf(dA), k); pitch = pitchOf(d0) + (pitchOf(dA) - pitchOf(d0)) * k;
+        } else {
+          const k = ease(Math.min(1, (t - 3.5) / 8.5));
+          pos = PA.clone().lerp(PB, k);
+          yaw = lerpAngle(yawOf(dA), yawOf(dB), k); pitch = pitchOf(dA) + (pitchOf(dB) - pitchOf(dA)) * k;
+        }
+        c.position.copy(pos);
+        look.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).add(pos);
+        c.lookAt(look);
+        const f = fov0 + (fovEnd - fov0) * Math.min(1, t / 12);
+        if (Math.abs(c.fov - f) > 1e-3) { c.fov = f; c.updateProjectionMatrix(); }
+      };
+      return new Promise((resolve) => {
+        const finish = () => { if (!crane) return; crane = null; clearTimeout(cap); resolve(); };
+        const cap = setTimeout(finish, reducedMotion ? 900 : 30000);
+        crane = { skip() { t = 12; finish(); } };
+        ownCamera((dt, c) => {
+          t = Math.min(12, t + dt);
+          pose(c);
+          if (t >= 12 && crane && !reducedMotion) finish();
+          return true;   // keep holding the end pose
+        });
+      });
+    },
+    skipCrane() { crane?.skip(); },
+    releaseCamera() { crane?.skip(); ownCamera(null); },
+    freeRoam() { crane?.skip(); ownCamera(null); RM.cameraRig?.release?.(); if (RM.player) RM.player.locked = false; },
+    // sound (§1.3 audio): life's synth starts only from this user gesture; the
+    // service worker is told so it may cache audio from now on (never before)
+    sound(on) {
+      try { RM.life?.sound?.setMuted?.(!on); } catch (err) { /* life is optional */ }
+      swMessage({ type: 'sound', on });
+    },
     egg(info) { RM.emit?.('story:egg', info); },
     stone(index, group) { RM.emit?.('story:stone', { index, group }); },
     filterWorks(projects) { RM.emit?.('story:filterWorks', { projects }); },
@@ -108,6 +188,7 @@ export default async function init(RM) {
     idleNudge(id) { RM.emit?.('story:idleNudge', { stop: id }); },
     landmarkStates(states) { RM.emit?.('story:landmarkStates', states); },
     reducedMotion(on) { RM.reducedMotion = on; },
+    reset() { dawned = false; beaconFx?.douse(); RM.time?.set?.(0, 1); },
   };
 
   const story = await createStory({
@@ -117,15 +198,17 @@ export default async function init(RM) {
   });
   story.on('*', (type, detail) => RM.emit?.(`story:${type}`, detail));
   RM.story = story;
+  registerServiceWorker({ disabled: RM.params?.get('sw') === '0' });
 
   return {
     update(dt) { story.update(RM.camera); },
     onEnterLandmark(s) {
       if (!s || !STOP_KEY[s.id]) return;
-      if (s.id === suppress.id && performance.now() < suppress.until) return;
+      if (suppressed.has(s.id)) return;
+      if (story.panels.isOpen) return;   // reading: walking into a trigger never swaps the panel
       story.onEnterLandmark(s.id);
     },
-    onLeaveLandmark() {},
+    onLeaveLandmark(s) { if (s) suppressed.delete(s.id); },
     openContent(section, id) {
       if (section === 'projects' && id) return story.openContent('project', id);
       const kind = SECTION[section];
@@ -133,6 +216,6 @@ export default async function init(RM) {
       return false;
     },
     intro: async () => { await story.introDone; },
-    dispose() { ownCamera(null); },
+    dispose() { ownCamera(null); beaconFx?.dispose(); },
   };
 }
