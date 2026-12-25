@@ -1,0 +1,18 @@
+Models used by runemere/js/life (creatures.js, npcs.js)
+
+boat.glb
+  The props kit's "boat" (runemere/models/props/props_timber.glb, node "boat",
+  556 tris), modelled procedurally in runemere/tools/props/build_props.py, so
+  it carries this repository's licence. Pulled out on its own, with the kit's
+  texture atlas dropped (the boat is recoloured in code and printed with
+  surface glyphs), by runemere/tools/life/extract-boat.mjs.
+
+Reused from the main site (not copied; loaded from ../assets):
+  ../assets/life/horse.glb   the palfrey. "Horse_White", Ultimate Animated
+                             Animals by Quaternius, CC0 1.0 (see
+                             assets/life/CREDITS.txt).
+  ../assets/knight/body.glb  the Tinker, the Scrivener and the Ferrywoman,
+                             each re-dressed in code. "Scitizia: people" by
+                             kayquer, CC0 1.0 (see assets/knight/LICENSE.txt).
+
+The heron, the deer and the ravens are glyph sprites drawn in code.

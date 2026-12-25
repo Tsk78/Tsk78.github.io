@@ -18,6 +18,9 @@ Tests: `node --test runemere/tests/*.test.mjs` (Folio's state machine and speech
 | `life/folio.js` | Folio's placeholder body in glyphs, hop-arc pathing, story hooks, and a minimal DOM speech tag. |
 | `life/schedule.js` | §1.3 / §5.4 time of day, weather (glyph rain), wind and gusts, sky (stars, moon disc, dawn sun, comet), valley mist. Drives the given lights, fog and uniforms. |
 | `life/sound.js` | §1.3 Web Audio ambience and stingers. Muted by default. |
+| `life/creatures.js` | §5.1 palfrey, heron, deer and the ravens' schedule (see [Creatures and townsfolk](#creatures-and-townsfolk-51)). |
+| `life/npcs.js` | §5.1 the Tinker, the Scrivener and the Ferrywoman, with their lines. |
+| `life/rm.js` | The world adapter: env from `RM.time`, the ambient placements, creatures, NPCs, `life.census()`. |
 
 ## The context
 
@@ -194,10 +197,32 @@ The stand-in valley has hilly terrain, a pond fed by a stream, cottages with chi
   - `hud=0|1`
 - **Testing hooks:** `window.__life` (every module), `__advance(seconds)` (simulate without rendering), `__pause = true` (hold a moment for a slow software renderer), `__acts.*` (the buttons), `__stats`.
 
+## Creatures and townsfolk (§5.1)
+
+Wired by `rm.js` into the world (not the harness). Flags: `?creatures=0`, `?npcs=0`, `?koi=0`, `?nohorse`.
+
+| Who | Where (plan) | Behaviour | Cost |
+|---|---|---|---|
+| Palfrey | Hearthstead paddock, graze spots round (118, 160) | The main site's CC0 horse (`../assets/life/horse.glb`, 3 clips) in white with a vermilion caparison and indigo hem (primitives on the mid-back bone). Grazes, shifts weight, sometimes walks to another spot; lifts its head and watches the reader inside 15 m, walks off inside 5 m. | skinned, desktop only |
+| Heron | Mere shallows near (200, 130) (spots found where the water is under 0.7 m deep) | Stands, stalks, strikes every 60–120 s (a ripple, the koi turn); flies off when the reader comes within 12 m and returns 40 s later. | ~12 glyph sprites |
+| Deer (doe + fawn) | Moonring meadow, (396, 252) | Only at dusk and dawn (t < 0.2, t > 0.75). Graze, look up, wander; the fawn keeps near the doe. Bound off toward the ridge (and fade) when the reader walks inside 7 m or runs inside 18 m; back after 30–45 s. | ~30 glyph sprites |
+| Ravens (24) | Beacon Keep: the model's `ravenPerches` | Night: perched, hopping and preening, one short sortie every 12–24 s. Moonset (t ≥ 0.75): about a third wheel over the keep; dawn (t ≥ 0.9): about two thirds. `story:beacon` bursts them out in a fan; they circle back and land. | 24 glyph sprites |
+| Tinker | Guild Row crescent (r 36 m, 154° → 52°) | Brass figure in a top hat with a wind-up key, ticking gait (the pose advances at 12 Hz). On `story:open` of a project it walks to that hall's door, points and lights a glyph flame there. Tips its hat (wave) when the reader or Folio comes within 4 m. | base rig clone |
+| Scrivener | Chronicle Tower gallery (`extra.gallery`) | Pale robed ghost writing: a scratching quill glyph, ink glyphs rising, wisps. `story:chronicle` turns a page (a `¶` flutters). | base rig clone |
+| Ferrywoman | Hearth jetty, moored boat at (161, 174.3) | Hooded, seated (the sit clip held), lantern on a pole (glyph flame and moths, no light); the boat rocks; she turns her head to watch the reader inside 14 m. | base rig clone + 556-tri boat |
+
+The NPCs are clones (`SkeletonUtils.clone`) of the reader's CC0 base rig `../assets/knight/body.glb`, re-dressed with primitives. Phones animate only the NPC nearest the reader; desktop animates those within 160 m.
+
+**Lines.** Each NPC has two short flavour lines (`NPC_LINES` in `npcs.js`; no facts about the owner). When the reader comes near (Tinker 6 m, Ferrywoman 10 m from the boat, Scrivener 16 m from the tower door) one floats by the NPC through the story's `createWorldPrompt` (`.rm-prompt-say`) and goes to the story's live region; one line at a time, 30 s per NPC between lines.
+
+**Ambient placements** (rm.js): koi 6 under Koi Bridge, 5 off Hearth jetty, 3 in the heron's shallows; moths at up to 4 lanterns, embers or lit windows per stop (embers only once read); Hearthstead's chimney smoke; falls mist at the plunge pool; firefly zones at A and E. The shared `env` follows `RM.time` (night, dawn, light, birds). Folio is put back beside the reader when a jump leaves it more than 60 m behind.
+
+**Census.** `Runemere.life.census(radius = 50, window = 12)` lists the non-hero things that moved within `radius` m of each stop's standing point in the last `window` seconds.
+
 ## Not done / for other sessions
 
 - The hover rim (§5.2, a 1-cell gold outline round interactables) and the "glyphs within 2 m turn to runes" swap belong in the surface shaders (r0). Here they only get `wisp.uniform`.
-- The palfrey, heron, owl, deer and NPCs (Scrivener, Tinker, Ferrywoman) are skinned models from the model sessions; this module has no stand-ins for them. Ravens, koi, fireflies, moths, leaves and birds are done.
+- The owl is not done. The heron and deer are glyph figures, not the plan's skinned models; the palfrey has 3 clips, not 8; the NPCs reuse the reader's base rig rather than bespoke models. The Ferrywoman does not ferry (the bell egg is the story's).
 - The portrait smoke at Hearthstead (an ASCII portrait in the smoke) needs the build-time portrait texture.
 - Folio's pathing follows given points; free-roam navmesh pathing is not built.
 - The music is a placeholder drone behind `setStems()`; the plan's Opus stems are not made.
