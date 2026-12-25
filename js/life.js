@@ -201,54 +201,180 @@ function leaves(world, count) {
 }
 
 // ------------------------------------------------------------------- flock
-// A loose V of crows crosses the frame every few seconds, high and beyond
-// him; at night it is a few bats, jinking, and the path goes through the moon
-// when the moon is in view.
-function flock(phone, moon) {
-  const F = { st: 'wait', t: 2 + rnd() * 2, A: V(), B: V(), u: 0, dur: 1, birds: [], bats: false };
-  const _p = V(), _m = V();
-  const launch = (night, K) => {
+// Birds overhead, one scene at a time with an irregular wait between, never
+// the same scene twice running (one V crossing every few seconds got dull):
+//   v       a loose V of crows on a curved line across the view
+//   kite    one bird circling high on a thermal ahead of him, then away
+//   murmur  a far cloud of starlings folding and turning (day and dusk)
+//   perch   a crow flies in and lands on a tree crown near him, flicks its
+//           head, and leaves when he comes close
+//   startle (any time) crows burst up from a crown he runs past
+// At night: a few bats jinking (through the moon when it is in view), or one
+// bat looping over him. Phones get the V, the kite and the bats.
+function flock(phone, moon, world) {
+  const F = { st: 'wait', t: range(4, 8), kind: '', last: '', u: 0, dur: 1, birds: [], bats: false, A: V(), B: V(), C: V(), c: V(), r: 1, s0: 0, cool: 0 };
+  const _p = V(), _m = V(), _q = V(), along = V(), side = V();
+  let K = null, speed = 0;
+  const crowns = () => (world && world.canopies || []).filter((c) => c && c.c);
+  // a point along the sight line through (sx, sy), h metres over his feet (or `far` out)
+  const aim = (sx, sy, h, far = 18, lo = 9, hi = 26) => {
+    ray(sx, sy, _m);
+    const d = _m.y < -0.02 ? THREE.MathUtils.clamp((cam.pos.y - (K.y + h)) / -_m.y, lo, hi) : far;
+    return _p.copy(cam.pos).addScaledVector(_m, d);
+  };
+  const crossing = (night) => {
     F.bats = night > 0.6;
     let sx = range(-0.3, 0.3), sy = range(0.3, 0.8), d = 0;
     if (F.bats && moon) {   // through the moon if it is on screen
       const v = _m.subVectors(moon.position, cam.pos), dd = v.dot(cam.fwd);
       if (dd > 1) { const mx = v.dot(cam.right) / (cam.tanH * dd), my = v.dot(cam.up) / (cam.tanV * dd); if (Math.abs(mx) < 0.9 && Math.abs(my) < 0.95) { sx = mx; sy = my; d = range(14, 20); } }
     }
-    // along that sight line, to where it is 5-9 m over the ground (or 18 m out)
-    ray(sx, sy, _m);
-    if (!d) d = _m.y < -0.02 ? THREE.MathUtils.clamp((cam.pos.y - (K.y + range(5, 9))) / -_m.y, 9, 26) : 18;
-    _p.copy(cam.pos).addScaledVector(_m, d);
+    if (d) _p.copy(cam.pos).addScaledVector(ray(sx, sy, _m), d); else aim(sx, sy, range(5, 9));
+    d = _p.distanceTo(cam.pos);
     const dir = rnd() < 0.5 ? -1 : 1, w = cam.tanH * d * 1.35;
     F.A.copy(_p).addScaledVector(cam.right, -dir * w).addScaledVector(cam.up, range(-1, 1) * d * 0.06);
     F.B.copy(_p).addScaledVector(cam.right, dir * w).addScaledVector(cam.up, range(-1, 1) * d * 0.06);
-    const speed = F.bats ? 6.5 : 8.5;
-    F.dur = F.A.distanceTo(F.B) / speed; F.u = 0; F.st = 'fly';
-    const n = F.bats ? 3 + Math.floor(rnd() * 3) : (phone ? 4 : 5) + Math.floor(rnd() * 3);
+    // bow the line: up or down through the middle, and towards or away from him
+    F.C.lerpVectors(F.A, F.B, 0.5).addScaledVector(cam.up, range(-0.12, 0.22) * d).addScaledVector(cam.fwd, range(-0.25, 0.25) * d);
+    F.dur = F.A.distanceTo(F.B) / (F.bats ? 6.5 : range(7, 10));
+    const n = F.bats ? 3 + Math.floor(rnd() * 3) : (phone ? 4 : 5) + Math.floor(rnd() * 4);
     F.birds = Array.from({ length: n }, (_, k) => {
-      const side = k % 2 ? 1 : -1, rank = Math.ceil(k / 2);
-      return { back: rank * 0.9 + rnd() * 0.4, side: side * rank * (0.7 + rnd() * 0.3), dy: (rnd() - 0.5) * 0.6, fp: rnd(), rate: range(2.6, 3.4) * (F.bats ? 2.4 : 1), j: rnd() * 6 };
+      const sd = k % 2 ? 1 : -1, rank = Math.ceil(k / 2);
+      return { back: rank * 0.9 + rnd() * 0.4, side: sd * rank * (0.7 + rnd() * 0.3), dy: (rnd() - 0.5) * 0.6, fp: rnd(), rate: range(2.6, 3.4) * (F.bats ? 2.4 : 1), j: rnd() * 6, w: range(0.3, 0.7) };
     });
     emit(F.bats ? 'bats' : 'crows', _p.x, _p.z);
   };
-  const along = V(), side = V();
+  const kite = (night) => {
+    F.bats = night > 0.6;
+    aim(range(-0.4, 0.4), range(0.1, 0.4), F.bats ? range(4, 6) : range(11, 16), 22, 10, 30);
+    F.c.copy(_p); F.r = F.bats ? range(2.5, 4) : range(5, 8); F.s0 = rnd() * 6.28;
+    F.dur = F.bats ? range(9, 13) : range(14, 20);
+    F.birds = [{ fp: rnd(), rate: F.bats ? 7 : 2.4, j: rnd() * 6, dir: rnd() < 0.5 ? -1 : 1 }];
+    if (!F.bats) emit('kite', _p.x, _p.z);
+  };
+  const murmur = () => {
+    aim(range(-0.5, 0.5), range(0.35, 0.7), range(16, 24), 40, 28, 46);
+    const dir = rnd() < 0.5 ? -1 : 1, d = _p.distanceTo(cam.pos), w = cam.tanH * d * 0.9;
+    F.A.copy(_p).addScaledVector(cam.right, -dir * w); F.B.copy(_p).addScaledVector(cam.right, dir * w * 0.6).addScaledVector(cam.up, range(-0.05, 0.1) * d);
+    F.dur = range(14, 20); F.r = range(3.5, 5.5);
+    F.birds = Array.from({ length: 22 + Math.floor(rnd() * 10) }, () => ({ a: rnd() * 6.28, b: rnd() * 6.28, rr: Math.sqrt(rnd()), fp: rnd(), rate: range(5, 7), j: rnd() * 6 }));
+  };
+  // a crown in view, 7-22 m from him, for the crow to sit on
+  const perchSpot = () => {
+    const ok = crowns().filter((c) => { const d = Math.hypot(c.c.x - K.x, c.c.z - K.z); return d > 7 && d < 22 && onScreen(_q.set(c.c.x, c.c.y + c.r, c.c.z), 0.8); });
+    return ok.length ? ok[Math.floor(rnd() * ok.length)] : null;
+  };
+  const perch = (c) => {
+    F.c.set(c.c.x + range(-0.3, 0.3) * c.r, c.c.y + c.r * 0.85, c.c.z + range(-0.3, 0.3) * c.r);
+    // in from the side of the view, a little higher than the crown
+    const dir = rnd() < 0.5 ? -1 : 1, d = F.c.distanceTo(cam.pos);
+    F.A.copy(F.c).addScaledVector(cam.right, dir * cam.tanH * d * 1.3).addScaledVector(cam.up, range(1, 3));
+    F.dur = range(14, 26); F.u = 0;
+    F.birds = [{ ph: 'in', t: 0, fly: F.A.distanceTo(F.c) / 6.5, face: -dir, fp: rnd(), rate: 3, j: rnd() * 6, look: 0 }];
+  };
+  const startle = (c) => {
+    F.c.set(c.c.x, c.c.y + c.r * 0.6, c.c.z); F.dur = 3.2;
+    F.birds = Array.from({ length: 6 + Math.floor(rnd() * 5) }, () => ({ dx: range(-1, 1), dz: range(-1, 1), up: range(2.5, 4.5), sp: range(3, 6), fp: rnd(), rate: range(4.5, 6), j: rnd() * 6, t0: rnd() * 0.5 }));
+    emit('crows', c.c.x, c.c.z);
+  };
+  const begin = (kind, night) => {
+    F.kind = kind; F.last = kind; F.u = 0; F.st = 'fly';
+    if (kind === 'v') crossing(night); else if (kind === 'kite') kite(night); else if (kind === 'murmur') murmur();
+  };
+  const choose = (night) => {
+    if (night > 0.6) return rnd() < 0.65 ? 'v' : 'kite';
+    const opts = phone ? ['v', 'kite'] : ['v', 'kite', 'murmur', 'perch'];
+    const pick = opts.filter((o) => o !== F.last && !(o === 'murmur' && night > 0.3));
+    return pick[Math.floor(rnd() * pick.length)];
+  };
+  const bird = (S, x, y, z, ch, sz, lightK) => S.push(x, y, z, ch, sz, F.bats ? COL.bat : COL.crow, (F.bats ? 0.75 : 0.85) * lightK, 0.95);
+  const wing = (b, t, glideIf = 0.4) => {
+    const ph = (t * b.rate + b.fp) % 1;
+    if (F.bats) return ph < 0.5 ? 'bat0' : 'bat1';
+    return Math.sin(t * 0.9 + b.j) > glideIf ? 'b1' : ['b0', 'b1', 'b2', 'b1'][Math.floor(ph * 4)];
+  };
   return {
-    tick(K, night) { if (F.st === 'wait' && (F.t -= TICK) <= 0) launch(night, K); },
+    tick(k, night, sp) {
+      K = k; speed = sp || 0; F.cool = Math.max(0, F.cool - TICK);
+      // he runs past a crown: whatever is up there takes off
+      if (!phone && night < 0.6 && speed > 3.2 && F.cool <= 0 && (F.st === 'wait' || F.kind === 'perch')) {
+        const c = crowns().find((q) => Math.hypot(q.c.x - K.x, q.c.z - K.z) < q.r + 4 && onScreen(_q.copy(q.c)));
+        if (c) { F.kind = 'startle'; F.u = 0; F.st = 'fly'; F.cool = 25; startle(c); return; }
+      }
+      if (F.st !== 'wait' || (F.t -= TICK) > 0) return;
+      let kind = choose(night);
+      if (kind === 'perch') { const c = perchSpot(); if (c) { F.kind = 'perch'; F.last = 'perch'; F.st = 'fly'; perch(c); return; } kind = 'v'; }
+      begin(kind, night);
+    },
     frame(S, dt, t, lightK) {
-      if (F.st !== 'fly') return;
+      if (F.st !== 'fly' || !K) return;
       F.u += dt / F.dur;
-      if (F.u >= 1) { F.st = 'wait'; F.t = range(5, 9); return; }
-      along.subVectors(F.B, F.A).normalize(); side.crossVectors(along, cam.fwd).normalize();
-      _p.lerpVectors(F.A, F.B, F.u);
-      for (const b of F.birds) {
-        const x = _p.x - along.x * b.back + side.x * b.side, z = _p.z - along.z * b.back + side.z * b.side;
-        let y = _p.y - along.y * b.back + side.y * b.side + b.dy;
-        let jx = 0;
-        if (F.bats) { y += Math.sin(t * 5 + b.j) * 0.5; jx = Math.sin(t * 3.3 + b.j * 2) * 0.6; }
-        const ph = (t * b.rate + b.fp) % 1;
-        // crows flap then glide; bats never stop
-        const glide = !F.bats && Math.sin(t * 0.9 + b.j) > 0.4;
-        const ch = F.bats ? (ph < 0.5 ? 'bat0' : 'bat1') : glide ? 'b1' : ['b0', 'b1', 'b2', 'b1'][Math.floor(ph * 4)];
-        S.push(x + cam.right.x * jx, y, z + cam.right.z * jx, ch, F.bats ? 0.42 : 0.55, F.bats ? COL.bat : COL.crow, (F.bats ? 0.75 : 0.85) * lightK, 0.95);
+      const done = () => { F.st = 'wait'; F.t = range(9, 22); };
+      if (F.kind === 'v') {
+        if (F.u >= 1) return done();
+        const u = F.u, iu = 1 - u;
+        _p.set(0, 0, 0).addScaledVector(F.A, iu * iu).addScaledVector(F.C, 2 * u * iu).addScaledVector(F.B, u * u);
+        along.set(0, 0, 0).addScaledVector(F.A, -2 * iu).addScaledVector(F.C, 2 * (iu - u)).addScaledVector(F.B, 2 * u).normalize();
+        side.crossVectors(along, cam.fwd).normalize();
+        for (const b of F.birds) {
+          const weave = Math.sin(t * b.w + b.j) * 0.35;   // the V breathes: each bird drifts in its slot
+          const x = _p.x - along.x * b.back + side.x * (b.side + weave), z = _p.z - along.z * b.back + side.z * (b.side + weave);
+          let y = _p.y - along.y * b.back + side.y * b.side + b.dy + Math.sin(t * 0.7 + b.j) * 0.15;
+          let jx = 0;
+          if (F.bats) { y += Math.sin(t * 5 + b.j) * 0.5; jx = Math.sin(t * 3.3 + b.j * 2) * 0.6; }
+          bird(S, x + cam.right.x * jx, y, z + cam.right.z * jx, wing(b, t), F.bats ? 0.42 : 0.55, lightK);
+        }
+      } else if (F.kind === 'kite') {
+        const b = F.birds[0];
+        // circles, rising, then the last fifth slides off down-wind
+        const out = Math.max(0, (F.u - 0.8) / 0.2);
+        if (F.u >= 1) return done();
+        const a = F.s0 + b.dir * t * (F.bats ? 1.6 : 0.42);
+        const x = F.c.x + Math.cos(a) * F.r + out * out * 30, z = F.c.z + Math.sin(a) * F.r * 0.8, y = F.c.y + F.u * (F.bats ? 0.5 : 3) + Math.sin(a * 2) * 0.3 + out * 4;
+        bird(S, x, y, z, F.bats ? wing(b, t) : (Math.sin(t * 0.5 + b.j) > -0.7 ? 'b1' : wing(b, t, 2)), F.bats ? 0.42 : 0.7, lightK);
+      } else if (F.kind === 'murmur') {
+        if (F.u >= 1) return done();
+        const fade = Math.min(1, F.u * 6, (1 - F.u) * 6);
+        _p.lerpVectors(F.A, F.B, F.u);
+        // a cloud that stretches, folds and turns as one
+        const rot = t * 0.35, sx = 1.4 + Math.sin(t * 0.5) * 0.8, sy = 0.5 + Math.sin(t * 0.37 + 1) * 0.3, sz = 1 + Math.cos(t * 0.43) * 0.5;
+        for (const b of F.birds) {
+          const a = b.a + Math.sin(t * 0.6 + b.j) * 0.6, e = b.b + t * 0.25;
+          let lx = Math.cos(a) * Math.cos(e) * b.rr * F.r * sx, ly = Math.sin(e) * b.rr * F.r * sy, lz = Math.sin(a) * Math.cos(e) * b.rr * F.r * sz;
+          const cx = lx * Math.cos(rot) - lz * Math.sin(rot); lz = lx * Math.sin(rot) + lz * Math.cos(rot); lx = cx;
+          const ph = (t * b.rate + b.fp) % 1;
+          S.push(_p.x + lx, _p.y + ly + Math.sin(lx * 0.4 + t) * 0.6, _p.z + lz, ['b0', 'b1', 'b2', 'b1'][Math.floor(ph * 4)], 0.3, COL.crow, 0.7 * lightK * fade, 0.95);
+        }
+      } else if (F.kind === 'perch') {
+        const b = F.birds[0]; b.t += dt;
+        const dk = Math.hypot(F.c.x - K.x, F.c.z - K.z);
+        if (b.ph === 'in') {
+          const u = Math.min(1, b.t / b.fly), e = 1 - (1 - u) * (1 - u);
+          _p.lerpVectors(F.A, F.c, e); _p.y += Math.sin(u * Math.PI) * 0.8;
+          bird(S, _p.x, _p.y, _p.z, u > 0.8 ? 'b0' : wing(b, t, 2), 0.55, lightK);
+          if (u >= 1) { b.ph = 'sit'; b.t = 0; emit('crows', F.c.x, F.c.z); }
+        } else if (b.ph === 'sit') {
+          if (b.t > F.dur || dk < 6 || speed > 3.2) { b.ph = 'off'; b.t = 0; F.A.copy(F.c).add(_q.set(range(-1, 1), 0, range(-1, 1)).normalize().multiplyScalar(18)).setY(F.c.y + 7); emit('crows', F.c.x, F.c.z); }
+          // sits: a body and a beak that turns now and then, a hop now and then
+          if (rnd() < dt * 0.5) b.face = -b.face;
+          const hop = Math.max(0, Math.sin(b.t * 3.1)) > 0.995 ? 0.08 : 0;
+          const fx = cam.right.x * b.face * 0.12, fz = cam.right.z * b.face * 0.12;
+          S.push(F.c.x, F.c.y + 0.12 + hop, F.c.z, '@', 0.26, COL.crow, 0.9 * lightK, 0.95);
+          S.push(F.c.x + fx, F.c.y + 0.16 + hop, F.c.z + fz, b.face > 0 ? '>' : '<', 0.14, COL.beak, 0.9 * lightK, 0.95);
+        } else {
+          const u = Math.min(1, b.t / 2.6);
+          _p.lerpVectors(F.c, F.A, u * u);
+          bird(S, _p.x, _p.y, _p.z, wing(b, t, 2), 0.55, lightK);
+          if (u >= 1) return done();
+        }
+      } else if (F.kind === 'startle') {
+        if (F.u >= 1) return done();
+        const T = F.u * F.dur;
+        for (const b of F.birds) {
+          const tt = Math.max(0, T - b.t0); if (tt <= 0) continue;
+          const x = F.c.x + b.dx * b.sp * tt, z = F.c.z + b.dz * b.sp * tt, y = F.c.y + b.up * tt - 0.15 * tt * tt;
+          bird(S, x, y, z, wing(b, t, 2), 0.5, lightK * Math.min(1, (1 - F.u) * 4));
+        }
       }
     },
   };
@@ -509,11 +635,13 @@ function horse(scene, loader, world) {
       m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
       for (const x of [].concat(m.material)) {
         const n = (x.name || '').toLowerCase();
-        // a dapple-grey: bone-grey coat, darker mane, ink hooves
-        x.color.copy(n.includes('hoof') || n.includes('hooves') || n.includes('eye_black') ? lin('ink') : n.includes('hair') ? mixed('ash', 'haze', 0.55) : n.includes('muzzle') ? mixed('haze', 'ink', 0.4) : n.includes('light') ? mixed('bone', 'ash', 0.35) : mixed('ash', 'moon', 0.25));
-        x.roughness = 0.85; x.metalness = 0;
-        x.userData.sgKind = 3;
-        surfaceGlyphs(x, CONFIG.look2.glyph.knight * 1.2, 0.8, m);
+        // drawn like the rest of the valley: a dark coat that the glyphs write
+        // over in bone (a flat light-grey coat read as an untextured model
+        // next to the inked buildings), ink mane and hooves, ash socks and blaze
+        x.color.copy(n.includes('hoof') || n.includes('hooves') || n.includes('eye_black') || n.includes('hair') ? lin('ink') : n.includes('muzzle') ? mixed('ink', 'ash', 0.25) : n.includes('light') ? mixed('ash', 'bone', 0.25) : mixed('ink', 'ash', 0.42));
+        x.roughness = 0.9; x.metalness = 0; x.flatShading = false;
+        x.userData.sgKind = 0;   // the landmarks' vocabulary (kind 3 is the hero's armour plates)
+        surfaceGlyphs(x, CONFIG.look2.glyph.landmark * 0.75, 1.0, m);
       }
     });
     H.group = new THREE.Group(); H.group.add(root); scene.add(H.group);
@@ -574,7 +702,7 @@ export function createLife({ scene, fx, camera, knight, world, loader, ascii }) 
   const manual = fx !== scene;
   const S = new Sprites(phone ? 160 : 420, manual);
   fx.add(S.mesh);
-  const parts = { leaves: leaves(world, phone ? 22 : 46), flock: flock(phone, world.env && world.env.moonMesh) };
+  const parts = { leaves: leaves(world, phone ? 22 : 46), flock: flock(phone, world.env && world.env.moonMesh, world) };
   if (!phone) Object.assign(parts, { sparrows: sparrows(3), heron: heron(), dragonflies: dragonflies(4) });
   const H = !phone && loader && !new URLSearchParams(location.search).has('nohorse') ? horse(scene, loader, world) : null;
   let acc = 0, last = performance.now(), t = 0, raf = 0;
