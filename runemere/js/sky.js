@@ -8,12 +8,14 @@ import { rawMaterial, GU, index as gIndex } from './glyphs.js';
 
 const C = (h) => new THREE.Color(h);
 // key frames: t, sky top, horizon, fog, ambient sky/ground and strength, key
-// light colour and strength, mist amount
+// light colour and strength, mist amount. The night fog sits a step above
+// black, toward the haze (aerial perspective, docs/plans/runemere-landscape.md
+// idea 2): each ridge further off reads a little paler, so the planes separate.
 const KEYS = [
-  { t: 0.0, top: C(0x0b1020), hor: C(0x1d2540), fog: C(0x10131c), amb: [C(0x5a6a96), C(0x1a1612), 1.7], key: [C(0xb8c8ff), 2.0], fogD: 0.0024, mist: 0.75 },
-  { t: 0.3, top: C(0x05060d), hor: C(0x0e1020), fog: C(0x0a0b12), amb: [C(0x45507a), C(0x14110e), 1.45], key: [C(0xb8c8ff), 2.3], fogD: 0.0021, mist: 0.6 },
-  { t: 0.6, top: C(0x04040a), hor: C(0x0c0d18), fog: C(0x08090f), amb: [C(0x404a74), C(0x14110e), 1.4], key: [C(0xc0ceff), 2.5], fogD: 0.0020, mist: 0.6 },
-  { t: 0.8, top: C(0x070710), hor: C(0x151325), fog: C(0x12121c), amb: [C(0x4a4a70), C(0x16120f), 1.45], key: [C(0xb0b8e8), 1.8], fogD: 0.0030, mist: 1.0 },
+  { t: 0.0, top: C(0x0b1020), hor: C(0x1d2540), fog: C(0x181d2a), amb: [C(0x5a6a96), C(0x1a1612), 1.7], key: [C(0xb8c8ff), 2.0], fogD: 0.0024, mist: 0.75 },
+  { t: 0.3, top: C(0x05060d), hor: C(0x0e1020), fog: C(0x121620), amb: [C(0x45507a), C(0x14110e), 1.45], key: [C(0xb8c8ff), 2.3], fogD: 0.0021, mist: 0.6 },
+  { t: 0.6, top: C(0x04040a), hor: C(0x0c0d18), fog: C(0x10131d), amb: [C(0x404a74), C(0x14110e), 1.4], key: [C(0xc0ceff), 2.5], fogD: 0.0020, mist: 0.6 },
+  { t: 0.8, top: C(0x070710), hor: C(0x151325), fog: C(0x1a1b28), amb: [C(0x4a4a70), C(0x16120f), 1.45], key: [C(0xb0b8e8), 1.8], fogD: 0.0030, mist: 1.0 },
   { t: 1.0, top: C(0x2a3350), hor: C(0xe98a7a), fog: C(0x5a4a52), amb: [C(0xffd9a8), C(0x2a2018), 1.5], key: [C(0xffc890), 2.2], fogD: 0.0018, mist: 0.35 },
 ];
 const ease = (x) => x * x * (3 - 2 * x);
