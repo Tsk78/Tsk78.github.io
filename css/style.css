@@ -578,3 +578,9 @@ html.look-v2 #p-desc { color: rgb(var(--bone-rgb) / 0.74); }
 .gate .ok { color: var(--c-ash); }
 .gate .stamp { position: absolute; right: 64px; bottom: 12px; font-size: 13px; color: var(--c-vermilion); border: 1px solid var(--c-vermilion); background: rgb(var(--ink-rgb) / 0.86); transform: rotate(-3deg); visibility: hidden; }
 #loader.done .gate .stamp { visibility: visible; }
+
+/* the way to the other valley (link only; see index.html) */
+.book-cross { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 4px; padding: 15px 20px; border-top: 1px solid rgb(var(--bone-rgb) / 0.12); font: 400 12px/1.4 var(--mono); color: var(--c-bone); text-decoration: underline; text-decoration-color: rgb(var(--bone-rgb) / 0.3); text-underline-offset: 5px; }
+.book-cross small { font-size: 12px; color: var(--c-ash); }
+.book-cross:hover { text-decoration-color: var(--c-vermilion); }
+.book-cross:focus-visible { outline: 2px solid var(--amber-hi); outline-offset: -2px; }

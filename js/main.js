@@ -1048,7 +1048,8 @@ const menuBtn = document.getElementById('btn-projects');
 // its card has been read (the saved list, tsk78-visited).
 menu.innerHTML = `<p class="book-head"><strong id="book-title">The stamp book</strong><span id="book-count"></span></p>
 ${PROJECTS.map((p) => `<button type="button" data-id="${p.id}"><span class="stamp" aria-hidden="true"></span><span class="book-t">${p.title}</span><small>${p.landmark}</small><span class="book-s"></span><span class="k" aria-hidden="true">${p.key}</span></button>`).join('')}
-<button type="button" class="book-list">Read it all as a plain list</button>`;
+<button type="button" class="book-list">Read it all as a plain list</button>
+<a class="book-cross" href="runemere/">Cross to Runemere<small>a second valley, a new load</small></a>`;
 const bookRows = [...menu.querySelectorAll('button[data-id]')];
 for (const b of bookRows) {
   const p = PROJECTS.find((q) => q.id === b.dataset.id);
@@ -1067,7 +1068,7 @@ function fillBook() {
 }
 // up and down move between the rows, as in any list
 menu.addEventListener('keydown', (e) => {
-  const all = [...menu.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+  const all = [...menu.querySelectorAll('button, a')], i = all.indexOf(document.activeElement);
   const to = { ArrowDown: (i + 1) % all.length, ArrowUp: (i - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
   if (to === undefined) return;
   e.preventDefault(); all[to].focus();
