@@ -23,7 +23,8 @@ import { BladeTrail } from './trail.js';
 import { Pixie } from './pixie.js';
 import { createLife } from './life.js';
 import { buildingMatsReady, holdBuildingMats } from './buildings.js';
-import { addWaystone } from './waystone.js';
+import { addWaystone, WAYSTONE } from './waystone.js';
+import { prefetchRunemere } from './prefetch.js';
 import { upgradePieces } from './props.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
@@ -1153,6 +1154,7 @@ menu.addEventListener('keydown', (e) => {
 });
 function toggleMenu(on = menu.hidden) {
   if (on) fillBook();
+  if (on) prefetchRunemere('book');   // the book's last line crosses to Runemere (js/prefetch.js)
   if (on && menu.hidden) sound.ui('book');
   menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on));
   if (on) menu.querySelector('button')?.focus();
@@ -1922,6 +1924,8 @@ function frame(now) {
   });
 
   updateFinds(dt);
+  // near the Waystone Arch, Runemere's files start coming in at idle priority (js/prefetch.js)
+  if (state.mode === 'explore' && Math.hypot(knight.pos.x - WAYSTONE.x, knight.pos.y - WAYSTONE.z) < 5) prefetchRunemere('arch');
 
   // arrival at a project stop opens its card
   if (state.mode === 'explore' && !knight.moving && state.pendingStop !== null) {
