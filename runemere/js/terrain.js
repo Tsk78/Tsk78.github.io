@@ -49,6 +49,40 @@ function baseHeight(x, y) {
   // the isle of the drowned bell
   const id = Math.hypot((x - ISLE.cx) / ISLE.rx, (y - ISLE.cy) / ISLE.ry);
   if (id < 1.8) z = Math.max(z, ISLE.top + 0.6 - id * id * 2.2 + (fbm(x / 3, y / 3) - 0.5) * 0.8);
+  return padHeight(x, y, z);
+}
+
+// --- building pads: the ground under each landmark levelled to its plan z,
+// so the models sit on the land instead of floating over dips or sinking into
+// slopes. Footprints are the models' measured extents in their own frame
+// (x across, z along facing, metres), padded by a metre; the edge blends back
+// to the natural ground over a margin that grows with the height of the cut.
+// Bridges, the jetty and the isle keep their own ground.
+const PADS = [
+  // plan x, y, z, facing, local x0, x1, z0, z1
+  [70, 60, 11, 230, -3.9, 4.1, -1.1, 1.1],          // Waystone Arch
+  [112, 182, 4, 300, -12.2, 11.6, -9.4, 13.3],      // Hearthstead
+  [178, 230, 5, 270, -43.5, 33.8, -47.7, -4.6],     // Guild Row
+  [330, 291, 13, 235, -9.2, 7, -7, 8.8],            // Chronicle Tower
+  [410, 232, 22, 290, -14.7, 14.5, -14.1, 14.8],    // the Moonring
+  [428, 124, 33, 180, -9.1, 5.9, -12.8, 6.9],       // Beacon Keep
+  [205, 342, 58, 270, -31, 31, -12, 10],            // Inkhold
+].map(([px, py, pz, f, x0, x1, z0, z1]) => {
+  const yaw = (f + 90) * Math.PI / 180, R = Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)) + 1 + 18;
+  return { px, py, pz, c: Math.cos(yaw), s: Math.sin(yaw), x0: x0 - 1, x1: x1 + 1, z0: z0 - 1, z1: z1 + 1, R };
+});
+function padHeight(x, y, z) {
+  for (const P of PADS) {
+    const wx = x - P.px, wz = P.py - y;              // plan to the landmark's world-aligned offset
+    if (wx * wx + wz * wz > P.R * P.R) continue;
+    const lx = wx * P.c - wz * P.s, lz = wx * P.s + wz * P.c;   // into its own frame (inverse of rotation.y)
+    const dx = Math.max(P.x0 - lx, 0, lx - P.x1), dz = Math.max(P.z0 - lz, 0, lz - P.z1);
+    const d = Math.hypot(dx, dz);                    // 0 inside the footprint
+    const margin = 4 + Math.abs(z - P.pz) * 0.9;
+    if (d >= margin) continue;
+    const k = 1 - smooth(0, margin, d);
+    z += (P.pz - z) * k;
+  }
   return z;
 }
 
