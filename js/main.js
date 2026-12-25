@@ -58,12 +58,21 @@ document.documentElement.classList.toggle('no-letters', !letterKeys);
 THREE.Cache.enabled = true;       // the KayKit models share one texture: fetch it once
 
 // ------------------------------------------------------------ renderer
+// picture first (index.html #first-pic): the still goes once the live canvas
+// has drawn a few frames, a fade or, with reduced motion, a cut
+const firstPic = document.getElementById('first-pic');
+function firstPicOut() {
+  if (!firstPic || firstPic.classList.contains('out')) return;
+  firstPic.classList.add('out');
+  setTimeout(() => firstPic.remove(), reduceMotion ? 0 : 700);
+}
 function fail(note) {
+  firstPicOut();
   if (window.showSimple) window.showSimple(note, { final: true });
   document.body.classList.remove('intro');
 }
 // without WebGL the plain portfolio is already showing: stop here quietly
-if (window.__noWebGL) await new Promise(() => {});
+if (window.__noWebGL) { firstPicOut(); await new Promise(() => {}); }
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -1969,6 +1978,7 @@ function frame(now) {
   slowShadows();
   composer.render(dt);
   stats.frames++; stats.ms += performance.now() - f0;
+  if (stats.frames === 3) firstPicOut();
   adaptQuality(raw);
   requestAnimationFrame(frame);
 }
