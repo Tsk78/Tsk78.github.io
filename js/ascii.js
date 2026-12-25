@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { lin, mixed } from './palette.js';
+import { lin, mixed, VALUE } from './palette.js';
 
 // ASCII pass. Chosen surfaces (the river and the knight) get full glyph
 // treatment; everything else is posterised with an ordered dither under a
@@ -19,7 +19,8 @@ const GLYPHS = ' .,:;-=+*xX%#@';      // brightness ramp
 const EXTRA = 'oO0~';                 // water: drops and ripples
 const EDGES = '|/\\_-';               // look v2: outline strokes, drawn as lines (not font glyphs)
 const LETTERS = 'isoc08&';             // look v2: letters and digits mixed into the hero's surface glyphs
-const ATLAS = GLYPHS + EXTRA + EDGES + LETTERS;
+const MORE = "[]^v'";                  // look v4: material vocabularies (stone blocks, roof courses, grain ticks)
+const ATLAS = GLYPHS + EXTRA + EDGES + LETTERS + MORE;
 
 export const rawUniforms = {   // shared by all raw materials
   uMask: { value: 0 },
@@ -90,6 +91,12 @@ export const SG = {
   on: { value: 0 }, atlas: { value: null }, thin: { value: null }, atlasN: { value: ATLAS.length }, count: { value: GLYPHS.length },
   px: { value: 8 }, gain: { value: 4.0 }, black: { value: 0.07 }, bone: { value: lin('bone') },
   v: { value: 3 }, base: { value: 0.25 }, ink: { value: 0.35 }, lift: { value: 1.15 }, fill: { value: 0.8 }, inkBr: { value: 1.3 },
+  // look v4 (v: 4, set by the main site's worldGlyphs; the hero tier and Runemere keep v3):
+  // the glyphs are the material. wk scales world glyph size (0.75: 6 px instead of 8),
+  // irr is the light (surface brightness over its albedo) at which glyph density
+  // runs from dens.x (shade) to dens.y (lit), strk turns on the structure strokes
+  // read from the normal maps (desktop), dbg shows the light (1) or structure (2)
+  wk: { value: 1 }, irr: { value: new THREE.Vector2(0.1, 2.5) }, dens: { value: new THREE.Vector2(0.3, 0.92) }, strk: { value: 0 }, strkT: { value: 0.55 }, dbg: { value: 0 }, floor: { value: 0.28 }, cool: { value: lin('moon') }, coolK: { value: 0.5 },
 };
 // metres per UV unit over a mesh (sqrt of 3D area / UV area), or 0 when its
 // UVs are missing, collapsed (palette textures) or wildly uneven
@@ -121,14 +128,16 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
   const mpu = mesh ? uvDensity(mesh) : 0;
   mat.userData.sg = { value: cell }; mat.userData.sgd = { value: density }; mat.userData.sgu = { value: mpu };
   mat.userData.sgk = { value: mat.userData.sgKind || 0 };   // hero tier only: the material's glyph set (js/ronin.js KIND)
+  mat.userData.sgm = mat.userData.sgm || { value: 0 };      // v4: the material's vocabulary when the shader can't tell (see sgMaterialKind)
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, tSgT: SG.thin, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px, uSgV: SG.v, uSgBase: SG.base, uSgInk: SG.ink, uSgMpu: mat.userData.sgu, uSgLift: SG.lift, uSgFill: SG.fill, uSgInkBr: SG.inkBr, uSgKind: mat.userData.sgk });
+    Object.assign(sh.uniforms, { uSgOn: SG.on, tSg: SG.atlas, tSgT: SG.thin, uSgN: SG.atlasN, uSgCount: SG.count, uSgGain: SG.gain, uSgBlack: SG.black, uSgBone: SG.bone, uSgCell: mat.userData.sg, uSgDen: mat.userData.sgd, uSgPx: SG.px, uSgV: SG.v, uSgBase: SG.base, uSgInk: SG.ink, uSgMpu: mat.userData.sgu, uSgLift: SG.lift, uSgFill: SG.fill, uSgInkBr: SG.inkBr, uSgKind: mat.userData.sgk, uSgWk: SG.wk, uSgIrr: SG.irr, uSgDens: SG.dens, uSgStrk: SG.strk, uSgStrkT: SG.strkT, uSgDbg: SG.dbg, uSgMat: mat.userData.sgm, uSgFloor: SG.floor, uSgCool: SG.cool, uSgCoolK: SG.coolK });
     sh.vertexShader = 'varying vec3 vSgP; varying vec3 vSgN; varying vec2 vSgUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vSgP = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
       vSgN = normal; vSgUv = uv;`);
     sh.fragmentShader = `uniform float uSgOn, uSgN, uSgCount, uSgGain, uSgBlack, uSgCell, uSgDen, uSgPx, uSgV, uSgBase, uSgInk, uSgMpu, uSgLift, uSgFill, uSgInkBr, uSgKind; uniform vec3 uSgBone; uniform sampler2D tSg, tSgT;
+      uniform float uSgWk, uSgStrk, uSgStrkT, uSgDbg, uSgMat, uSgFloor; uniform vec2 uSgIrr, uSgDens; uniform vec3 uSgCool; uniform float uSgCoolK;
       varying vec3 vSgP; varying vec3 vSgN; varying vec2 vSgUv;
 ` + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
       if (uSgOn > 0.5) {
@@ -147,7 +156,9 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
         float mpp = max(length(dFdx(vViewPosition)), length(dFdy(vViewPosition)));
         // (v3 also halves them, up to twice, when the camera is very close)
         // (the hero's dressed materials, uSgKind > 0, keep smaller glyphs: three quarters of uSgPx)
-        float sgLod = exp2(max(v3 ? -2.0 : 0.0, ceil(log2(uSgPx * (uSgDen > 0.999 && uSgKind > 0.5 ? 0.75 : 1.0) * mpp / uSgCell))));
+        // (v4: world surfaces use uSgWk of it, so their glyphs are finer than before)
+        bool v4 = uSgV > 3.5 && uSgDen < 0.999;
+        float sgLod = exp2(max(v3 ? -2.0 : 0.0, ceil(log2(uSgPx * (uSgDen > 0.999 && uSgKind > 0.5 ? 0.75 : v4 ? uSgWk : 1.0) * mpp / uSgCell))));
         vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);
         vec2 sf = fract(g);
         float lum = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
@@ -187,15 +198,103 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
              : tier == 1.0 ? (k < 1.0 ? 7.0 : k < 2.0 ? 6.0 : k < 3.0 ? 19.0 : v3 ? 3.0 : 20.0)   // v3: no '\\' (it knits into chevrons with '/')
              : (k < 2.0 ? 18.0 : k < 3.0 ? 10.0 : 12.0);
         }
+        // look v4 (world surfaces): the light, as brightness over albedo so dark
+        // timber and pale plaster under the same lamp read alike, sets glyph
+        // density and tier; the material picks the vocabulary; and edges in its
+        // normal map (mortar, seams, tile courses) become strokes along the edge
+        float irr4 = lum / max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 0.03);
+        float lit4 = smoothstep(uSgIrr.x, uSgIrr.y, irr4);
+        float strk4 = 0.0, sm4 = 0.0;
+        if (v4) {
+          float mk = uSgMat;
+          #ifdef TP_KIND
+            mk = float(tpKind);
+          #endif
+          float t4 = lit4 < 0.3 ? 0.0 : lit4 < 0.7 ? 1.0 : 2.0;
+          // four picks per light tier for each material:
+          // 0 other, 1 stone, 2 roof, 3 timber, 4 plaster, 5 rock, 6 leaves, 7 slate
+          const float MV[96] = float[96](
+            1., 3., 2., 1.,    3., 6., 4., 34.,    6., 7., 12., 3.,       // other:   . : ,  | : = ; '  | = + # :
+            1., 3., 34., 4.,   6., 30., 31., 3.,   12., 30., 31., 6.,     // stone:   . : ' ;  | = [ ] :  | # [ ] =
+            1., 17., 1., 34.,  32., 33., 17., 32., 32., 33., 6., 33.,     // roof:    . ~ '  | ^ v ~  | ^ v =
+            1., 34., 3., 34.,  18., 34., 3., 18.,  18., 3., 6., 18.,      // timber:  . ' :  | | ' :  | | : =
+            0., 1., 2., 0.,    1., 2., 3., 1.,     3., 4., 1., 2.,        // plaster: sparse . , : ;
+            1., 2., 4., 1.,    4., 11., 3., 2.,    11., 12., 13., 4.,     // rock:    . , ;  | ; % :  | % # @
+            2., 34., 1., 2.,   33., 34., 32., 33., 33., 32., 8., 34.,     // leaves:  , ' .  | v ' ^  | v ^ *
+            1., 5., 1., 34.,   5., 22., 6., 5.,    6., 22., 12., 6.);     // slate:   . -  | - =  | = #
+          gi = MV[int(clamp(mk, 0.0, 7.0)) * 12 + int(t4) * 4 + int(h * 3.999)];
+          #if defined(TP_STRUCT) || defined(USE_NORMALMAP_TANGENTSPACE)
+          if (uSgStrk > 0.5) {
+            // the cell's centre on the surface, from this pixel through the screen
+            // derivatives of the glyph plane (exact on flat faces, so every pixel
+            // of a cell makes the same choice); the normal map is read there and
+            // a quarter cell to either side
+            mat2 S = mat2(dFdx(suv), dFdy(suv));
+            vec2 cw = vec2(uSgCell, uSgCell * 1.6) * sgLod;
+            vec2 dc = (floor(g) + 0.5 - g) * cw, dq = cw * 0.25;
+            vec2 gr = vec2(0.0);
+            #ifdef TP_STRUCT
+              vec3 wx = dFdx(vTpW), wy = dFdy(vTpW);
+              if (abs(determinant(S)) > 1e-14) {
+                mat2 Si = inverse(S);
+                vec3 eu = wx * Si[0].x + wy * Si[0].y, ev = wx * Si[1].x + wy * Si[1].y;   // metres of world per metre of glyph plane
+                vec3 wc = vTpW + eu * dc.x + ev * dc.y, o1 = eu * dq.x + ev * dq.y;
+                vec3 na = tpStructN(tpKind, wc + o1 * step(0.75, uSgStrk), tpWt, tpN0), nb = uSgStrk > 0.75 ? tpStructN(tpKind, wc - o1, tpWt, tpN0) : na;
+                vec3 da = na - tpN0 * dot(na, tpN0), db = nb - tpN0 * dot(nb, tpN0);
+                vec3 dd = dot(da, da) > dot(db, db) ? da : db;
+                gr = vec2(dot(dd, normalize(eu)), dot(dd, normalize(ev)));
+              }
+            #else
+              // (meshes with real UVs: the glyph plane runs along the normal map's own axes)
+              vec2 nx = dFdx(vNormalMapUv), ny = dFdy(vNormalMapUv);
+              if (useUv && abs(determinant(S)) > 1e-14) {
+                mat2 Si = inverse(S);
+                vec2 nu = nx * Si[0].x + ny * Si[0].y, nv = nx * Si[1].x + ny * Si[1].y;   // normal-map uv per metre of glyph plane
+                vec2 uc = vNormalMapUv + nu * dc.x + nv * dc.y, q1 = nu * dq.x + nv * dq.y;
+                vec2 ta = (texture2D(normalMap, uc + q1 * step(0.75, uSgStrk)).xy * 2.0 - 1.0) * normalScale;
+                vec2 tb = uSgStrk > 0.75 ? (texture2D(normalMap, uc - q1).xy * 2.0 - 1.0) * normalScale : ta;
+                gr = dot(ta, ta) > dot(tb, tb) ? ta : tb;
+              }
+            #endif
+            sm4 = length(gr);
+            strk4 = smoothstep(uSgStrkT, uSgStrkT * 1.5, sm4);
+            if (strk4 > 0.0) {
+              // the stroke runs across the slope, in glyph space (cells are 1:1.6)
+              vec2 e = vec2(-gr.y, gr.x / 1.6);
+              float a = atan(abs(e.y), abs(e.x));
+              gi = a < 0.4 ? 22.0 : a > 1.17 ? 18.0 : e.x * e.y > 0.0 ? 19.0 : 20.0;
+            }
+          }
+          #endif
+        }
         vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);
         vec2 gx = vec2(dFdx(g.x) / uSgN, -dFdx(g.y)), gy = vec2(dFdy(g.x) / uSgN, -dFdy(g.y));
         float ga = v3 ? textureGrad(tSgT, auv, gx, gy).r : textureGrad(tSg, auv, gx, gy).r;
-        ga *= v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);
+        ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);
         float h2 = fract(h * 91.7 + 0.37);
         float mx = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
         vec3 hue = outgoingLight / max(mx, 1e-4);
         float sat = 1.0 - min(hue.r, min(hue.g, hue.b));
-        if (v3) {
+        if (v4) {
+          // v4: lit faces fill most cells, shade few, the dark none (strokes keep
+          // the structure); the surface under the glyphs is only a trace of
+          // itself, and the ink is the material's colour, saturated, pulled
+          // towards bone (sepia stone, amber where a lantern falls, blue under the moon)
+          ga *= max(step(h2, mix(uSgDens.x, uSgDens.y, lit4) * min(1.0, uSgDen + 0.3)), strk4);
+          vec3 base = mix(vec3(lum), outgoingLight, 0.6) * uSgBase * 0.72;
+          vec3 ink = mix(hue * hue, uSgBone, 0.4 + 0.2 * (1.0 - smoothstep(0.3, 0.7, sat)));
+          ink = mix(ink, uSgCool * max(1.0, dot(ink, vec3(0.333)) / max(dot(uSgCool, vec3(0.333)), 1e-3)), uSgCoolK * (1.0 - lit4));   // warm in the light, cool in the shade
+          float alb4 = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float br = (uSgFloor + (1.0 - uSgFloor) * lit4 * lit4) * uSgInkBr * clamp(sqrt(alb4 * 4.0), 0.6, 1.1) * (1.0 + 0.25 * strk4);
+          gl_FragColor.rgb = base * (1.0 - 0.6 * ga) + ink * br * ga;
+          if (uSgDbg > 0.5) {
+            // bands (they survive tone mapping): black, blue, green, yellow, red, white;
+            // 1: light (irr) at 0.25 0.5 1 2 4; 2: normal-map slope at 0.3 0.5 0.7 0.9 1.2 (left half light, right half slope)
+            float v = uSgDbg < 1.5 || (uSgDbg > 2.5 && gl_FragCoord.x < 640.0) ? irr4 / 0.25 : sm4 / 0.3;
+            float bnd = v < 1.0 ? 0.0 : uSgDbg < 1.5 || (uSgDbg > 2.5 && gl_FragCoord.x < 640.0) ? floor(log2(v)) + 1.0 : (sm4 < 0.5 ? 1.0 : sm4 < 0.7 ? 2.0 : sm4 < 0.9 ? 3.0 : sm4 < 1.2 ? 4.0 : 5.0);
+            gl_FragColor.rgb = bnd < 0.5 ? vec3(0.0) : bnd < 1.5 ? vec3(0.0, 0.0, 0.6) : bnd < 2.5 ? vec3(0.0, 0.5, 0.0) : bnd < 3.5 ? vec3(0.5, 0.5, 0.0) : bnd < 4.5 ? vec3(0.6, 0.0, 0.0) : vec3(0.8);
+          }
+        } else if (v3) {
           // some cells stay empty so the stone between reads; fewer in shadow
           ga *= step(h2, mix(uSgFill + (1.0 - uSgFill) * lt, 1.0, hero) * min(1.0, uSgDen + 0.3));
           // the lit surface underneath: dimmed, half desaturated
@@ -339,7 +438,38 @@ const EDGE_PASS = {
 export const FG = {
   on: { value: 0 }, cell: { value: 0.16 }, base: { value: 0.18 }, ink: { value: 1.0 }, gain: { value: 3.0 },
   leafBase: { value: 0.22 }, barkBase: { value: 0.18 }, grass: { value: 0.55 }, bark: { value: mixed('bone', 'ember', 0.3).multiplyScalar(0.62) },   // sepia: bone warmed towards ember
+  sob: { value: 1 },  // v4 ground: read the texture's steps too (strokes; desktop)
+  v4: { value: 0 },   // look v4 ground: gravel read from the ground texture instead of a hashed lattice (lookV4)
 };
+SG.look4 = lookV4;   // reached through SG so callers need no new import
+// Look v4 on the main site (called by its worldGlyphs, once): surfaces print
+// the v4 glyphs and the bases under all glyphs drop to the value structure in
+// js/palette.js VALUE. Flags still win (?sgv=3 keeps v3; ?sgbase=, ?fgbase=,
+// ?fgleaf=, ?fgbark=, ?base= as before; ?sgwk= world glyph size, ?sgstrk=0|0.5|1
+// structure strokes, ?sgdbg=1|2 light or structure debug, ?fglat=1 the old ground lattice).
+// Runemere shares this file and stays on v3 with its own values.
+export function lookV4(params, mobile, pass) {
+  if (SG.v.value !== 3 || params.has('sgv')) return;
+  SG.v.value = 4;
+  SG.wk.value = +(params.get('sgwk') || (mobile ? 1 : 0.75));
+  // (phones read one normal-map sample per cell instead of two, keep more and
+  // brighter glyphs in the shade, where desktop has the second sample's strokes)
+  SG.strk.value = params.has('sgstrk') ? +params.get('sgstrk') : mobile ? 0.5 : 1;
+  if (mobile) { SG.dens.value.x = 0.45; SG.floor.value = 0.36; }
+  if (params.has('sgfloor')) SG.floor.value = +params.get('sgfloor');   // glyph brightness in the dark
+  if (params.has('sgcool')) SG.coolK.value = +params.get('sgcool');   // how far shade glyphs lean to moon blue
+  if (params.has('sgshade')) SG.dens.value.x = +params.get('sgshade');  // share of cells with a glyph in the dark
+  if (params.has('sgdbg')) SG.dbg.value = +params.get('sgdbg');
+  if (!params.has('sgbase')) SG.base.value = VALUE.sgBase;
+  if (!params.has('fgbase')) FG.base.value = VALUE.fgBase;
+  if (!params.has('fgleaf')) FG.leafBase.value = VALUE.leafBase;
+  if (!params.has('fgbark')) FG.barkBase.value = VALUE.barkBase;
+  if (!params.has('fgcell')) FG.cell.value = 0.1;
+  if (!params.has('fggrass')) FG.grass.value = VALUE.grass;
+  FG.v4.value = params.get('fglat') === '1' ? 0 : 1;
+  FG.sob.value = mobile ? 0 : 1;
+  if (!params.has('base')) pass.mat.uniforms.uBase.value = VALUE.base;
+}
 export function foliageGlyphs(mat, kind, mesh = null) {
   if (!mat || mat.userData.fg || !(mat.isMeshStandardMaterial || mat.isMeshLambertMaterial || mat.isMeshPhongMaterial)) return;
   SG.atlas.value = glyphAtlas(); SG.thin.value = glyphAtlas(true);
@@ -350,7 +480,7 @@ export function foliageGlyphs(mat, kind, mesh = null) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, { uFgOn: FG.on, tSgT: SG.thin, uSgN: SG.atlasN, uSgPx: SG.px, uSgBone: SG.bone,
+    Object.assign(sh.uniforms, { uFgV4: FG.v4, uFgSob: FG.sob, uFgOn: FG.on, tSgT: SG.thin, uSgN: SG.atlasN, uSgPx: SG.px, uSgBone: SG.bone,
       uFgCell: FG.cell, uFgBase: FG.base, uFgInk: FG.ink, uFgGain: FG.gain, uFgLeafBase: FG.leafBase, uFgBarkBase: FG.barkBase, uFgBark: FG.bark, uFgMpu: mat.userData.fgMpu });
     sh.vertexShader = 'varying vec3 vFgW; varying vec2 vFgUv;\n' + sh.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
       { vec4 fgw = vec4(transformed, 1.0);
@@ -359,7 +489,7 @@ export function foliageGlyphs(mat, kind, mesh = null) {
         #endif
         vFgW = (modelMatrix * fgw).xyz; vFgUv = uv; }`);
     sh.fragmentShader = `#define FG_KIND ${K}
-      uniform float uFgOn, uSgN, uSgPx, uFgCell, uFgBase, uFgInk, uFgGain, uFgLeafBase, uFgBarkBase, uFgMpu; uniform vec3 uSgBone, uFgBark; uniform sampler2D tSgT;
+      uniform float uFgV4, uFgSob, uFgOn, uSgN, uSgPx, uFgCell, uFgBase, uFgInk, uFgGain, uFgLeafBase, uFgBarkBase, uFgMpu; uniform vec3 uSgBone, uFgBark; uniform sampler2D tSgT;
       varying vec3 vFgW; varying vec2 vFgUv;
       float fgHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       // one thin atlas glyph in a cell grid g (cell units); gradients from g itself
@@ -390,6 +520,46 @@ export function foliageGlyphs(mat, kind, mesh = null) {
         float gi = road > 0.5 ? (k < 1.0 ? 1.0 : k < 2.0 ? 3.0 : k < 3.0 ? 5.0 : k < 4.0 ? 6.0 : k < 5.0 ? 14.0 : 17.0)
                               : (k < 2.0 ? 1.0 : k < 3.0 ? 2.0 : k < 4.0 ? 4.0 : k < 5.0 ? 19.0 : 17.0);
         float ga = fgGlyph(gi, g) * step(h2, mix(0.45 + 0.35 * lt, 0.85, road)) * smoothstep(0.04, 0.16, lt);
+      #ifdef TERRAIN_REAL
+        if (uFgV4 > 0.5) {
+          // v4: gravel, not wallpaper. The ground's own texture, blurred to the
+          // cell, is read at the cell's centre and four neighbours: where it
+          // steps (a stone's rim, a crack) the cell draws a stroke along the
+          // step; a bright spot (a stone) gets o or a dot; flat ground mostly
+          // stays empty (about two thirds of cells on the road, more off it).
+          // Each glyph sits a little off its cell centre, so no lattice shows.
+          vec2 csz = vec2(uFgCell, uFgCell * 1.25) * lod;
+          vec2 cc = (id + 0.5) * csz;
+          float L0 = tGroundLum(cc, wPath, 2.0);
+          vec2 G = vec2(0.0); float avg;
+          if (uFgSob < 0.5) avg = tGroundLum(cc, wPath, 4.5);   // phone: one coarser read for the stones, no strokes
+          else {
+            float lx0 = tGroundLum(cc - vec2(csz.x * 0.6, 0.0), wPath, 2.0), lx1 = tGroundLum(cc + vec2(csz.x * 0.6, 0.0), wPath, 2.0);
+            float lz0 = tGroundLum(cc - vec2(0.0, csz.y * 0.6), wPath, 2.0), lz1 = tGroundLum(cc + vec2(0.0, csz.y * 0.6), wPath, 2.0);
+            G = vec2(lx1 - lx0, lz1 - lz0);
+            avg = (lx0 + lx1 + lz0 + lz1) * 0.25;
+          }
+          float rel = (L0 - avg) / max(avg, 0.02), gm = length(G) / max(avg, 0.02);
+          vec2 jit = (vec2(fgHash(id + 3.1), fgHash(id + 7.7)) - 0.5) * 0.36;
+          vec2 gj = g - jit;
+          float fill = mix(0.22, 0.36, road) * (0.4 + 0.6 * lt);
+          gi = 1.0; float keep = step(h2, fill);
+          if (gm > 0.5) {
+            vec2 e = vec2(-G.y, G.x / 1.25);
+            float a = atan(abs(e.y), abs(e.x));
+            gi = a < 0.4 ? 22.0 : a > 1.17 ? 18.0 : e.x * e.y > 0.0 ? 19.0 : 20.0;
+            keep = step(h2, mix(0.35, 0.8, road) * smoothstep(0.5, 1.1, gm));
+          } else if (rel > 0.18) {
+            gi = road > 0.5 && rel > 0.32 ? 14.0 : h < 0.5 ? 1.0 : 34.0;
+            keep = step(h2, mix(0.3, 0.75, road));
+          } else if (uFgSob < 0.5 && rel < -0.15) {
+            // (phone: a dark spot, a crack or a gap between stones, gets a short stroke at random)
+            gi = h < 0.33 ? 19.0 : h < 0.66 ? 20.0 : 22.0;
+            keep = step(h2, mix(0.3, 0.7, road));
+          } else if (road < 0.5) gi = h < 0.4 ? 1.0 : h < 0.7 ? 2.0 : 34.0;
+          ga = fgGlyph(gi, gj) * keep * smoothstep(0.04, 0.16, lt);
+        }
+      #endif
         vec3 base = mix(vec3(lum), lit, 0.45) * uFgBase;
         vec3 ink = mix(uSgBone, hue, mix(0.55, 0.3, road)) * (0.12 + 0.95 * lt * lt + 0.1 * road) * uFgInk;
         // the road's edge: a faint drawn line where the path fades into grass

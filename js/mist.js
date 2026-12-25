@@ -16,12 +16,12 @@ const MistShader = {
     uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
     uCol: { value: lin('haze').multiplyScalar(1.9) },   // palette haze (?haze=r,g,b overrides, linear)
     uBase: { value: 0.0 }, uFall: { value: 0.55 }, uDen: { value: 0.045 }, uAmt: { value: 1 },
-    uVeil: { value: 0.45 }, uVeilDen: { value: 0.03 },
+    uVeil: { value: 0.45 }, uVeilDen: { value: 0.03 }, uNear: { value: 7 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvProj, uCamWorld; uniform vec3 uCol;
-    uniform float uBase, uFall, uDen, uAmt, uVeil, uVeilDen; varying vec2 vUv;
+    uniform float uBase, uFall, uDen, uAmt, uVeil, uVeilDen, uNear; varying vec2 vUv;
     void main() {
       vec3 col = texture2D(tDiffuse, vUv).rgb;
       float d = texture2D(tDepth, vUv).x;
@@ -30,7 +30,7 @@ const MistShader = {
       float dist = min(length(vp.xyz), 80.0);
       vec3 wp = (uCamWorld * vec4(vp.xyz * (dist / max(length(vp.xyz), 1e-4)), 1.0)).xyz;
       float h = exp(-max(wp.y - uBase, 0.0) * uFall);
-      float near = max(dist - 7.0, 0.0);                                   // clear around the hero
+      float near = max(dist - uNear, 0.0);                                 // clear around the hero (v4: 12 m)
       float f = h * (1.0 - exp(-near * uDen));                             // low mist
       f = 1.0 - (1.0 - f) * (1.0 - uVeil * (1.0 - exp(-near * uVeilDen)));  // plus the distance veil
       f = clamp(f * uAmt, 0.0, 1.0);

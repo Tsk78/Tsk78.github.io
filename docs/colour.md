@@ -121,14 +121,21 @@ and "dusk" sat while the sun was still up (40 % daylight). The defaults now:
 | --- | --- | --- | --- |
 | Dusk phase | `?time=dusk` | 0.752 (just after sunset) | 0.74 |
 | Exposure (dusk, night / day) | `?expo=` (scale) | 1.0 / 1.35 | 1.45 / 1.35 |
-| Extra dusk and night ambient | `?amb=` | 0.5 | 1 |
-| Ground base under glyphs | `?fgbase=` | 0.18 (x2.5 by day) | 0.5 |
-| Leaf base | `?fgleaf=` | 0.22 (x2.2 by day) | 0.6 |
-| Bark base | `?fgbark=` | 0.18 | 0.32 |
+| Extra dusk and night ambient | `?amb=` | 0.15 | 1 |
+| Ground base under glyphs | `?fgbase=` | 0.06 (x2.5 by day) | 0.5 |
+| Leaf base | `?fgleaf=` | 0.18 (x2.2 by day) | 0.6 |
+| Bark base | `?fgbark=` | 0.13 | 0.32 |
 | Grass blade brightness | `?fggrass=` | 0.55 | 1.25 |
-| Stone and landmark base | `?sgbase=` | 0.25 (x2.2 by day) | 0.36 (x1.6 by day) |
-| Base under other things | `?base=` | 0.1 | 0.3 |
+| Stone and landmark base | `?sgbase=` | 0.07 (x2.2 by day) | 0.36 (x1.6 by day) |
+| Base under other things | `?base=` | 0.05 | 0.3 |
 | Distance veil | `?veil=` | 0.45 | 0.55 |
+
+Look v4 moved these to `js/palette.js` (`VALUE`), where the hemisphere fill
+at dusk and night (0.75 of before) and the HDR sky's floor (0.02) also live.
+Under v4 the light, not the material, decides how many cells carry a glyph:
+lit faces fill nine in ten, shade about one in eight, the dark none, so black
+comes from the lighting (a cool moon rim from behind the scene, lantern pools
+that are gone by 6 m) rather than from crushing the bases further.
 
 Pass the old values to compare, e.g.
 `?amb=1&expo=1.45&fgbase=0.5&fgleaf=0.6&fgbark=0.32&fggrass=1.25&sgbase=0.36&base=0.3&veil=0.55`

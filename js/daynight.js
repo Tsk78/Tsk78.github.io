@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { SHARED } from './world.js';
 import { ENV, setEnvIntensity } from './premium.js';
 import { SG, FG } from './ascii.js';
-import { lin, mixed } from './palette.js';
+import { lin, mixed, VALUE } from './palette.js';
+import { CONFIG } from './config.js';
 
 // Day/night cycle. Phase p runs 0..1: 0 midnight, 0.25 sunrise, 0.5 noon,
 // 0.75 sunset. One shadow-casting key light follows whichever of the sun or
@@ -45,8 +46,21 @@ export class DayNight {
     // (0.5 by default: enough to read the far forms as blue-grey air, low
     // enough that the glyphs, not the lit surfaces, carry the dusk frame)
     const q = new URLSearchParams(location.search);
-    this.amb = +(q.get('amb') ?? 0.5);
+    this.amb = +(q.get('amb') ?? VALUE.amb);
     this.expo = +(q.get('expo') ?? 1);   // ?expo=: scales the exposure (look v2)
+    // Look v4 light: at dusk and night the key is a cool moon rim from behind
+    // the scene as the camera sees it (high, back and to one side), so faces
+    // towards the camera fall to black and edges catch light; it follows the
+    // camera's heading slowly (?rimkey=0: the moon where the sky puts it).
+    // Exposure adapts by about 15 % to the light on the hero over 1.5 s
+    // (desktop; ?adapt=0 off).
+    this.rimKey = q.get('rimkey') !== '0';
+    this.rimAz = null;
+    this.rimOff = THREE.MathUtils.degToRad(+(q.get('rimaz') ?? (CONFIG.mobile ? 75 : 55)));   // ?rimaz=: degrees off the camera's heading
+    this.rimEl = THREE.MathUtils.degToRad(+(q.get('rimel') ?? 30));   // ?rimel=: its height in degrees at dusk (higher at night)
+    this.adaptOn = !CONFIG.mobile && q.get('adapt') !== '0';
+    this.adapt = 1;
+    this._v = new THREE.Vector3(); this._w = new THREE.Vector3();
   }
 
   setMode(mode) { this.mode = mode; }
@@ -63,6 +77,8 @@ export class DayNight {
         mist: this.mist && this.mist.uniforms.uCol.value.clone(), mistDen: this.mist && this.mist.uniforms.uDen.value };
       this.dayBone = mixed('bone', 'gold', 0.06);
       this.dayHaze = lin('dayHaze').multiplyScalar(1.3);
+      // (v4: the haze starts 12 m out, so the near frame keeps its black)
+      if (this.mist && SG.v.value > 3.5) this.mist.uniforms.uNear.value = +(new URLSearchParams(location.search).get('mistnear') ?? 12);
     }
     const b = this.base;
     u.uBlack.value = b.black * (1 - 0.45 * d);
@@ -77,6 +93,24 @@ export class DayNight {
       this.mist.uniforms.uCol.value.copy(b.mist).lerp(this.dayHaze, d);
       this.mist.uniforms.uDen.value = b.mistDen * (1 - 0.3 * d);
     }
+  }
+
+  // Eye adaptation, cheaply: the light falling on the hero (key, fill, the
+  // lanterns in reach), estimated on the CPU instead of read back from the
+  // GPU, sets a target exposure within 15 % of the base; the exposure eases
+  // there over about 1.5 s. Walking into a lantern's pool dims the frame a
+  // little; stepping into the dark opens it up.
+  adaptExposure(dt, focus, key, day) {
+    let e = key.intensity * 0.35 + this.env.hemi.intensity * 0.5;
+    for (const l of this.env.lanterns || []) {
+      l.getWorldPosition(this._w);
+      const r = this._w.distanceTo(focus) + 0.5;
+      if (l.distance && r > l.distance) continue;
+      e += l.intensity / (r * r) * Math.pow(Math.max(0, 1 - Math.pow(r / (l.distance || 1e9), 4)), 2) * 0.4;
+    }
+    const ref = 0.9 + 3 * day;                                  // a typical level for this hour
+    const target = THREE.MathUtils.clamp(Math.pow(ref / Math.max(e, 0.05), 0.35), 0.87, 1.15);
+    this.adapt += (target - this.adapt) * Math.min(1, dt / 1.5);
   }
 
   // the visitor's local time: phase p lines up with the clock (6:00 is 0.25)
@@ -110,10 +144,36 @@ export class DayNight {
 
     // key light: sun by day, moon by night
     const key = this.env.key;
-    if (sunEl > -0.04) {
+    const sunK = 4.2 * smooth(sunEl, -0.04, 0.22);
+    const cam = this.ascii.camera;
+    if (this.rimKey && cam && this.ascii.mat.uniforms.uLook.value > 0.5 && sunK < 1.2) {
+      // v4: twilight and night key, a cool rim from behind the scene. Its
+      // heading eases after the camera's, so shadows drift rather than swing;
+      // 55 degrees to one side so walls still get raking light
+      cam.getWorldDirection(this._v);
+      const az = Math.atan2(this._v.x, this._v.z) + this.rimOff;
+      // (a big jump, such as the camera arriving after the intro or a teleport,
+      // moves the light at once; ordinary turns ease over about 3 s)
+      let d = this.rimAz === null ? 0 : az - this.rimAz; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      if (this.rimAz === null || Math.abs(d) > 1.4) this.rimAz = az;
+      else this.rimAz += d * Math.min(1, dt / 3);
+      const el = this.rimEl + 0.15 * night;
+      this._w.set(Math.sin(this.rimAz) * Math.cos(el), Math.sin(el), Math.cos(this.rimAz) * Math.cos(el));
+      const rimK = (ENV.night ? 1.25 : 2.2) * (1 - smooth(sunK, 0.2, 1.2));
+      if (sunK > rimK) {
+        key.position.copy(focus).addScaledVector(sunDir, 60);
+        lerpC(rising ? PAL.sunDawn : PAL.sunLow, PAL.sunHigh, smooth(sunEl, 0, 0.4), key.color);
+        key.intensity = sunK;
+      } else {
+        key.position.copy(focus).addScaledVector(this._w, 60);
+        key.color.copy(PAL.moon);
+        key.intensity = rimK;
+      }
+    } else if (sunEl > -0.04) {
+      this.rimAz = null;
       key.position.copy(focus).addScaledVector(sunDir, 60);
       lerpC(rising ? PAL.sunDawn : PAL.sunLow, PAL.sunHigh, smooth(sunEl, 0, 0.4), key.color);
-      key.intensity = 4.2 * smooth(sunEl, -0.04, 0.22);
+      key.intensity = sunK;
     } else {
       key.position.copy(focus).addScaledVector(moonDir, 60);
       key.color.copy(PAL.moon);
@@ -156,14 +216,19 @@ export class DayNight {
     const real = !!ENV.night;
     const v2 = this.ascii.mat.uniforms.uLook.value > 0.5;
     const lift = v2 ? this.amb * (1 - day) : 0;                       // night and dusk only; day is unchanged
-    this.env.hemi.intensity = ((0.75 + 1.1 * day) * gloom + wx.flash * 7) * (real ? 0.2 + 0.15 * day + 0.25 * lift : 1 + 1.2 * lift);
+    // (v4: the fill drops to VALUE.hemi of that at dusk and night, so shade is shade)
+    const fill = v2 ? VALUE.hemi + (1 - VALUE.hemi) * day : 1;
+    this.env.hemi.intensity = ((0.75 + 1.1 * day) * gloom * fill + wx.flash * 7) * (real ? 0.2 + 0.15 * day + 0.25 * lift : 1 + 1.2 * lift);
     if (this.env.ground) this.env.ground.material.color.setScalar(real ? 1 : 1 + 1.0 * day);
     // image-based light from the HDR sky that matches the hour
     if (real) {
       const low = dusk > 0.45 ? (rising ? 'dawn' : 'sunset') : null;
       const name = low || (day > 0.5 ? 'park' : 'night');
       if (this.scene.environment !== ENV[name]) this.scene.environment = ENV[name];
-      setEnvIntensity((0.035 + 0.06 * lift + 0.95 * day + 0.25 * dusk) * gloom + wx.flash * 2);
+      // (v4: a lower floor, and the sky's light rises with the square of daylight,
+      // so the bright sunset sky no longer washes every wall at dusk)
+      const envK = v2 ? VALUE.envFloor + 0.06 * lift + 0.95 * day * day + VALUE.envDusk * dusk : 0.035 + 0.06 * lift + 0.95 * day + 0.25 * dusk;
+      setEnvIntensity(envK * gloom + wx.flash * 2);
     }
 
     // raw things, lamps, stars, the ASCII filter and exposure
@@ -184,7 +249,9 @@ export class DayNight {
     }
     if (v2) this.daylight(day * gloom);
     // (look v2: 1.0 at dusk and night so the frame stays glyph-dominant, 1.35 by day as before)
-    this.renderer.toneMappingExposure = v2 ? (1.0 + 0.35 * day) * this.expo : 1.45 - (ENV.night ? 0.4 : 0.2) * day;
+    if (v2 && this.adaptOn) this.adaptExposure(dt, focus, key, day);
+    // (v4: dusk and night open up by VALUE.dusk so the dim glyphs in the shade still read)
+    this.renderer.toneMappingExposure = v2 ? (1.0 + 0.35 * day) * this.expo * this.adapt * (SG.v.value > 3.5 ? 1 + VALUE.dusk * (1 - day) : 1) : 1.45 - (ENV.night ? 0.4 : 0.2) * day;
 
     // sun and moon discs, kept far away around the focus point
     this.sunMesh.position.copy(focus).addScaledVector(sunDir, 330);

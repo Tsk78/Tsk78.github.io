@@ -40,3 +40,21 @@ export const rgb = (name, k = 1) => { const c = _c[name] || (_c[name] = lin(name
 export const glsl = (name, k = 1) => `vec3(${rgb(name, k).map((v) => v.toFixed(4)).join(', ')})`;
 // a mix of two palette colours in linear light
 export const mixed = (a, b, t) => lin(a).lerp(lin(b), t);
+
+// The value structure (look v4, docs/colour.md): how much of a surface shows
+// under its glyphs and how much ambient light fills the shade at dusk and
+// night. Black is the canvas; lanterns, the moon's rim, the water and the hero
+// are the light. URL flags still override each one (?sgbase=, ?fgbase=, ...).
+export const VALUE = {
+  sgBase: 0.07,      // stone and landmarks: the lit surface under its glyphs (x0.72 for world surfaces, so ~5 %)
+  fgBase: 0.06,      // the ground under its glyphs (x1.2 at dusk from daylight(), so ~7 %)
+  leafBase: 0.18,    // leaf cards under their strokes
+  barkBase: 0.13,    // bark under its contour hatching
+  grass: 0.55,       // grass blade brightness (?fggrass=)
+  dusk: 0.65,        // extra exposure at dusk and night (x1.65), fading out by day
+  base: 0.05,        // anything unclassified (composite uBase)
+  amb: 0.15,         // extra dusk and night ambient (daynight ?amb=)
+  envFloor: 0.04,    // the HDR sky's light at night (scaled up by day)
+  envDusk: 0.11,     // and what twilight adds on top (half the old 0.25, so shade stays shade)
+  hemi: 0.9,         // the hemisphere fill at dusk and night, as a share of before
+};

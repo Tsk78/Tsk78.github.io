@@ -172,6 +172,22 @@ const KIND_GLSL = (rocky) => /* glsl */`
     }
   }`;
 
+// Look v4 reads each surface's normal map again at the centre of every glyph
+// cell (js/ascii.js surfaceGlyphs): where it tilts hard (mortar, plank seams,
+// tile courses) the cell draws a stroke along the edge. TP_KIND tells the
+// glyphs which material they sit on (the swatch kinds above; 0 other).
+const STRUCT_KAYKIT = /* glsl */`
+  #define TP_KIND 1
+  #define TP_STRUCT 1
+  vec3 tpStructN(int k, vec3 wp, vec3 w, vec3 N) {
+    if (k == 1) return tpNormal(tBlocksN, wp * 0.42, w, N, 1.0);
+    if (k == 2 || k == 7) return tpNormal(tRoofN, wp * 0.55, w, N, 1.0);
+    if (k == 3) return tpNormal(tWoodN, wp * 0.8, w, N, 0.8);
+    if (k == 5) return tpNormal(tRockN, wp * 0.3, w, N, 1.2);
+    return N;
+  }`;
+const TRI_KIND = { blocks: 1, roof: 2, wood: 3, planks: 3, rock: 5 };
+
 const kaykitMats = new Map();
 export function realMaterial(src, rocky = false) {
   const key = src.uuid + (rocky ? 'r' : 'b');
@@ -188,7 +204,7 @@ export function realMaterial(src, rocky = false) {
       uMeans: { value: new THREE.Vector4(TEX.blocks.mean, TEX.roof.mean, TEX.wood.mean, TEX.rock.mean) },
     });
     sh.vertexShader = 'varying vec3 vTpW; varying vec3 vTpN;\n' + sh.vertexShader.replace('#include <project_vertex>', TRI_VERT);
-    sh.fragmentShader = 'uniform sampler2D tBlocksC, tBlocksN, tRoofC, tRoofN, tWoodC, tWoodN, tRockC, tRockN; uniform vec4 uMeans;\n' + TRI_GLSL + '\n'
+    sh.fragmentShader = 'uniform sampler2D tBlocksC, tBlocksN, tRoofC, tRoofN, tWoodC, tWoodN, tRockC, tRockN; uniform vec4 uMeans;\n' + TRI_GLSL + '\n' + STRUCT_KAYKIT + '\n'
       + sh.fragmentShader
         .replace('#include <map_fragment>', '#include <map_fragment>\nint tpKind = 0;\n' + KIND_GLSL(rocky))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = tpRough;')
@@ -208,6 +224,18 @@ export function realify(root, rocky = false) {
 // Splat of four ground layers chosen per vertex: grass, the gravel trail, mud
 // at the water's edge and rock on the cliff. Wet ground darkens and turns
 // glossy in the rain.
+// Look v4's ground glyphs (js/ascii.js foliageGlyphs) read the ground's own
+// brightness around each glyph cell, so stones and cracks in the gravel pick
+// the glyphs instead of a hashed pattern. bias blurs the read to cell scale.
+const TERRAIN_LUM = /* glsl */`
+  #define TERRAIN_REAL 1
+  float tGroundLum(vec2 xz, float wp, float bias) {
+    float t = dot(texture2D(tTrailC, xz * 0.3, bias).rgb, vec3(0.299, 0.587, 0.114));
+    if (wp > 0.98) return t;
+    float g = dot(texture2D(tGrassC, xz * 0.21, bias).rgb, vec3(0.299, 0.587, 0.114));
+    return mix(g, t, wp);
+  }`;
+
 export function terrainMaterial(SHARED) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   if (!TEX.grass) return m;
@@ -224,7 +252,7 @@ export function terrainMaterial(SHARED) {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPath = aPath; vSplat = aSplat;')
         .replace('#include <project_vertex>', TRI_VERT);
     sh.fragmentShader = 'uniform sampler2D tGrassC, tGrassN, tTrailC, tTrailN, tMudC, tMudN, tRockC, tRockN; uniform float uPathGlow, uRain; varying float vPath; varying vec2 vSplat;\n'
-      + TRI_GLSL + '\n'
+      + TRI_GLSL + '\n' + TERRAIN_LUM + '\n'
       + sh.fragmentShader
         .replace('#include <map_fragment>', /* glsl */`
           vec2 gp = vTpW.xz;
@@ -281,8 +309,13 @@ export function triMaterial(set, { scale = 0.5, color = 0xffffff, rough = 0.85, 
     m.onBeforeCompile = (sh) => {
       sh.uniforms.tC = { value: TEX[set].c }; sh.uniforms.tN = { value: TEX[set].n };
       sh.vertexShader = 'varying vec3 vTpW; varying vec3 vTpN;\n' + sh.vertexShader.replace('#include <project_vertex>', TRI_VERT);
-      sh.fragmentShader = 'uniform sampler2D tC, tN;\n' + TRI_GLSL + '\n' + sh.fragmentShader
-        .replace('#include <map_fragment>', `vec3 tpN0 = normalize(vTpN); vec3 tpWt = tpWeights(tpN0); vec3 tpP = vTpW * ${scale.toFixed(3)};
+      sh.fragmentShader = 'uniform sampler2D tC, tN;\n' + TRI_GLSL + `
+        #define TP_KIND 1
+        #define TP_STRUCT 1
+        vec3 tpStructN(int k, vec3 wp, vec3 w, vec3 N) { return tpNormal(tN, wp * ${scale.toFixed(3)}, w, N, ${bump.toFixed(3)}); }
+      ` + sh.fragmentShader
+        .replace('#include <map_fragment>', `int tpKind = ${TRI_KIND[set] || 0};
+          vec3 tpN0 = normalize(vTpN); vec3 tpWt = tpWeights(tpN0); vec3 tpP = vTpW * ${scale.toFixed(3)};
           diffuseColor.rgb *= tpSample(tC, tpP, tpWt).rgb;`)
         .replace('#include <normal_fragment_maps>', `normal = normalize((viewMatrix * vec4(tpNormal(tN, tpP, tpWt, tpN0, ${bump.toFixed(3)}), 0.0)).xyz);`);
     };
