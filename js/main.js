@@ -1049,6 +1049,7 @@ const menuBtn = document.getElementById('btn-projects');
 menu.innerHTML = `<p class="book-head"><strong id="book-title">The stamp book</strong><span id="book-count"></span></p>
 ${PROJECTS.map((p) => `<button type="button" data-id="${p.id}"><span class="stamp" aria-hidden="true"></span><span class="book-t">${p.title}</span><small>${p.landmark}</small><span class="book-s"></span><span class="k" aria-hidden="true">${p.key}</span></button>`).join('')}
 <button type="button" class="book-list">Read it all as a plain list</button>
+<p class="book-margin" hidden></p>
 <a class="book-cross" href="runemere/">Cross to Runemere<small>a second valley, a new load</small></a>`;
 const bookRows = [...menu.querySelectorAll('button[data-id]')];
 for (const b of bookRows) {
@@ -1058,6 +1059,8 @@ for (const b of bookRows) {
 }
 menu.querySelector('.book-list').addEventListener('click', () => { toggleMenu(false); menuBtn.focus(); window.showSimple(); });
 function fillBook() {
+  const noted = Object.keys(FINDS).filter((k) => finds.includes(k)), margin = menu.querySelector('.book-margin');
+  margin.hidden = !noted.length; margin.textContent = `In the margin: ${noted.map((k) => FINDS[k]).join(', ')}.`;
   const next = nextProject();
   document.getElementById('book-count').textContent = `${PROJECTS.filter((p) => visited.has(p.id)).length} of ${PROJECTS.length} read`;
   for (const b of bookRows) {
@@ -1110,7 +1113,7 @@ const SETTINGS = {
 function fillSatchel() {
   for (const k in SETTINGS) for (const i of satchel.querySelectorAll(`[name="s-${k}"]`)) i.checked = i.value === SETTINGS[k].get();
   askForget(false); forgetSaid.textContent = '';
-  forgetBtn.hidden = !visited.size;
+  forgetBtn.hidden = !visited.size && !finds.length;
 }
 satchel.addEventListener('change', (e) => SETTINGS[e.target.name.slice(2)]?.set(e.target.value));
 satchelBtn.addEventListener('click', () => {
@@ -1126,9 +1129,10 @@ document.getElementById('btn-about').addEventListener('click', () => { satchel.c
 const forgetBtn = document.getElementById('btn-forget'), forgetAsk = document.getElementById('s-forget-ask'), forgetSaid = document.getElementById('s-forget-said');
 const forgetYes = document.getElementById('btn-forget-yes');
 function askForget(on) { forgetAsk.hidden = !on; forgetBtn.hidden = on; }
-forgetBtn.addEventListener('click', () => { forgetYes.textContent = visited.size === 1 ? 'Forget 1 stamp' : `Forget ${visited.size} stamps`; askForget(true); document.getElementById('btn-forget-no').focus(); });
+forgetBtn.addEventListener('click', () => { forgetYes.textContent = !visited.size ? 'Forget the margin notes' : visited.size === 1 ? 'Forget 1 stamp' : `Forget ${visited.size} stamps`; askForget(true); document.getElementById('btn-forget-no').focus(); });
 document.getElementById('btn-forget-no').addEventListener('click', () => { askForget(false); forgetBtn.focus(); });
 forgetYes.addEventListener('click', () => {
+  finds = []; findQ.length = 0; try { localStorage.removeItem(FINDS_KEY); } catch (e) { /* storage blocked */ }
   visited.clear(); guide.said.clear(); guide.done = 0; markLamps();
   try { localStorage.removeItem(VISIT_KEY); } catch (e) { /* storage blocked */ }
   askForget(false); forgetBtn.hidden = true; forgetSaid.textContent = 'Forgotten. The book is blank.';
@@ -1330,6 +1334,35 @@ function markVisited(p) {
   try { localStorage.setItem(VISIT_KEY, JSON.stringify([...visited])); } catch (e) { /* storage blocked */ }
   guide.cheer = 1.6;
   markLamps();
+}
+// margin marks: four small finds, inked in the margin of the stamp book. One
+// quiet line when it happens and no count anywhere, so nobody is told they
+// missed something. No content depends on one.
+const FINDS_KEY = 'tsk78-finds';
+const FINDS = { pond: 'the pond behind the fort', heron: 'the heron', hours: 'all four times of day', rain: 'the bridge in the rain' };
+let finds = [];
+try { finds = JSON.parse(store.get(FINDS_KEY) || '[]').filter((k) => typeof k === 'string'); } catch (e) { /* unreadable: start clean */ }
+const findQ = [];
+let findT = 0, findText = '';
+function find(k) {
+  if (finds.includes(k)) return;
+  finds.push(k); store.set(FINDS_KEY, JSON.stringify(finds));
+  if (FINDS[k]) findQ.push(k);
+}
+addEventListener('life', (e) => { if (e.detail?.kind === 'heron' && state.mode === 'explore') find('heron'); });   // (it only takes off because of him)
+function updateFinds(dt) {
+  if (state.mode !== 'explore') return;
+  const { x, y: z } = knight.pos;
+  if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 2.2) find('pond');
+  if (SHARED.uRain.value > 0.2 && onBridge(x, z)) find('rain');
+  if (!finds.includes('hours')) { find(`h:${dayNight.label}`); if (finds.filter((k) => k.startsWith('h:')).length >= 4) find('hours'); }
+  if (findText) {   // the line is up: take it down after a while, unless something else has the place
+    if ((findT -= dt) <= 0 || toastEl.textContent !== findText) { if (toastEl.textContent === findText) toast(''); findText = ''; }
+    return;
+  }
+  if (findQ.length && state.openStop === null && !toastEl.textContent && !onRoad && performance.now() > hintUntil) {
+    findText = `Noted in the margin: ${FINDS[findQ.shift()]}`; findT = 3.6; toast(findText);
+  }
 }
 // the lantern nearest each stop shows what the stamp book says in words:
 // low and breathing while its card is unread, steady once it is read
@@ -1784,6 +1817,8 @@ function frame(now) {
     night: SHARED.uNight.value, rain: Math.min(1, SHARED.uRain.value * 2.2),
     moving: knight.moving || !!(knight.input.x || knight.input.z), running: knight.speed > 3, onBridge: onBridge(knight.pos.x, knight.pos.y),
   });
+
+  updateFinds(dt);
 
   // arrival at a project stop opens its card
   if (state.mode === 'explore' && !knight.moving && state.pendingStop !== null) {

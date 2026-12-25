@@ -13,7 +13,7 @@ import { createProgress } from './progress.js';
 import { createPanels } from './panels.js';
 import { createIntro, pickVariant, SHOTS } from './intro.js';
 import { createWorldPrompt, createHotspots, createHints, labelRules } from './guidance.js';
-import { createEggs } from './eggs.js';
+import { createEggs, EGGS } from './eggs.js';
 import { createControls, createHelp } from './controls.js';
 import { emitter, esc, hasValue, prefersReducedMotion, sleep } from './util.js';
 import { copyText, routeFor, ROOT } from './panels.js';
@@ -405,6 +405,9 @@ export async function createStory({
   function note(el) {
     const want = stops.filter((s) => 'BCDEF'.includes(s.id)), next = want.find((s) => !progress.isLit(s.id));
     el.textContent = `${want.length - want.filter((s) => !progress.isLit(s.id)).length} of ${want.length} landmarks lit.${next ? ` Next: ${next.name}.` : progress.beaconLit ? '' : ' The beacon waits.'}`;
+    // small finds, once found; nothing says how many there are
+    const found = progress.eggs().map((id) => EGGS[id]?.name).filter(Boolean);
+    if (found.length) el.append(document.createElement('br'), `In the margin: ${found.join(', ')}.`);
   }
 
   // ---- map (M) --------------------------------------------------------------
