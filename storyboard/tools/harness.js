@@ -3,6 +3,7 @@
 // knight and the time of day for one frame. render.cjs drives it.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -33,7 +34,7 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 composer.setSize(innerWidth, innerHeight);
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const quality = { grass: 120000, blossom: 800, petals: 560, shadow: 2048, terrainSeg: 220 };
 let world, knight, dayNight, stoneSword, extras, hero;
 const STONE = new THREE.Vector3(NODES[0].x, 0, NODES[0].z - 0.95);

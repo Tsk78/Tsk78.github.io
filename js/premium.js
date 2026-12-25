@@ -83,7 +83,7 @@ export async function loadPremium(renderer, onProgress) {
   const total = SETS.length * 2 + HDRI.length;
   const tick = () => onProgress?.(++done / total);
   await Promise.all(SETS.map(async (n) => {
-    const [c, nm] = await Promise.all([loadImage(`assets/tex/${n}_c.jpg`).then((x) => (tick(), x)), loadImage(`assets/tex/${n}_n.jpg`).then((x) => (tick(), x))]);
+    const [c, nm] = await Promise.all([loadImage(`assets/tex/${n}_c.webp`).then((x) => (tick(), x)), loadImage(`assets/tex/${n}_n.webp`).then((x) => (tick(), x))]);
     TEX[n] = { c: makeTex(c, true, aniso), n: makeTex(nm, false, aniso), mean: meanLum(c) };
   }));
   const pmrem = new THREE.PMREMGenerator(renderer);

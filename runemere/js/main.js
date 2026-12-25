@@ -3,6 +3,7 @@
 // (r7) modules. Contracts: runemere/README.md.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -138,7 +139,7 @@ scene.add(terrain.buildWater());
 window.__boot.water = Math.round(performance.now() - tb);
 progress(0.3);
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);   // the models are Meshopt-compressed (tools/compress/models.sh)
 const landmarks = new Landmarks({
   scene, terrain, loader, glyphs, blockoutOnly: params.get('blockout') === '1',
   onSlot: (ev, slot) => { if (ev === 'modelLoaded') { setupLights(slot); emit('modelLoaded', slot); } },

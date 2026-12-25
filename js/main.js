@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -129,7 +130,7 @@ const worldGlyphs = () => {
       // v4: the buildings' photo sets tell the glyphs their vocabulary (stone, roof, timber, plaster, slate)
       // and the scanned props theirs, by name (fort walls stone, trim timber, crates and barrels timber, boulders rock)
       {
-        const k = x.userData.tile !== undefined && x.map ? (x.map.isCanvasTexture ? 'plaster' : (/\/([a-z]+)_c\.jpg/.exec((x.map.image && x.map.image.src) || '') || [])[1]) : null;
+        const k = x.userData.tile !== undefined && x.map ? (x.map.isCanvasTexture ? 'plaster' : (/\/([a-z]+)_c\.(?:jpg|webp)/.exec((x.map.image && x.map.image.src) || '') || [])[1]) : null;
         const n = x.name || '';
         const kind = k ? { churchstone: 1, towerstone: 1, found: 1, cobble: 1, tiles: 2, thatch: 2, beam: 3, boards: 3, door: 3, plaster: 4, slate: 7 }[k] || 0
           : /fort_01_wall|fire_pit/.test(n) ? 1 : /plaster/.test(n) ? 4 : /trim|crate|barrel|bucket|lantern|door|stump|basket/.test(n) ? 3 : /boulder|rock/.test(n) ? 5 : 0;
@@ -207,7 +208,7 @@ const manager = new THREE.LoadingManager();
 let progress = 0;
 const loads = { done: 0, total: 0, tick: null };   // file counts, for the background chip (loadTheRest)
 manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; loads.done = done; loads.total = total; loads.tick?.(); };
-const loader = new GLTFLoader(manager);
+const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);   // the models are Meshopt-compressed (tools/compress/models.sh)
 
 let world, knight, dayNight;
 const state = { mode: 'loading', t: 0, introT: 0, pendingStop: null, openStop: null };
@@ -1828,7 +1829,7 @@ async function boot() {
 }
 
 // The cutscene starts as soon as the valley's bones are in; the scanned props
-// and the buildings' 2k textures (about 34 MB) stream in behind it, and the
+// and the buildings' textures (about 15 MB) stream in behind it, and the
 // ASCII masks and camera colliders are refreshed when they land.
 // The chip shows real progress (files in), then "placing", and steps aside
 // after CHIP_MAX s whatever happens: the valley is already walkable, and a

@@ -12,6 +12,7 @@
 // the sash). BodyLayer's foot planting is pointed at Runemere's ground.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Knight3D, CLIP } from '../../js/knight.js';
 import { stanceRonin, updateRonin } from '../../js/ronin.js';
 
@@ -42,7 +43,7 @@ export class Player {
 
   async load(manager) {
     // knight.js asks for 'assets/knight/knight.glb': resolve it from the repo root
-    const loader = new GLTFLoader(manager);
+    const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
     loader.setPath(new URL('../../', import.meta.url).href);
     const k = await new Knight3D().load(loader);
     this.k = k;

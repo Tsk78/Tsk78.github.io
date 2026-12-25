@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // Realistic buildings modelled in code and dressed with photo-scanned PBR
-// materials (Poly Haven, CC0, 2k: colour, normal and AO/roughness). Every
+// materials (Poly Haven, CC0, stored at 1k as WebP: colour, normal and AO/roughness). Every
 // builder returns a Group in local space: ground at y = 0, front (door) facing
 // +z, so world.js can turn it to face its stop.
 //
@@ -29,7 +29,7 @@ function greyscale(t) {
 }
 const MATS = new Map();
 
-// The 2k sets are big (about 21 MB), so they stream: loadBuildingMats()
+// The sets are big (about 8 MB), so they stream: loadBuildingMats()
 // returns at once, every material starts as a flat colour close to its
 // texture's average, and each set is attached when it arrives (materials made
 // later pick it up straight away). `buildingMatsReady` resolves when all are in.
@@ -37,7 +37,7 @@ const AVG = { churchstone: 0x8a8379, towerstone: 0x807c74, beam: 0x6a5440, plast
 export let buildingMatsReady = Promise.resolve();
 export function loadBuildingMats() {
   buildingMatsReady = Promise.all(Object.keys(TILE).map(async (k) => {
-    const [c, n, arm] = await Promise.all(['c', 'n', 'arm'].map((s) => TL.loadAsync(`assets/tex/hq/${k}_${s}.jpg`)));
+    const [c, n, arm] = await Promise.all(['c', 'n', 'arm'].map((s) => TL.loadAsync(`assets/tex/hq/${k}_${s}.webp`)));
     for (const t of [c, n, arm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; }
     c.colorSpace = THREE.SRGBColorSpace;
     TEXS[k] = { c: GREY.has(k) ? greyscale(c) : c, n, arm };

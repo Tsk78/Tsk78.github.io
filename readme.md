@@ -77,10 +77,10 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
 - Sword cut and jog clips: "Universal Animation Library" by Quaternius, CC0 (retargeted, `tools/knight/retarget_ual.py`)
 - Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
   (`assets/medieval/LICENSE.txt`).
-- Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0.
+- Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0; resized to at most 1k and stored as WebP (`tools/compress/textures.mjs`).
 - HDR skies (`assets/hdri/`): Poly Haven, CC0, via pmndrs/assets; stored as PNG.
-- Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, large castle door, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, wine barrel, crates, bucket, wicker basket, apples, onions, sweet potatoes, wooden lantern, stone fire pit and tree stump; recompressed with gltf-transform.
-- Building materials (`assets/tex/hq/`, 2k colour/normal/AO-roughness): Poly Haven, CC0: rustic_stone_wall_02, castle_wall_slates, old_stone_wall, medieval_wood, white_plaster_rough_01, roof_slates_02, clay_roof_tiles_02, cobblestone_floor_08, weathered_planks, thatch_roof_angled, wooden_gate.
+- Scanned models (`assets/real/`): Poly Haven, CC0: modular fort kit, large castle door, mossy rock sets, boulder, fern, nettle, shrub, dandelion, barrels, wine barrel, crates, bucket, wicker basket, apples, onions, sweet potatoes, wooden lantern, stone fire pit and tree stump; recompressed with gltf-transform (Meshopt geometry: `tools/compress/models.sh`).
+- Building materials (`assets/tex/hq/`, colour/normal/AO-roughness, from the 2k sets, stored at 1k as WebP): Poly Haven, CC0: rustic_stone_wall_02, castle_wall_slates, old_stone_wall, medieval_wood, white_plaster_rough_01, roof_slates_02, clay_roof_tiles_02, cobblestone_floor_08, weathered_planks, thatch_roof_angled, wooden_gate.
 - Waystone arch (`assets/waystone/waystone.glb`): sculpted and baked for this site in Blender by script (`tools/waystone/`), with Poly Haven CC0 textures (rock_face, lichen_rock).
 - Spider lilies (`assets/real/spider_lily.glb`): modelled for this site in Blender by script (`tools/spider_lily.py`).
 - Trees: [ez-tree](https://github.com/dgreenheck/ez-tree) by Daniel Greenheck, MIT
