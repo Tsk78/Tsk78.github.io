@@ -1379,7 +1379,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
           // the stroke faces the camera; its width tapers to the tip but never
           // drops under about a pixel, so thin blades don't break into dots
           float px = 2.0 * d / (projectionMatrix[1][1] * uScreen.y);
-          float hw = max(0.0045 * (1.0 - 0.6 * t), 0.5 * px);
+          float hw = max(BW * (1.0 - 0.6 * t), 0.5 * px);
           vec3 sv = normalize(cross(tg, normalize(cameraPosition - w)) + 1e-5);
           w += sv * side * hw;
           vH = part == 0.0 ? t : 0.5 + 0.5 * t; vR = iRnd.y; vW = w; vF = 0.0;
@@ -1412,7 +1412,8 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       ig.instanceCount = cnt;
       ig.setAttribute('iOff', new THREE.InstancedBufferAttribute(new Float32Array(offs[f]), 4));
       ig.setAttribute('iRnd', new THREE.InstancedBufferAttribute(new Float32Array(rnds[f]), 2));
-      const mat = rawMaterial((f ? '#define FORK\n' : '') + VERT, FRAG, { side: THREE.DoubleSide });
+      // (phones: fewer but broader blades, so the dark field still covers the ground)
+      const mat = rawMaterial((f ? '#define FORK\n' : '') + `#define BW ${phone ? '0.0085' : '0.0045'}\n` + VERT, FRAG, { side: THREE.DoubleSide });
       mat.uniforms.uFgOn = FG.on; mat.uniforms.uFgGrass = FG.grass; mat.uniforms.uWake = { value: WAKE };
       const mesh = new THREE.Mesh(ig, mat);
       mesh.userData.raw = true; mesh.frustumCulled = false;
@@ -1421,7 +1422,7 @@ export async function buildWorld(scene, loader, quality, onProgress) {
       else if (env.grass) env.grass.userData.forks = mesh;
     }
     // pampas and susuki along the water, bamboo by the falls (js/reeds.js)
-    env.reeds = plantReeds(scene, { graph, obstacles, rand, phone, material: rawMaterial, FOG: FOG_GLSL });
+    env.reeds = plantReeds(scene, { graph, obstacles, phone, material: rawMaterial, FOG: FOG_GLSL });
   }
 
   // -- petals: fall from the blossoms and drift down the river (raw)

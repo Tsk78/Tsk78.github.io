@@ -161,9 +161,13 @@ const BAMBOO_FRAG = /* glsl */`
     gl_FragColor = finishColor(c);
   }`;
 
-// material: world.js rawMaterial (vertex, fragment, extra); FOG: its fog chunk
-export function plantReeds(scene, { graph, obstacles, rand, phone, material, FOG }) {
-  const clear = (x, z, pad) => !inWater(x, z, 0.25) && !onBridge(x, z, 1.2) && distToRoad(graph, x, z) > pad
+// material: world.js rawMaterial (vertex, fragment, extra); FOG: its fog chunk; phone: the lighter set
+export function plantReeds(scene, { graph, obstacles, phone, material, FOG }) {
+  // its own random stream, so the layout doesn't shift anything planted after it
+  let seed = 90127;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // clear of the water, the fort, the bridge, the roads, obstacles and the stops
+  const clear = (x, z, pad) => !inWater(x, z, 0.25) && Math.hypot(x, z + 13.2) > 7.5 && !onBridge(x, z, 1.2) && distToRoad(graph, x, z) > pad
     && !obstacles.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + 0.2) ** 2)
     && !NODES.some((n) => (n.x - x) ** 2 + (n.z - z) ** 2 < 6.25);
   const reeds = [], bamboo = [];
@@ -180,26 +184,27 @@ export function plantReeds(scene, { graph, obstacles, rand, phone, material, FOG
   const maxReeds = phone ? 120 : 300, maxBamboo = phone ? 20 : 40;
   // along both river banks, just off the water's edge, downstream of the pond
   let tries = 0;
-  while (reeds.length / 4 < maxReeds * 0.62 && tries++ < 400) {
+  while (reeds.length / 4 < maxReeds * 0.55 && tries++ < 400) {
     const z = POND.z + 5 + rand() * 40, side = rand() < 0.5 ? -1 : 1;
     const x = riverX(z) + side * (RIVER_HW + 0.35 + rand() * 1.0);
     if (clear(x, z, 1.3)) clump(reeds, x, z, 4 + Math.floor(rand() * 5), 0.35, 1.1, 1.9);
   }
   // round the pond, leaving the cliff side and the outlet open
   tries = 0;
-  while (reeds.length / 4 < maxReeds * 0.9 && tries++ < 300) {
+  while (reeds.length / 4 < maxReeds * 0.8 && tries++ < 300) {
     const a = rand() * 6.283, r = POND.r + 0.45 + rand() * 1.0;
     const x = POND.x + Math.cos(a) * r, z = POND.z + Math.sin(a) * r;
     if (Math.sin(a) < -0.55 || (Math.sin(a) > 0.75 && Math.abs(Math.cos(a)) < 0.5)) continue;
     if (clear(x, z, 1.2)) clump(reeds, x, z, 4 + Math.floor(rand() * 4), 0.3, 1.0, 1.7);
   }
-  // a susuki clump or two in the meadows near the stops
+  // susuki clumps in the meadows near the stops, mostly on the far (north)
+  // side, where the camera behind him sees them
   for (const ni of [2, 5, 6, 7, 9]) {
-    if (reeds.length / 4 >= maxReeds) break;
-    for (let k = 0; k < 6; k++) {
-      const a = rand() * 6.283, r = 3 + rand() * 2.5;
-      const x = NODES[ni].x + Math.cos(a) * r, z = NODES[ni].z + Math.sin(a) * r;
-      if (clear(x, z, 1.6) && Math.abs(x - riverX(z)) > RIVER_HW + 0.3) { clump(reeds, x, z, 4 + Math.floor(rand() * 3), 0.3, 0.9, 1.5); break; }
+    for (let c = 0, k = 0; c < 2 && k < 12; k++) {
+      if (reeds.length / 4 >= maxReeds) break;
+      const a = -Math.PI / 2 + (rand() - 0.5) * 2.4, r = 2.8 + rand() * 2.6;
+      const x = NODES[ni].x + 1.5 + Math.cos(a) * r, z = NODES[ni].z + 1.5 + Math.sin(a) * r;
+      if (clear(x, z, 1.4) && Math.abs(x - riverX(z)) > RIVER_HW + 0.3) { clump(reeds, x, z, 4 + Math.floor(rand() * 3), 0.3, 0.9, 1.5); c++; }
     }
   }
   // bamboo either side of the falls, in front of the boulders
