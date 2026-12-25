@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
 import { GlyphSprites, G } from './glyphs.js';
 import { lin, mixed } from '../../../js/palette.js';
-import { createWorldPrompt } from '../story/guidance.js';
+import { createWorldPrompt, labelRules } from '../story/guidance.js';
+import { linesFor, nextProject } from './npc-lines.js';
 
 // The three townsfolk of plan §5.1, each a re-dressed copy of the reader's CC0
 // base rig (../assets/knight/body.glb: "Scitizia: people", its idle, walk,
@@ -16,8 +17,10 @@ import { createWorldPrompt } from '../story/guidance.js';
 //               a quill scratches and pages flutter when an entry is chosen.
 //   Ferrywoman  hooded, seated in the moored boat at Hearth jetty with a
 //               lantern on a pole; the boat rocks, she turns to watch you.
-// Each has two short lines (flavour only) that float by them through the
-// story's world-prompt style when the reader comes near.
+// Each has two short lines (npc-lines.js): one that is true of the reader's
+// progress, one of flavour. They float by them in the story's prompt style
+// when the reader comes near, one voice at a time. The Tinker also points at
+// the door it names.
 // Phones: only the NPC nearest the reader is animated.
 //
 //   const npcs = createNPCs(RM, life);  npcs.update(dt); npcs.dispose();
@@ -26,11 +29,6 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const TAU = Math.PI * 2;
 const angTo = (a, b) => { let d = b - a; d -= Math.round(d / TAU) * TAU; return d; };
 
-export const NPC_LINES = {
-  tinker: ['Read a workshop; I will light its lamp.', 'Tick, tock. Mind the cobbles.'],
-  scrivener: ['Each window up here keeps a year of ink.', 'The quill writes on without me.'],
-  ferrywoman: ['The bell sleeps out on the isle.', 'The Mere keeps its own time.'],
-};
 
 export function createNPCs(RM, life, opts = {}) {
   const ctx = life.ctx;
@@ -42,7 +40,15 @@ export function createNPCs(RM, life, opts = {}) {
   ctx.layer.add(S.mesh);
   const moving = new Map();
   const N = {};
-  const out = { npcs: N, moving, sprites: S, lines: NPC_LINES };
+  const out = { npcs: N, moving, sprites: S, lines: (name) => linesFor(name, reader()) };
+  // what this reader has read, from the story (all blank until it is up)
+  function reader() {
+    const st = RM.story, pr = st?.progress, projects = st?.content?.projects || [];
+    return {
+      projects, opened: new Set(projects.filter((p) => pr?.hasOpened(p.slug)).map((p) => p.slug)),
+      stops: (st?.content?.stops || []).filter((x) => 'BCDEF'.includes(x.id)), lit: new Set(pr?.lit() || []), beacon: !!pr?.beaconLit,
+    };
+  }
 
   // ------------------------------------------------------------- the rig
   const loader = new GLTFLoader();
@@ -93,13 +99,16 @@ export function createNPCs(RM, life, opts = {}) {
       const proj = Object.fromEntries((C?.anchors?.interact || []).filter((a) => a.project).map((a) => [a.project, a.id]));
       return { list, proj };
     };
-    const onOpen = (d) => {
-      if (!d || d.kind !== 'project') return;
+    const hallOf = (slug) => {
       const { proj } = doors();
-      const slug = d.slug || d.project?.slug || d.project?.id;
       // the hall that carries this project, else the one in its content order
       let hall = proj[slug];
       if (!hall) { const i = (RM.content?.projects || []).findIndex((p) => (p.slug || p.id) === slug); if (i >= 0) hall = 'P' + (i + 1); }
+      return hall;
+    };
+    const onOpen = (d) => {
+      if (!d || d.kind !== 'project') return;
+      const hall = hallOf(d.slug || d.project?.slug || d.project?.id);
       if (hall) want.add(hall);
     };
     RM.on?.('story:open', onOpen);
@@ -139,6 +148,8 @@ export function createNPCs(RM, life, opts = {}) {
         const folio = life.folio?.position;
         const df = folio ? Math.hypot(folio.x - n.pos.x, folio.z - n.pos.z) : 99;
         n.cool = Math.max(0, (n.cool || 0) - dt);
+        // projects read on an earlier visit: their lamps are already burning
+        if (!n.recalled && RM.story && doors().list.length) { n.recalled = true; for (const slug of reader().opened) { const h = hallOf(slug); if (h) lit.add(h); } }
         if (n.st === 'walk') {
           // tip the hat to the reader or Folio
           if ((dk < 4 || df < 3) && !n.cool) { n.st = 'tip'; n.t = 1.6; n.cool = 25; n.face = dk < 4 ? K : folio; n.play('acenar', { once: true }); }
@@ -183,6 +194,12 @@ export function createNPCs(RM, life, opts = {}) {
       // the clockwork gait: the pose advances in ticks
       tick: 1 / 12,
       lineAt: (n) => n.pos, lineRadius: 6,
+      // naming a dark lamp, it turns and points at that door
+      onLine(n) {
+        const next = nextProject(reader()), door = next && doors().list.find((l) => l.hall === hallOf(next.slug));
+        if (!door || n.st === 'light') return;
+        n.st = 'show'; n.t = 2.4; n.face = door.pos; n.cool = 25; n.play('apontar', { once: true });
+      },
     };
   }
 
@@ -322,9 +339,8 @@ export function createNPCs(RM, life, opts = {}) {
   // --------------------------------------------------------------- lines
   let prompt = null, promptT = 0, promptN = null, globalCool = 0;
   function sayLine(n) {
-    const lines = NPC_LINES[n.name];
-    if (!lines?.length) return;
-    const text = lines[n.line % lines.length]; n.line++;
+    const lines = linesFor(n.name, reader()), i = n.line++ % lines.length, text = lines[i];
+    if (i === 0) n.def.onLine?.(n);
     if (!prompt) prompt = createWorldPrompt({ className: 'rm-prompt-say rm-prompt-npc', text });
     prompt.set(text).attach(() => n.def.lineAt(n), RM.camera).show();
     promptT = 2.5 + text.length * 0.06; promptN = n;
@@ -353,7 +369,7 @@ export function createNPCs(RM, life, opts = {}) {
       // lines when the reader comes near
       n.lineCool = Math.max(0, n.lineCool - dt);
       const from = n.def.lineFrom ? n.def.lineFrom() : n.pos;
-      if (from && !RM.intro?.running && !n.lineCool && globalCool <= 0 && !promptN && Math.hypot(from.x - K.x, from.z - K.z) < n.def.lineRadius && n.group.visible) sayLine(n);
+      if (from && !RM.intro?.running && !n.lineCool && globalCool <= 0 && !promptN && !labelRules.speaking.size && RM.story && !RM.story.panels.isOpen && Math.hypot(from.x - K.x, from.z - K.z) < n.def.lineRadius && n.group.visible) sayLine(n);
     }
     S.end();
     globalCool -= dt;

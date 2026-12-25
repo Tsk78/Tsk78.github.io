@@ -235,6 +235,8 @@ export async function createStory({
     }
     if (d.stop && d.stop !== 'F' && progress.light(d.stop)) { W('light', d.stop, { t: progress.timeOfDay() }); W('timeOfDay', progress.timeOfDay()); }
     // the works list says which ones have been read, as the main site's stamp book does
+    const lede = d.kind === 'works' && root.querySelector('.rm-article .rm-lede');
+    if (lede) lede.textContent = `${content.projects.filter((p) => progress.hasOpened(p.slug)).length} of ${content.projects.length} read. Pick a workshop to open it.`;
     if (d.kind === 'works') for (const a of root.querySelectorAll('.rm-works a[data-rm-project]')) {
       if (!progress.hasOpened(a.dataset.rmProject) || a.querySelector('.rm-works-read')) continue;
       a.dataset.read = ''; a.append(Object.assign(document.createElement('span'), { className: 'rm-works-read', textContent: 'read' }));
@@ -399,6 +401,12 @@ export async function createStory({
     return api;
   }
 
+  // under the map: the same facts the townsfolk give, in plain words
+  function note(el) {
+    const want = stops.filter((s) => 'BCDEF'.includes(s.id)), next = want.find((s) => !progress.isLit(s.id));
+    el.textContent = `${want.length - want.filter((s) => !progress.isLit(s.id)).length} of ${want.length} landmarks lit.${next ? ` Next: ${next.name}.` : progress.beaconLit ? '' : ' The beacon waits.'}`;
+  }
+
   // ---- map (M) --------------------------------------------------------------
   function createMap() {
     const d = document.createElement('dialog');
@@ -414,6 +422,7 @@ export async function createStory({
 <ol class="rm-map-stops">${stops.map((s) => `<li style="left:${X(s.map[0]).toFixed(1)}%;top:${Y(s.map[1]).toFixed(1)}%">
 <a href="${SECTION_KIND[s.section] ? esc(routeFor(SECTION_KIND[s.section])) : './'}" data-stop="${esc(s.id)}"><span class="rm-map-dot" aria-hidden="true"></span><span class="rm-map-name">${esc(s.name)}</span> <span class="rm-map-sec">${esc(s.label)}</span></a></li>`).join('')}</ol>
 </div>
+<p class="rm-map-note"></p>
 <form method="dialog"><button class="rm-btn">Close map</button></form>`;
     root.appendChild(d);
     let back = null;
@@ -428,7 +437,7 @@ export async function createStory({
     d.addEventListener('close', () => { back?.focus?.(); back = null; });
     return {
       el: d,
-      show() { back = document.activeElement; bus.emit('map'); d.showModal(); stops.forEach((s) => d.querySelector(`a[data-stop="${s.id}"]`).dataset.state = hotspots.button(s.id)?.dataset.state || ''); },
+      show() { back = document.activeElement; bus.emit('map'); note(d.querySelector('.rm-map-note')); d.showModal(); stops.forEach((s) => d.querySelector(`a[data-stop="${s.id}"]`).dataset.state = hotspots.button(s.id)?.dataset.state || ''); },
       toggle() { d.open ? d.close() : this.show(); },
     };
   }

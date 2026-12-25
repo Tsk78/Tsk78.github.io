@@ -426,3 +426,5 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 }
 @media (prefers-reduced-motion: reduce) { .rm-cord-lit { transition: none !important; } }
 .rm-reduced .rm-cord-lit { transition: none !important; }
+
+.rm-map-note { margin: 12px 0 0; font: 14px/1.6 var(--rm-mono); color: var(--rm-muted); }
