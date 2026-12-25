@@ -2,6 +2,16 @@
 
 **Status, 25 December 2026:** the first batch (ideas 3, 1, 4, 2, 5) is built, one commit each. Two changes from the plan. Turning single keys off also turns off `WASD` and `Q`/`E`, because WCAG 2.1.4 counts them; the arrows still walk. Runemere keeps its own project emblems and marks the opened ones "read". Still to do by hand: timing on a real phone, and the ten-second test with a stranger.
 
+**Second batch, same day:** ideas 6 to 15 are built, one commit each. Where they differ from the plan:
+
+- **13, the arch:** a link in the stamp book and the plain list, nothing in the world. Runemere's future is undecided, and this comes out by deleting two elements.
+- **15, first ink:** it eases the ink of the surfaces and the ground (`SG.inkBr`, `FG.ink`). `uGain` and `uBlack` have no visible effect on the current look.
+- **12, people who point:** the Scrivener and the Ferrywoman keep their longer ranges (16 m and 10 m), because one is up a tower and the other is in a boat.
+- **8, skill cords:** the workshops across the lake do not light. The panel covers that side of the view.
+- **9, work slips:** `State` on every project, and what MyLifeOS is made of, have no source. They show as `[STATE]` and `[MADE OF]` until Suraj fills them in `js/projects.js`, `index.html` and (state only) `runemere/content.json`.
+
+Pictures: `vrmmo-study/batch2-main.jpg`, `vrmmo-study/batch2-skill-cords.jpg`.
+
 Written as research and a plan, before any of it was built.
 
 **Recommendation.** Borrow the genre's structure and drop its look. The site already has a hero, a guide, a waking scene, landmarks and saved progress. What it lacks is the part of an RPG interface that helps you find things: a log that shows what is left, travel that takes a second, one menu, and addresses you can share. Build those first, on the main site.

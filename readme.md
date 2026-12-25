@@ -41,6 +41,7 @@ downstream. Each building is a project: walk up to it to open its card.
   `js/route.js`); Back closes it, and without WebGL it opens the plain list there
 - `Satchel` holds About and the settings: view, time of day (auto is a full day
   every 5 minutes), sound, ink colour, motion, letter keys, and forgetting the stamps
+  and the margin notes (`tsk78-finds`, four small finds)
 - Any click or key skips the intro
 
 ## Editing
@@ -54,7 +55,7 @@ downstream. Each building is a project: walk up to it to open its card.
 | Ronin dress over the knight: straw hat, katana, lacquer, red lacing, sash | `js/ronin.js` |
 | Pixie guide (leads the intro, then flies to the next unseen project) | `js/pixie.js`, guide section of `js/main.js` |
 | Glowing glyph effects: digit confetti and sparks, lantern halos, the pass that draws glyph particles before the bloom | `js/sparks.js` |
-| Loading screen (one of six glyph scenes picked at random per visit, pixie follows the cursor) | `js/loader.js` |
+| Loading screen (one of six glyph scenes picked at random per visit, pixie follows the cursor) and its gate pass, which lists the real load steps | `js/loader.js` |
 | Intro timeline, input, HUD | `js/main.js` |
 | Day/night cycle: sun, moon, sky, fog, lamps | `js/daynight.js` |
 | Real textures, HDR sky light, terrain splat, colour grade | `js/premium.js` |
