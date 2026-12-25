@@ -395,8 +395,10 @@ addEventListener('keyup', (e) => { keys.delete(codeOf(e)); keys.delete(e.key.toL
 addEventListener('blur', () => keys.clear());
 const keyFrame = { sig: '', last: '', at: -1e9, taken: 0, fx: 0, fz: -1 }, keyDir = new THREE.Vector3();
 function readKeys() {
-  const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-  const r = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  // (keys holds physical codes for movement: KeyW, ArrowUp, ...; see MOVE)
+  let f = 0, r = 0;
+  for (const c of keys) { const m = MOVE[c]; if (m) { f += m[0]; r += m[1]; } }
+  f = Math.sign(f); r = Math.sign(r);   // (W and ArrowUp together: still one step forward)
   rig.steering = !!(f || r);
   // Camera-relative, as on the main site (root js/main.js readKeys): the frame
   // is taken from where the lens looks when the keys change, and held while they
