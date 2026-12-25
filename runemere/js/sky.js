@@ -61,6 +61,12 @@ export class Sky {
           col = mix(uFogC, col, smoothstep(-0.02, 0.08, el));
           float east = max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))));
           col += vec3(0.9, 0.45, 0.35) * uDawn * pow(east, 3.0) * smoothstep(0.35, 0.0, el) * 0.5;
+          // bokashi (the printmaker's graded band): a soft lift of the sky just
+          // above the horizon, so ridges and ranges stand against it as
+          // silhouettes; cool under the moon, warm toward the dawn sun
+          vec3 band = mix(vec3(0.03, 0.038, 0.062), vec3(0.06, 0.032, 0.026), uDawn * pow(east, 2.0));
+          float moonSide = 0.6 + 0.4 * max(0.0, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uMoon.x, 0.0, uMoon.z))));
+          col += band * moonSide * uNight * exp(-max(el, 0.0) * 5.0) * smoothstep(-0.03, 0.01, el);
           // stars: one glyph per cell on an az/el grid, gone at dawn
           float az = atan(d.z, d.x), e = asin(clamp(el, -1.0, 1.0));
           vec2 g = vec2(az / 0.0105 * cos(e) , e / 0.0165);
