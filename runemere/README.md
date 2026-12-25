@@ -38,7 +38,7 @@ Run it: `python3 -m http.server 8000` from the repo root, open
 Debug parameters: `?t=0..1` time of day, `?raw` plain render without glyphs,
 `?story=0` / `?life=0` skip those modules, `?intro=0` skip the intro,
 `?at=A..F` start at a stop, `?cam=K0..K7` hold a camera key, `?blockout=1`
-ignore real models, `?grass=0`, `?hud=1` frame stats.
+ignore real models, `?grass=0`, `?hud=1` frame stats, `?at=koi` start on the Koi Bridge, `?cut=0` no draw-and-cut on arrival, `?keyhold=1` travel flights hold their camera key (no hand-over to the stop's shot), `?rim=0` no rim light on the hero.
 
 ---
 

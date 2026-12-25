@@ -45,14 +45,14 @@ export const SHOTS = {
   C: { face: [176, 268], swing: 18, pitch: 13, dist: 9.4, fov: 50, screen: [0.34, 0.65] },      // the crescent of halls, bunting overhead
   koi: { face: [300, 304], swing: 14, pitch: 10, dist: 8.6, fov: 46, screen: [0.36, 0.66] },    // on the deck, the falls beyond
   D: { face: [330, 291], swing: 26, pitch: 6, dist: 8.8, fov: 54, screen: [0.33, 0.68] },       // Chronicle Tower climbing out of the frame
-  E: { face: [412, 234], swing: 24, pitch: 18, dist: 10, fov: 50, screen: [0.34, 0.64] },       // over the ring of stones
+  E: { face: [412, 234], swing: 24, pitch: 18, dist: 10, distP: 8.6, fov: 50, screen: [0.34, 0.64] },       // over the ring of stones
   F: { face: [428, 124], swing: -28, pitch: 6, dist: 8.8, fov: 54, screen: [0.66, 0.68] },      // the keep and its beacon above him
 };
 export function shotFor(id, P) {
   const s = SHOTS[id];
   if (!s || !P) return s;
   return { face: s.face, swing: s.swingP ?? s.swing, pitch: s.pitchP ?? s.pitch + 4, dist: s.distP ?? s.dist * 0.95, fov: s.fovP ?? s.fov + 10,
-    screen: s.screenP ?? [0.5 - (0.5 - s.screen[0]) * 0.5, s.screen[1] - 0.02], lookY: s.lookYP ?? s.lookY };
+    screen: s.screenP ?? [0.5 - (0.5 - s.screen[0]) * 0.5, s.screen[1] - 0.05], lookY: s.lookYP ?? s.lookY };
 }
 
 // materials and meshes that never pull the camera in
