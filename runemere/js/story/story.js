@@ -67,8 +67,8 @@ export async function createStory({
   const chrome = document.createElement('div');
   chrome.className = 'rm-chrome';
   chrome.innerHTML = `
-<a class="rm-skiplink" href="${esc(codexHref)}">Skip to plain portfolio</a>
-<a class="rm-skiplink" href="#rm-nav">Skip to sections</a>
+<nav class="rm-skiplinks" aria-label="Skip links"><a class="rm-skiplink" href="${esc(codexHref)}">Skip to plain portfolio</a>
+<a class="rm-skiplink" href="#rm-nav">Skip to sections</a></nav>
 <header class="rm-hero" hidden>
   <h1 class="rm-hero-name">${esc(site.name)}</h1>
   <p class="rm-hero-role">${esc(site.role)}${hasValue(site.city) ? ` · ${esc(site.city)}` : ''}</p>

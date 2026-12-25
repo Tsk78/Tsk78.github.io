@@ -113,19 +113,19 @@ export default async function init(RM) {
       if (restore || reducedMotion) return;
       const top = beaconFx?.position || toWorld([428, 124, 62]);
       try { RM.life?.magic?.ignite?.({ position: top.clone(), burst: true }); } catch (err) { /* life is optional */ }
-      // the ravens leave the rookery in two wings over the Mere, one heading
-      // per social link, north-west and south-west of the crane's path west
-      // so none fly through the lens (plan compass: 180 = west; world -Z = north)
+      // the ravens leave the rookery in a fan over the Mere (plan compass
+      // 125-175 degrees, west-north-west), one heading per social link: into
+      // the crane's final view, never across its path (it climbs south-west)
       const n = Math.max(2, socials), dirs = [];
       for (let i = 0; i < n; i++) {
-        const a = Math.PI + (i % 2 ? 1 : -1) * (0.75 + 0.4 * Math.floor(i / 2));
+        const a = THREE.MathUtils.degToRad(150 + (i - (n - 1) / 2) * (50 / (n - 1)));
         dirs.push(v(Math.cos(a), 0, -Math.sin(a)));
       }
       try { RM.life?.ambient?.birds?.burst?.(top.clone().add(v(0, -6, 0)), dirs); } catch (err) { /* life is optional */ }
     },
     // The dawn crane (§2.6, §7.6): rise beside the keep with the flame and the
-    // dawn sun behind it, then climb to z 90 and turn west over the Mere toward
-    // the arch, 12 s. Frame-driven (resolves when the shot ends; capped at 30 s
+    // dawn sun behind it, then climb to z ~95 and turn west to look over the
+    // Mere, where every lit landmark glows and skipped ones are embers, 12 s. Frame-driven (resolves when the shot ends; capped at 30 s
     // of wall time on slow machines). Reduced motion: a cut to the end pose
     // (the story covers it with an ink wash). The pose is held afterwards
     // until travel or free roam.
@@ -133,7 +133,7 @@ export default async function init(RM) {
       if (crane) crane.skip();
       const cam = RM.camera;
       const PA = toWorld([398, 112, 46]), LA = toWorld([428, 124, 66]);
-      const PB = toWorld([352, 98, 90]), LB = toWorld([70, 60, 6]);
+      const PB = toWorld([372, 72, 96]), LB = toWorld([205, 190, 0]);   // the Mere and its ring of lanterns
       const P0 = cam.position.clone(), d0 = new THREE.Vector3(); cam.getWorldDirection(d0);
       const fov0 = cam.fov, fovEnd = Math.min(60, Math.max(42, fov0));
       const dir = (from, to) => to.clone().sub(from).normalize();

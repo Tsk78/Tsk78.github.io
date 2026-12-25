@@ -32,8 +32,10 @@ export async function registerServiceWorker({ disabled = false } = {}) {
         .filter((u) => (u.startsWith(location.origin) || /fonts\.(googleapis|gstatic)\.com/.test(u)) && !AUDIO.test(u));
       (sw.controller || reg.active)?.postMessage({ type: 'warm', urls: [...new Set(urls)] });
     };
-    if (sw.controller) setTimeout(warm, 4000);
-    else sw.addEventListener('controllerchange', () => setTimeout(warm, 500), { once: true });
+    // twice: requests still in flight when the worker took over finish later
+    const twice = (first) => { setTimeout(warm, first); setTimeout(warm, first + 60000); };
+    if (sw.controller) twice(4000);
+    else sw.addEventListener('controllerchange', () => twice(500), { once: true });
     return reg;
   } catch (err) {
     console.warn('[story] service worker', err);

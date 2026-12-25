@@ -68,7 +68,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .panel .kicker { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 16px; }
 
 /* the codex: the plain portfolio (hidden behind the world until asked for) */
-.codex { display: none; }
+.codex { display: none; padding: 48px max(20px, calc(50vw - 380px)) 80px; }
 body.no-world .codex, body.plain .codex { display: block; position: fixed; inset: 0; z-index: 20; overflow: auto; background: var(--ink0); padding: 48px max(20px, calc(50vw - 380px)) 80px; }
 body.no-world .codex { position: static; }
 .cx-head h1 { font-family: var(--display); font-weight: 600; letter-spacing: 0.12em; font-size: 44px; margin: 0; }
@@ -86,6 +86,16 @@ body.no-world .codex { position: static; }
 .cx-skills div { margin: 10px 0; } .cx-skills dt { font-family: var(--display); letter-spacing: 0.08em; font-size: 19px; } .cx-skills dd { margin: 0 0 0 26px; }
 .rune { color: var(--gold); font-family: var(--mono); }
 .cx-contact { list-style: none; padding: 0; }
+/* the prerendered route pages (tools/build-routes.mjs): breadcrumb and section links */
+.cx-crumbs ol, .cx-routes ul { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: var(--mono); font-size: 13px; letter-spacing: 0.04em; }
+.cx-crumbs li + li::before { content: '\203A'; margin-right: 12px; color: var(--muted); }
+.cx-crumbs a, .cx-routes a, .cx-role a { color: var(--bone); }
+.cx-route { margin-top: 28px; }
+.cx-routes { margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cx-works { padding-left: 1.4em; }
+.cx-works li { margin: 0 0 18px; } .cx-works p { margin: 2px 0; }
+.codex .cx-work-title { font-size: 22px; border: 0; margin: 22px 0 2px; padding: 0; }
+.cx-work-title a { color: var(--bone); text-decoration-color: var(--gold); }
 .cx-back { margin-top: 14px; font-family: var(--display); letter-spacing: 0.1em; border: 1px solid var(--line); padding: 6px 14px; }
 .cx-back:hover { color: var(--gold); border-color: var(--gold); }
 

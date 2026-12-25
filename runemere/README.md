@@ -13,6 +13,8 @@ through an importmap.
 ```
 runemere/
   index.html        page, SEO / JSON-LD, the plain content (prerendered), importmap
+  about/ projects/ chronicle/ skills/ contact/   one prerendered page per panel (tools/build-routes.mjs)
+  sw.js             offline service worker (shell, content, models; audio only after unmute)
   content.json      all portfolio content (§8.7); the page and the world read it
   css/runemere.css
   js/main.js        boot, renderer and post chain, the loop, the RM hook API
@@ -38,7 +40,8 @@ Run it: `python3 -m http.server 8000` from the repo root, open
 Debug parameters: `?t=0..1` time of day, `?raw` plain render without glyphs,
 `?story=0` / `?life=0` skip those modules, `?intro=0` skip the intro,
 `?at=A..F` start at a stop, `?cam=K0..K7` hold a camera key, `?blockout=1`
-ignore real models, `?grass=0`, `?hud=1` frame stats.
+ignore real models, `?grass=0`, `?hud=1` frame stats, `?sw=0` remove the
+offline service worker.
 
 ---
 
