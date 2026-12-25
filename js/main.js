@@ -22,7 +22,7 @@ import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
 import { Pixie } from './pixie.js';
 import { createLife } from './life.js';
-import { buildingMatsReady } from './buildings.js';
+import { buildingMatsReady, holdBuildingMats } from './buildings.js';
 import { addWaystone } from './waystone.js';
 import { upgradePieces } from './props.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
@@ -1706,6 +1706,17 @@ async function boot() {
   const bar = (p) => { progress = Math.max(progress, p); window.__loadP = progress; barEl.style.width = `${Math.round(progress * 100)}%`; };
   const step = (m) => { window.__loadMsg = m; };
   step('Painting the sky');
+  // Fetch order follows the intro (fast-loading, idea 3): what its first shots
+  // show (the knight, the stone, the arch, the fort and its door, as stand-ins)
+  // is fetched at once, side by side with the ground textures below, instead
+  // of one after another as each is reached. GLTFLoader then finds them in
+  // THREE.Cache. The buildings' photo textures wait until these are in, and
+  // the props and full textures stream in behind the intro (loadTheRest).
+  if (!params.has('flat')) {
+    const first = ['assets/knight/knight.glb', 'assets/real/boulder_01.glb', 'assets/waystone/waystone.lite.glb', 'assets/real/modular_fort_01.lite.glb', 'assets/real/large_castle_door.lite.glb'];
+    const fl = new THREE.FileLoader().setResponseType('arraybuffer');
+    holdBuildingMats(Promise.all(first.map((u) => new Promise((ok) => fl.load(u, ok, undefined, ok)))));
+  }
   if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.25)).catch((e) => console.warn('textures', e));
   step('Growing the grass');
   world = await buildWorld(scene, loader, CONFIG.quality, (p) => { bar(0.25 + p * 0.55); if (p > 0.6) step('Calling the pixie'); });

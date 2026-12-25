@@ -35,14 +35,18 @@ const MATS = new Map();
 // later pick it up straight away). `buildingMatsReady` resolves when all are in.
 const AVG = { churchstone: 0x8a8379, towerstone: 0x807c74, beam: 0x6a5440, plaster: 0xd8d2c6, slate: 0x50535a, tiles: 0xa0553c, cobble: 0x7a766e, boards: 0x76675a, thatch: 0xa48a60, found: 0x7c776e, door: 0x664e38 };
 export let buildingMatsReady = Promise.resolve();
+// main.js holds the sets back until the intro's first models are in, so they
+// don't share the connection with them (fast-loading, idea 3)
+let hold = Promise.resolve();
+export function holdBuildingMats(p) { hold = p; }
 export function loadBuildingMats() {
-  buildingMatsReady = Promise.all(Object.keys(TILE).map(async (k) => {
+  buildingMatsReady = hold.then(() => Promise.all(Object.keys(TILE).map(async (k) => {
     const [c, n, arm] = await Promise.all(['c', 'n', 'arm'].map((s) => TL.loadAsync(`assets/tex/hq/${k}_${s}.webp`)));
     for (const t of [c, n, arm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; }
     c.colorSpace = THREE.SRGBColorSpace;
     TEXS[k] = { c: GREY.has(k) ? greyscale(c) : c, n, arm };
     for (const [key, m] of MATS) if (key.startsWith(k + '|')) dress(m, k);
-  })).catch((e) => console.warn('building textures', e));
+  }))).catch((e) => console.warn('building textures', e));
   return buildingMatsReady;
 }
 function dress(m, k) {

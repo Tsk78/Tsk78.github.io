@@ -87,8 +87,9 @@ export async function loadPremium(renderer, onProgress) {
     TEX[n] = { c: makeTex(c, true, aniso), n: makeTex(nm, false, aniso), mean: meanLum(c) };
   }));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  for (const n of HDRI) {
-    const im = await loadImage(`assets/hdri/${n}.png`);
+  const ims = HDRI.map((n) => loadImage(`assets/hdri/${n}.png`));   // fetched side by side, decoded in turn
+  for (const [i, n] of HDRI.entries()) {
+    const im = await ims[i];
     const eq = decodeHDRI(im);
     ENV[n] = pmrem.fromEquirectangular(eq).texture;
     eq.dispose();
