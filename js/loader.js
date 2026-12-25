@@ -27,11 +27,15 @@
   const VERM = [224, 57, 28], GOLD = [255, 207, 90], MOSS = [79, 106, 58], MOON = [169, 182, 214], DUSK = [200, 100, 58], BLOSSOM = [230, 171, 145], HAZE = [42, 51, 66];
   const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
 
+  // Runemere (#loader data-world="runemere") always shows its own scene: the
+  // Mere at night, the Waystone Arch's runes and the keep on the ridge
+  const RUNE = root.dataset.world === 'runemere';
   // which scene: ?loader=N, else random but not last visit's
   const SCENES = 6;
   let pick = -1;
   const forced = /[?&]loader=(\d+)/.exec(location.search);
-  if (forced) pick = Math.min(SCENES - 1, +forced[1]);
+  if (RUNE) pick = 6;
+  else if (forced) pick = Math.min(SCENES - 1, +forced[1]);
   else {
     let last = -1;
     try { last = +(localStorage.getItem('loaderScene') ?? -1); } catch (e) { /* storage off */ }
@@ -54,6 +58,7 @@
     'the market stays open in the rain',
     'the heron is patient; so is the road',
     'fireflies keep watch over the stone',
+    'the runes remember every name',
   ];
   const flav = document.createElement('p');
   flav.className = 'flavour'; flav.setAttribute('aria-hidden', 'true');
@@ -63,12 +68,14 @@
   // the gate pass: each real step of the load writes itself down, and the pass
   // is stamped as the world opens. It only reports. #loader is a live region,
   // so .msg keeps saying the current step and the drawn list is hidden from it.
-  const STEPS = ['Painting the sky', 'Growing the grass', 'Calling the pixie', 'Waking the knight'];
+  const STEPS = RUNE ? ['Raising the hills', 'Filling the Mere', 'Lighting the runes', 'Waking the ronin']
+    : ['Painting the sky', 'Growing the grass', 'Calling the pixie', 'Waking the knight'];
   let read = 0, been = false;
-  try { read = JSON.parse(localStorage.getItem('tsk78-visited') || '[]').length; been = read > 0 || localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage off */ }
+  if (RUNE) { try { been = localStorage.getItem('rm-been') === '1'; localStorage.setItem('rm-been', '1'); } catch (e) { /* storage off */ } }
+  else try { read = JSON.parse(localStorage.getItem('tsk78-visited') || '[]').length; been = read > 0 || localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage off */ }
   const pass = document.createElement('div');
   pass.className = 'gate'; pass.setAttribute('aria-hidden', 'true');
-  pass.innerHTML = `<p>${been ? (read ? `welcome back, ${read} of 6 read` : 'welcome back') : 'first visit'}</p>${STEPS.map((s) => `<div><span>${s}</span><i></i></div>`).join('')}<pre class="stamp">.---.\n|   |\n|   |</pre>`;
+  pass.innerHTML = `<p>${RUNE ? (been ? 'back across the arch' : 'a second valley, a new load') : been ? (read ? `welcome back, ${read} of 6 read` : 'welcome back') : 'first visit'}</p>${STEPS.map((s) => `<div><span>${s}</span><i></i></div>`).join('')}<pre class="stamp">.---.\n|   |\n|   |</pre>`;
   if (track) { track.before(pass); root.classList.add('has-gate'); }
   const rows4 = [...pass.querySelectorAll('div')];
   function writeStep(n) { rows4.forEach((r, i) => { r.className = i < n ? 'ok' : i === n ? 'now' : ''; r.lastChild.textContent = i < n ? 'done' : i === n ? '...' : ''; }); }
@@ -491,7 +498,78 @@
     },
   };
 
-  const scene = [falls, bridge, gate, market, pond, stone][pick];
+  // ------------------------------------------------------------- 6 the Mere
+  // Runemere: a still lake under the stars, a ridge of hills, Beacon Keep on
+  // the right with its flame, the Waystone Arch on the far shore with its
+  // runes breathing amber, a ring of lantern points, and the ronin on the near
+  // shore looking out. Everything doubles in the water.
+  const MERE = 0.5;                                   // the waterline (high, so the gate pass sits on open water)
+  const ridge = (u) => 0.34 + 0.05 * Math.sin(u * 5.3 + 1.1) + 0.03 * Math.sin(u * 13.7) + 0.015 * Math.sin(u * 31);
+  const ARCH = { u: 0.42, w: 0.055, h: 0.16 };        // centre, half width, height (screen units)
+  const KEEP = { u: 0.8, w: 0.018, h: 0.13 };
+  // dry land and things above the water, by (u, v); null if nothing there
+  function mereLand(u, v, h, c, r) {
+    if (v > ridge(u)) {                               // the hills, near-black, with faint dash glyphs
+      if (Math.abs(v - ridge(u)) * rows < 0.9) { const s = ridge(u + 0.01) - ridge(u - 0.01); put(s > 0.003 ? '\\' : s < -0.003 ? '/' : '_', ASH, 0.4); return true; }
+      if (h > 0.8) { put(h > 0.94 ? '-' : '.', ASH, 0.1 + 0.06 * (v - 0.34) * 6); return true; }
+      return true;                                    // (blocks the stars)
+    }
+    return false;
+  }
+  function mereThings(u, v, h, c, r, inWater) {
+    const dim = inWater ? 0.45 : 1;
+    // the arch: two piers and a lintel with runes, standing on the waterline
+    const ax = (u - ARCH.u) * ar, ay = MERE - v, W = ARCH.w * ar;
+    if (ay > 0 && ay < ARCH.h) {
+      const pier = Math.abs(Math.abs(ax) - W * 0.8) < W * 0.16 && ay < ARCH.h * 0.82;
+      const lintel = Math.abs(ax) < W * 1.15 && ay > ARCH.h * 0.8;
+      if (lintel) {
+        const rune = ay > ARCH.h * 0.84 && ay < ARCH.h * 0.95 && Math.abs(ax) < W * 0.95;
+        if (rune) { const g = 0.55 + 0.45 * Math.sin(t * 1.4 + c * 0.7) ** 2; put('YRNMXI'[c % 6], AMBER, g * dim); }   // (rune-like letters the mono font has)
+        else put(h > 0.5 ? '=' : '#', BONE, 0.6 * dim);
+        return true;
+      }
+      if (pier) { put(h > 0.5 ? '#' : '%', ASH, 0.55 * dim); return true; }
+      // a soft amber glow through the opening
+      const gl = Math.exp(-((ax / W) ** 2 + ((ay - ARCH.h * 0.5) / ARCH.h) ** 2) * 2.2) * 0.3;
+      if (gl > 0.06 && h > 0.6) { put('.', AMBER, gl * dim); return true; }
+    }
+    // the keep on the ridge, its flame on top
+    const kv = ridge(KEEP.u), kx = (u - KEEP.u) * ar, ky = kv - v + 0.01;
+    if (!inWater && Math.abs(kx) < KEEP.w * ar && ky > 0 && ky < KEEP.h) { put(Math.abs(kx) > KEEP.w * ar * 0.6 ? '|' : h > 0.5 ? '#' : ':', ASH, 0.5); if (ky > KEEP.h * 0.6 && ky < KEEP.h * 0.68 && Math.abs(kx) < KEEP.w * ar * 0.3) put('o', AMBER, 0.7); return true; }
+    if (!inWater && Math.abs(kx) < KEEP.w * ar * 1.4 && ky >= KEEP.h && ky < KEEP.h + 0.035) { put('^', AMBER, 0.6 + 0.4 * Math.sin(t * 8 + c) ** 2); return true; }
+    // a ring of lantern points along the far shore
+    if (Math.abs(v - (MERE - 0.008)) * rows < 0.6 && u > 0.12 && u < 0.92 && hash(c, 91) > 0.9) { put('*', AMBER, (0.45 + 0.35 * Math.sin(t * 2 + c)) * dim); return true; }
+    return false;
+  }
+  const mere = {
+    home: [0.42, 0.3],
+    cell(u, v, c, r, h) {
+      if (v < MERE) {
+        if (mereThings(u, v, h, c, r, false)) return;
+        if (mereLand(u, v, h, c, r)) return;
+        stars(h);
+        return;
+      }
+      // the water: a mirror of everything above, broken by slow ripples
+      const dv = v - MERE;
+      const wob = Math.sin(v * 140 + t * 1.2) * 0.004 * Math.min(1, dv * 8);
+      const mv = MERE - dv * 1.05;
+      O.ch = '';
+      mereThings(u + wob, mv, h, c, r, true);
+      if (!O.ch && mv > ridge(u)) { if (h > 0.9) put('-', ASH, 0.07); }
+      if (!O.ch) {
+        const wv = Math.sin(u * 46 + t * 0.9 + Math.sin(v * 33)) + Math.sin(u * 15 - t * 0.5 + v * 60);
+        if (wv > 1.25 || h > 0.93) put(wv > 1.6 ? '~' : '-', TEAL, 0.1 + 0.22 * Math.exp(-dv * 4));
+      } else if (Math.sin(v * 90 - t * 2 + u * 20) > 0.6) O.a *= 0.4;   // ripples break the reflection
+      // the near shore and the ronin on it, looking out over the water
+      const shore = (u < 0.3 ? 0.64 : 0.97) + 0.015 * Math.sin(u * 9);   // a spit of shore on the left, above the gate pass
+      if (v > shore) { put(h > 0.6 ? ',' : h > 0.4 ? '.' : '', MOSS, 0.35); }
+      drawRonin(u, v, h, 0.16, 0.645, 0.17, 1);
+    },
+  };
+
+  const scene = [falls, bridge, gate, market, pond, stone, mere][pick];
 
   const msgEl = root.querySelector('.msg');
   let lastMsg = '', t0 = performance.now(), prev = t0, shown = 0, lastDraw = 0, lastLine = '';

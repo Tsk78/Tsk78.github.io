@@ -26,8 +26,18 @@ const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, i
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const portrait = () => innerWidth < innerHeight;
 const t0 = performance.now();
-const ldLine = document.getElementById('ld-line');
-const progress = (k) => { if (ldLine) ldLine.textContent = '. . : : ; ; o O 0 8 @'.slice(0, Math.max(3, Math.round(k * 21))); };
+// the loading screen (../js/loader.js) reads these: progress 0..1 and the step
+// its gate pass is on
+const LD_STEPS = [[0, 'Raising the hills'], [0.35, 'Filling the Mere'], [0.6, 'Lighting the runes'], [0.85, 'Waking the ronin']];
+const progress = (k) => { window.__loadP = k; window.__loadMsg = LD_STEPS.filter(([at]) => k >= at).pop()[1]; };
+progress(0);
+// lift it once the ronin and the arch are in (and before the intro plays)
+function liftLoader() {
+  const el = document.getElementById('loader');
+  if (!el || el.classList.contains('done')) return;
+  window.__loadP = 1; el.classList.add('done');
+  setTimeout(() => el.remove(), reducedMotion ? 0 : 900);   // (its animation stops once it is gone)
+}
 
 // ------------------------------------------------------------------ events
 const listeners = new Map();
@@ -48,7 +58,7 @@ try {
 } catch (err) {
   console.warn('[runemere] no 3D, showing the plain portfolio', err);
   document.body.classList.add('no-world'); document.body.classList.remove('booting');
-  document.getElementById('loader').hidden = true;
+  document.getElementById('loader')?.remove();
   await new Promise(() => {});
 }
 const DPR = Math.min(devicePixelRatio || 1, mobile ? 1 : 1.5);
@@ -308,7 +318,7 @@ async function playIntro() {
   introDone = true; RM.intro.running = false;
   player.locked = false;
   rig.mode = 'follow'; rig.release(reducedMotion ? 0.01 : 1.6);
-  document.getElementById('loader').classList.add('done');
+  liftLoader(); document.getElementById('ld-skip')?.classList.add('gone');
   emit('introEnd');
 }
 function skipIntro() { introDone = true; if (introSkip) introSkip(); }
@@ -604,6 +614,10 @@ const intro = (async () => {
   await loadModule('story');
   await loadModule('life');
   emit('modulesReady', RM);
+  // the intro opens on the arch and the ronin: wait for them (a slow line gets
+  // a 25 s cap, then the intro plays with whatever has arrived)
+  await Promise.race([zone0, new Promise((r) => setTimeout(r, 25000))]);
+  liftLoader();
   await playIntro();
 })();
 await zone0;

@@ -79,10 +79,16 @@
     <div class="panel-body" id="panel-body"></div>
   </aside>
 
-  <div class="loader" id="loader" role="status" aria-live="polite">
-    <p class="ld-line" id="ld-line">. . : : ; ;</p>
-    <button type="button" class="ld-skip" id="ld-skip">Skip &#10230;</button>
+  <!-- the loading screen: the main site's glyph loader (../js/loader.js) with
+       Runemere's own scene, the Mere at night; it lifts once the ronin and the
+       arch are in, and the intro plays from there -->
+  <div class="loader" id="loader" data-world="runemere" role="status" aria-live="polite">
+    <div class="msg">Raising the hills</div>
+    <div class="track"><div id="loader-bar"></div></div>
+    <p class="hint-pixie">psst, she follows your cursor &middot; tap for sparks</p>
   </div>
+  <script src="../js/loader.js"></script>
+  <button type="button" class="ld-skip" id="ld-skip">Skip &#10230;</button>
 
   <!-- the whole portfolio as plain, prerendered HTML: for search engines,
        screen readers, no-JS and anyone who presses P -->
