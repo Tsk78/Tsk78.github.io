@@ -11,6 +11,7 @@ import { makeStones } from './stones.js';
 import { shadeGround } from './ground.js';
 import { makeLanterns } from './lanterns.js';
 import { makeMist } from './mist.js';
+import { makeTufts } from './tufts.js';
 
 export function buildScenery({ scene, fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field, tile }) {
   const out = { parts: {}, updates: [] };
@@ -33,6 +34,11 @@ export function buildScenery({ scene, fxScene, terrain, landmarks, sky, camera, 
     const m = makeMist({ placer, camera, sky });
     add('mist', m);
     out.updates.push(() => { m.uniforms.uAmt.value = 0.6 + 0.4 * sky.mist; });
+  }
+  if (on('tufts')) {
+    const t = makeTufts({ placer, field, mobile, tile });
+    add('tufts', t);
+    out.updates.push((focus, bright) => { t.uniforms.uReader.value.copy(focus); t.uniforms.uBright.value = bright; });
   }
   out.update = (focus, bright) => { for (const f of out.updates) f(focus, bright); };
   out.counts = Object.fromEntries(Object.entries(out.parts).map(([k, p]) => [k, p.count ?? 1]));
