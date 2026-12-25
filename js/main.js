@@ -1267,6 +1267,18 @@ function updateIntro(dt) {
   }
 }
 
+// first ink: the valley under the sky is bare shape until the shot leaves the
+// sky; then its glyphs come up over 1.2 s, as if being written. Two shared
+// uniforms (the surfaces' and the ground's ink), one smooth rise, no flash, no
+// extra time. Any other way in (skip, return visit, reduced motion) is inked.
+let inked = 1, inkBase = null;
+function firstInk() {
+  const k = state.mode === 'intro' && !intro.still ? THREE.MathUtils.smoothstep(state.introT, T.lift, T.lift + 1.2) : 1;
+  if (k === inked) return;
+  inkBase ||= [SG.inkBr.value, FG.ink.value];
+  inked = k; SG.inkBr.value = inkBase[0] * k; FG.ink.value = inkBase[1] * k;
+}
+
 // ---- camera: a shot list; hard cuts are just discontinuities (intro mode snaps)
 const V = (b, x, y, z) => new THREE.Vector3(b.x + x, b.y + y, b.z + z);
 const ss = THREE.MathUtils.smoothstep, sss = THREE.MathUtils.smootherstep;
@@ -1802,6 +1814,7 @@ function frame(now) {
   updateIntroTrail(held0 ? 0 : dt);
   if (held0) shake = 0;
   dayNight.update(dt, knight.group.position);
+  firstInk();
   SHARED.uKnight.value.copy(knight.group.position);
   headBone.getWorldPosition(SHARED.uKnightHead.value);
   if (reduceMotion) world.update(0, 0); else world.update(dt, state.t);
