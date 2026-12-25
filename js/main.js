@@ -1259,7 +1259,13 @@ async function boot() {
     const t0 = Math.min(+params.get('introt') || 0, T.end);
     while (state.mode === 'intro' && state.introT < t0) { const h = Math.min(0.05, t0 - state.introT) || 0.05; updateIntro(h); knight.update(h); }
   } else startIntro(seen && !params.has('intro') ? T.walk : 0);
-  if (params.has('at')) { const n = NODES[+params.get('at')] || NODES[0]; knight.pos.set(n.x + 1.5, n.z + 1.5); knight.update(0); }
+  if (params.has('at')) {   // start 1.5 m from a stop, stepping back from its landmark (a fixed +1.5,+1.5 put him inside the fort's tower at the pond)
+    const i = +params.get('at'), n = NODES[i] || NODES[0], f = SHOTS[i]?.face;
+    let dx = 1, dz = 1;
+    if (f) { dx = n.x - f[0]; dz = n.z - f[1]; }
+    const l = Math.hypot(dx, dz) || 1;
+    knight.pos.set(n.x + (dx / l) * 1.5, n.z + (dz / l) * 1.5); knight.update(0);
+  }
   followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
   loaderEl.classList.add('done');
