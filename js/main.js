@@ -961,7 +961,7 @@ addEventListener('keyup', (e) => { if (e.key === 'Shift') window.__shift = false
 
 // ------------------------------------------------------------ panel + HUD
 const panel = document.getElementById('panel');
-const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
+const pEls = ['p-title', 'p-landmark', 'p-desc', 'p-tags', 'p-link', 'p-facts'].reduce((o, id) => (o[id] = document.getElementById(id), o), {});
 let panelReturn = null;
 // each card has an address (js/route.js); Back and Forward close and reopen it
 const PAGE_TITLE = document.title;
@@ -999,6 +999,11 @@ function openPanel(p, { focus = true, returnTo = null, byKeys = false } = {}) {
   pEls['p-desc'].textContent = p.desc;
   pEls['p-tags'].replaceChildren(...p.tags.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
   pEls['p-link'].href = p.link.url; pEls['p-link'].textContent = p.link.label;
+  const E = (tag, o, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; };
+  pEls['p-facts'].replaceChildren(...(p.facts || []).map(([k, v]) => E('div', {}, E('dt', { textContent: k }),
+    E('dd', {}, ...(Array.isArray(v) ? v.flatMap((l) => [E('a', { href: l.url, target: '_blank', rel: 'noopener', textContent: l.label }), ' ']) : [v])))));
+  panel.classList.toggle('pass', !!p.pass);   // About: his travel pass (its links are in the Find row)
+  pEls['p-link'].hidden = pEls['p-tags'].hidden = !!p.pass;
   panel.inert = false; panel.classList.add('open');
   sound.chime();
   // a small shower of gold digits over the knight as the stop opens

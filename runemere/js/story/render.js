@@ -49,7 +49,20 @@ export function renderAbout(c, o) {
     : '';
   return `<p class="rm-kicker">Hearthstead</p>
 ${H(o.h, 'About', ` id="${o.idPrefix}-about-title" class="rm-title" tabindex="-1"`)}
-${portrait}<div class="rm-prose">${paras(a.bio)}</div>${values}${now}${shortcuts}`;
+${travelPass(c)}${portrait}<div class="rm-prose">${paras(a.bio)}</div>${values}${now}${shortcuts}`;
+}
+
+// About as a wooden travel pass: who, where he studies, what he makes, where to
+// find him. Words only: no level, class or score. History stays in the Tower.
+function travelPass(c) {
+  const p = c.about.pass, s = c.site;
+  if (!p) return '';
+  const find = (s.socials || []).filter((x) => hasValue(x.url)).map((x) => link(x.url, x.label)).join(' ');
+  const rows = [['Studies', text(p.studies), p.studies], ['Makes', text(p.makes), p.makes],
+    ['Carries', (p.carries || []).map(text).join(', '), (p.carries || []).join('')], ['Find', find, find]]
+    .filter((r) => filled(r[2])).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+  return `<div class="rm-pass"><p class="rm-pass-name">${esc(s.name)} <span>${esc(s.handle || '')}</span></p><dl>${rows}</dl></div>
+`;
 }
 
 export function cvLink(c, label = 'Take the scroll (PDF)') {

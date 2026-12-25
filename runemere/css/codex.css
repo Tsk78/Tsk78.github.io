@@ -116,3 +116,11 @@ h4 { margin: 0; font: 500 18px/1.3 var(--display); letter-spacing: 0.06em; }
   a[href^="http"] .rm-vh, a[href^="http"] [aria-hidden] { display: none; }
   .rm-skills { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* the travel pass in About: ink on paper, no cord */
+.rm-pass { margin: 0 0 1.4em; }
+.rm-pass-name { display: none; }   /* the page's title already says it */
+.rm-pass dl { margin: 0; }
+.rm-pass dl div { display: grid; grid-template-columns: 6.5em 1fr; padding: 6px 0; border-top: 1px solid rgb(var(--ink-rgb) / 0.14); }
+.rm-pass dd { margin: 0; }
+.rm-pass dd a { margin-right: 14px; }

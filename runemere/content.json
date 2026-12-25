@@ -28,6 +28,16 @@
   },
   "about": {
     "bio": "Senior prompt engineer. Junior everything else. I'm studying Computer Science and Design at SUTD. Every landmark around this lake holds something I've built: walk to one, or open it from the list.",
+    "pass": {
+      "studies": "Computer Science and Design, SUTD",
+      "makes": "tools for the Mac, the web, small hardware and the browser's 3D",
+      "carries": [
+        "Swift",
+        "TypeScript",
+        "Python",
+        "C"
+      ]
+    },
     "portrait": "[portrait.jpg]",
     "values": [
       "[VALUE 1]",

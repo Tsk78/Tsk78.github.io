@@ -3,6 +3,9 @@
 // in index.html (#simple) in sync. `slug` is the card's address (/#/keyglance)
 // and the id of its item in that list; `id` is only the saved-progress key.
 // `mark` is its stamp in the stamp book: 3 lines of 5 glyphs, drawn for this site.
+// `facts` are the card's rows, [word, value]; a value may be a list of links.
+// `pass` draws the card as a wooden travel pass. Facts come from the site's own
+// text and runemere/content.json: no levels, no scores, nothing made up.
 export const PROJECTS = [
   {
     key: '1', node: 2, id: 'about', slug: 'about',
@@ -10,6 +13,13 @@ export const PROJECTS = [
     landmark: 'The Castle',
     title: 'Suraj Kumar',
     desc: "Senior prompt engineer. Junior everything else. I'm studying Computer Science and Design at SUTD. Every road out of this castle leads to something I've built: walk to a tower, or pick a project from the menu.",
+    pass: true,
+    facts: [
+      ['Studies', 'Computer Science and Design, SUTD'],
+      ['Makes', "tools for the Mac, the web, small hardware and the browser's 3D"],
+      ['Carries', 'Swift, TypeScript, Python, C'],
+      ['Find', [{ label: 'GitHub', url: 'https://github.com/Tsk78' }, { label: 'LinkedIn', url: 'https://www.linkedin.com/in/surajthesun' }]],
+    ],
     tags: ['SUTD', 'TypeScript', 'Python', 'Swift'],
     link: { label: 'LinkedIn', url: 'https://www.linkedin.com/in/surajthesun' },
   },

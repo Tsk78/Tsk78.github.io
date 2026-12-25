@@ -389,3 +389,18 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 
 @media (max-width: 720px) and (prefers-reduced-motion: reduce) { .rm-panel { transform: none !important; } }
 @media print { .rm-chrome, .rm-hotspots, .rm-travel, .rm-intro, .rm-hint, .rm-toast { display: none !important; } .rm-panel { position: static; width: auto; background: none; color: #000; } }
+
+/* ---------- the travel pass (About): a board with a cord through it ---------- */
+.rm-pass {
+  position: relative; margin: 18px 0 22px; padding: 50px 22px 12px; border: 1px solid var(--rm-line); outline: 1px solid rgb(var(--bone-rgb) / 0.12); outline-offset: -6px;
+  background: repeating-linear-gradient(91deg, rgb(var(--amber-rgb) / 0.045) 0 1px, transparent 1px 7px, rgb(var(--amber-rgb) / 0.03) 7px 9px, transparent 9px 23px);
+}
+.rm-pass::before { content: ""; position: absolute; top: 18px; left: 50%; width: 12px; height: 12px; margin-left: -8px; border: 2px solid var(--rm-muted); border-radius: 50%; background: var(--rm-ink0); }
+.rm-pass::after { content: ""; position: absolute; top: -1px; left: 50%; width: 2px; height: 27px; margin-left: -1px; background: rgb(var(--vermilion-rgb)); }
+.rm-pass-name { margin: 0 0 10px; font: 500 20px/1.2 var(--rm-display); letter-spacing: 0.08em; color: var(--rm-bone); }
+.rm-pass-name span { margin-left: 0.5em; font: 13px var(--rm-mono); letter-spacing: 0; color: var(--rm-muted); }
+.rm-pass dl { margin: 0; }
+.rm-pass dl div { display: grid; grid-template-columns: 6.5em 1fr; gap: 0 12px; padding: 7px 0; border-top: 1px solid rgb(var(--bone-rgb) / 0.12); }
+.rm-pass dt { font: 500 12px/1.9 var(--rm-display); letter-spacing: 0.16em; color: var(--rm-muted); }
+.rm-pass dd { margin: 0; font: 14px/1.6 var(--rm-mono); }
+.rm-pass dd a { display: inline-block; margin-right: 18px; }
