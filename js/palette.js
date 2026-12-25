@@ -50,9 +50,11 @@ export const VALUE = {
   fgBase: 0.06,      // the ground under its glyphs (x1.2 at dusk from daylight(), so ~7 %)
   leafBase: 0.18,    // leaf cards under their strokes
   barkBase: 0.13,    // bark under its contour hatching
-  grass: 0.42,       // grass blade brightness (?fggrass=)
+  grass: 0.55,       // grass blade brightness (?fggrass=)
+  dusk: 0.65,        // extra exposure at dusk and night (x1.65), fading out by day
   base: 0.05,        // anything unclassified (composite uBase)
   amb: 0.15,         // extra dusk and night ambient (daynight ?amb=)
-  envFloor: 0.02,    // the HDR sky's light at night (scaled up by day)
-  hemi: 0.75,        // the hemisphere fill at dusk and night, as a share of before
+  envFloor: 0.04,    // the HDR sky's light at night (scaled up by day)
+  envDusk: 0.11,     // and what twilight adds on top (half the old 0.25, so shade stays shade)
+  hemi: 0.9,         // the hemisphere fill at dusk and night, as a share of before
 };

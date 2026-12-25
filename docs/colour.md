@@ -125,7 +125,7 @@ and "dusk" sat while the sun was still up (40 % daylight). The defaults now:
 | Ground base under glyphs | `?fgbase=` | 0.06 (x2.5 by day) | 0.5 |
 | Leaf base | `?fgleaf=` | 0.18 (x2.2 by day) | 0.6 |
 | Bark base | `?fgbark=` | 0.13 | 0.32 |
-| Grass blade brightness | `?fggrass=` | 0.42 | 1.25 |
+| Grass blade brightness | `?fggrass=` | 0.55 | 1.25 |
 | Stone and landmark base | `?sgbase=` | 0.07 (x2.2 by day) | 0.36 (x1.6 by day) |
 | Base under other things | `?base=` | 0.05 | 0.3 |
 | Distance veil | `?veil=` | 0.45 | 0.55 |

@@ -227,7 +227,7 @@ export class DayNight {
       if (this.scene.environment !== ENV[name]) this.scene.environment = ENV[name];
       // (v4: a lower floor, and the sky's light rises with the square of daylight,
       // so the bright sunset sky no longer washes every wall at dusk)
-      const envK = v2 ? VALUE.envFloor + 0.06 * lift + 0.95 * day * day + 0.03 * dusk : 0.035 + 0.06 * lift + 0.95 * day + 0.25 * dusk;
+      const envK = v2 ? VALUE.envFloor + 0.06 * lift + 0.95 * day * day + VALUE.envDusk * dusk : 0.035 + 0.06 * lift + 0.95 * day + 0.25 * dusk;
       setEnvIntensity(envK * gloom + wx.flash * 2);
     }
 
@@ -250,7 +250,8 @@ export class DayNight {
     if (v2) this.daylight(day * gloom);
     // (look v2: 1.0 at dusk and night so the frame stays glyph-dominant, 1.35 by day as before)
     if (v2 && this.adaptOn) this.adaptExposure(dt, focus, key, day);
-    this.renderer.toneMappingExposure = v2 ? (1.0 + 0.35 * day) * this.expo * this.adapt : 1.45 - (ENV.night ? 0.4 : 0.2) * day;
+    // (v4: dusk and night open up by VALUE.dusk so the dim glyphs in the shade still read)
+    this.renderer.toneMappingExposure = v2 ? (1.0 + 0.35 * day) * this.expo * this.adapt * (SG.v.value > 3.5 ? 1 + VALUE.dusk * (1 - day) : 1) : 1.45 - (ENV.night ? 0.4 : 0.2) * day;
 
     // sun and moon discs, kept far away around the focus point
     this.sunMesh.position.copy(focus).addScaledVector(sunDir, 330);

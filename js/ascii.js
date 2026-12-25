@@ -96,7 +96,7 @@ export const SG = {
   // irr is the light (surface brightness over its albedo) at which glyph density
   // runs from dens.x (shade) to dens.y (lit), strk turns on the structure strokes
   // read from the normal maps (desktop), dbg shows the light (1) or structure (2)
-  wk: { value: 1 }, irr: { value: new THREE.Vector2(0.1, 2.5) }, dens: { value: new THREE.Vector2(0.12, 0.92) }, strk: { value: 0 }, strkT: { value: 0.55 }, dbg: { value: 0 }, floor: { value: 0.1 }, cool: { value: lin('moon') }, coolK: { value: 0.5 },
+  wk: { value: 1 }, irr: { value: new THREE.Vector2(0.1, 2.5) }, dens: { value: new THREE.Vector2(0.3, 0.92) }, strk: { value: 0 }, strkT: { value: 0.55 }, dbg: { value: 0 }, floor: { value: 0.28 }, cool: { value: lin('moon') }, coolK: { value: 0.5 },
 };
 // metres per UV unit over a mesh (sqrt of 3D area / UV area), or 0 when its
 // UVs are missing, collapsed (palette textures) or wildly uneven
@@ -452,7 +452,7 @@ export function lookV4(params, mobile, pass) {
   // (phones read one normal-map sample per cell instead of two, keep more and
   // brighter glyphs in the shade, where desktop has the second sample's strokes)
   SG.strk.value = params.has('sgstrk') ? +params.get('sgstrk') : mobile ? 0.5 : 1;
-  if (mobile) { SG.dens.value.x = 0.45; SG.floor.value = 0.32; }
+  if (mobile) { SG.dens.value.x = 0.45; SG.floor.value = 0.36; }
   if (params.has('sgfloor')) SG.floor.value = +params.get('sgfloor');   // glyph brightness in the dark
   if (params.has('sgcool')) SG.coolK.value = +params.get('sgcool');   // how far shade glyphs lean to moon blue
   if (params.has('sgshade')) SG.dens.value.x = +params.get('sgshade');  // share of cells with a glyph in the dark
