@@ -15,9 +15,12 @@
 // drift, no punch, shots cut instead of easing.
 import * as THREE from 'three';
 import { CAM_KEYS, toWorld } from './geo.js';
+import { damp, springStep } from '../../js/damp.js';
+import { firstHit } from '../../js/bvh.js';
 
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const D2R = THREE.MathUtils.degToRad;
+const TURN_MAX = D2R(100);   // the camera's own turns, per second
 const angleTo = (from, to) => { let d = to - from; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; return d; };
 
 // the chase framing (as the main site's CONFIG.look2.cam): dist from the
@@ -70,6 +73,9 @@ function isCollider(o) {
 const _v = new THREE.Vector3(), _hn = new THREE.Vector3(), _to = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _ad = new THREE.Vector3(), _ar = new THREE.Vector3(), _au = new THREE.Vector3();
 
+// where a pose looks, as angles and a distance
+function lookOf(o) { _v.subVectors(o.at, o.p); const r = _v.length() || 1; return { yaw: Math.atan2(_v.x, _v.z), el: Math.asin(THREE.MathUtils.clamp(_v.y / r, -1, 1)), r }; }
+
 export class CameraRig {
   constructor(camera, { terrain, portrait, reducedMotion = false, keyHold = false }) {
     this.camera = camera; this.terrain = terrain;
@@ -83,6 +89,7 @@ export class CameraRig {
     this.look = new THREE.Vector3();
     this.override = null;
     this.flight = null;         // { from: {p, at, fov}, to: {p, at, fov}, t, dur }
+    this.yawS = { v: 0 };       // the yaw spring's speed
     this.lastInput = 0;
     this.steering = false;      // keys are walking him (set by main.js): the camera keeps its heading
     // set by main.js each frame: the landmark he stands at, whether its panel is open
@@ -94,7 +101,6 @@ export class CameraRig {
     this.punch = { deg: 0, t: 1, ms: 1 };
     this.driftT = Math.random() * 100;
     this.colliders = []; this.colliderRoots = [];
-    this.ray = new THREE.Raycaster();
     addEventListener('slash', (e) => this.punchLens(e.detail?.deg ?? -4, e.detail?.ms ?? 280));
   }
   fovFor(f) { return this.portrait() ? f[1] : f[0]; }
@@ -111,13 +117,14 @@ export class CameraRig {
   // half a second after it lands; hold: true (the C key, ?cam=) keeps the key.
   goToKey(key, { duration = 2.5, hold = false } = {}) {
     const to = typeof key === 'string' ? this.keyPose(key) : key;
-    this.flight = { from: this.pose(), to, t: 0, dur: Math.max(0.001, duration), hold: hold || this.keyHold, after: 0 };
+    const from = this.pose();
+    this.flight = { from, to, via: duration > 0.1 ? this.viaPoint(from.p, to.p) : null, t: 0, dur: Math.max(0.001, duration), hold: hold || this.keyHold, after: 0 };
     this.mode = 'key';
     this.heldKey = typeof key === 'string' ? key : null;
   }
   release(duration = 1.2) {
     // ease back into the follow camera from wherever we are
-    this.blendBack = { from: this.pose(), t: 0, dur: Math.max(0.001, duration) };
+    this.blendBack = { from: this.pose(), t: 0, dur: Math.max(0.001, duration), fit: duration > 0.1 };
     this.mode = 'follow'; this.flight = null; this.heldKey = null; this.followInit = false;
   }
   setOverride(fn) { this.override = fn; if (!fn && this.mode === 'override') this.mode = 'follow'; }
@@ -126,7 +133,40 @@ export class CameraRig {
     this.camera.position.copy(pose.p); this.look.copy(pose.at); this.camera.lookAt(pose.at);
     if (Math.abs(this.camera.fov - pose.fov) > 0.01) { this.camera.fov = pose.fov; this.camera.updateProjectionMatrix(); }
   }
-  lerpPose(a, b, k) { return { p: a.p.clone().lerp(b.p, k), at: a.at.clone().lerp(b.at, k), fov: a.fov + (b.fov - a.fov) * k }; }
+// between two poses: the view turns by angle (a look-at point moved in a
+  // straight line can pass close to the lens and whip it round), and the path
+  // bends through `via` if there is one
+  lerpPose(a, b, k, via = null) {
+    const p = a.p.clone().lerp(b.p, k);
+    if (via) p.set(0, 0, 0).addScaledVector(a.p, (1 - k) * (1 - k)).addScaledVector(via, 2 * k * (1 - k)).addScaledVector(b.p, k * k);
+    const A = lookOf(a), B = lookOf(b), yaw = A.yaw + angleTo(A.yaw, B.yaw) * k, el = A.el + (B.el - A.el) * k, r = A.r + (B.r - A.r) * k;
+    return { p, at: new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el)).multiplyScalar(r).add(p), fov: a.fov + (b.fov - a.fov) * k };
+  }
+  // a bend that takes a flight round the solid meshes in its way, or null if
+  // the straight line is clear: the smallest one, sideways or upwards
+  viaPoint(a, b) {
+    const len = a.distanceTo(b), p = new THREE.Vector3(), q = new THREE.Vector3(), d = new THREE.Vector3(), via = new THREE.Vector3();
+    if (!this.colliders.length || len < 2) return null;
+    const side = new THREE.Vector3(b.z - a.z, 0, a.x - b.x).normalize();
+    const clear = (v) => {
+      p.copy(a);
+      for (let i = 1; i <= 24; i++) {
+        const k = i / 24;
+        q.set(0, 0, 0).addScaledVector(a, (1 - k) * (1 - k)).addScaledVector(v, 2 * k * (1 - k)).addScaledVector(b, k * k);
+        const l = d.subVectors(q, p).length();
+        if (l > 1e-3 && firstHit(p, d.divideScalar(l), 0, l + (i > 2 && i < 22 ? 1.2 : 0), this.colliders) < Infinity) return false;
+        if (q.y < this.groundAt(q.x, q.z) + 1) return false;
+        p.copy(q);
+      }
+      return true;
+    };
+    if (clear(via.lerpVectors(a, b, 0.5))) return null;
+    for (let s = 0.25; s <= 1.5; s += 0.25) for (const [x, y] of [[1, 0], [-1, 0], [0.7, 0.7], [-0.7, 0.7], [0, 1]]) {
+      via.lerpVectors(a, b, 0.5).addScaledVector(side, x * s * len); via.y += y * s * len;
+      if (clear(via)) return via;
+    }
+    return null;
+  }
 
   // FOV punch: narrows (deg < 0) or widens the lens with a fast attack and an eased release
   punchLens(deg = -4, ms = 280) { if (!this.reducedMotion) Object.assign(this.punch, { deg, t: 0, ms: Math.max(60, ms) }); }
@@ -152,6 +192,14 @@ export class CameraRig {
     const S = F.shotS;
     const at = !moving && this.stop && SHOTS[this.stop] ? this.stop : (this.panelOpen && this.stop && SHOTS[this.stop] ? this.stop : null);
     if (at) c.shot = at;
+    // arriving at a stop, the visitor's zoom and tilt ease out into its shot;
+    // touching them again there keeps them
+    if (at !== this.atStop) { this.atStop = at; this.resetSince = at ? performance.now() : 0; }
+    if (this.resetSince && this.lastInput > this.resetSince) this.resetSince = 0;
+    if (this.resetSince) {
+      const e = this.reducedMotion ? 1 : damp(3, dt);
+      this.zoomK += (1 - this.zoomK) * e; this.pitchUser -= this.pitchUser * e;
+    }
     if (this.reducedMotion) {   // cuts, not eases
       c.shotT = at ? 1 : 0; c.dollyT = at && this.panelOpen ? 1 : 0;
     } else {
@@ -186,7 +234,9 @@ export class CameraRig {
       const f = toWorld(s.face[0], s.face[1], 0);
       target = Math.atan2(-(f.x - focus.x), -(f.z - focus.z)) + D2R(s.swing); rate = 1.6;   // the authored angle
     } else if (moving && !this.steering) { target = focusYaw + Math.PI; rate = F.yawRate; }                       // swing in behind the walk, lazily
-    if (target !== null && !manual) this.yaw += angleTo(this.yaw, target) * Math.min(1, dt * rate);
+    if (manual) this.yawS.v = 0;
+    else if (target !== null) this.yaw += springStep(this.yawS, angleTo(this.yaw, target), 2 * rate, dt, TURN_MAX);
+    else this.yaw += (this.yawS.v *= Math.exp(-6 * dt)) * dt;
     // look-ahead: walking across the frame he slides to the trailing side
     const v = moving ? 1 : 0;
     const across = Math.sin(focusYaw - this.yaw) * v;   // his walk along the camera's right
@@ -221,9 +271,7 @@ export class CameraRig {
     _dir.divideScalar(len);
     let best = len;
     if (this.colliders.length) {
-      this.ray.set(head, _dir); this.ray.near = 0.4; this.ray.far = len;
-      const hit = this.ray.intersectObjects(this.colliders, false)[0];
-      if (hit) best = hit.distance;
+      best = Math.min(best, firstHit(head, _dir, 0.4, len, this.colliders));
     }
     for (let t = 0.5; t < best; t += 0.35) {
       const x = head.x + _dir.x * t, y = head.y + _dir.y * t, z = head.z + _dir.z * t;
@@ -280,15 +328,24 @@ export class CameraRig {
     if (this.mode === 'key' && this.flight) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / f.dur);
-      this.apply(this.lerpPose(f.from, f.to, ease(f.t)));
+      this.apply(this.lerpPose(f.from, f.to, ease(f.t), f.via));
       if (f.t >= 1 && !f.hold && (f.after += dt) > 0.5) this.release(this.reducedMotion ? 0.01 : 1.6);
       return;
     }
     if (this.mode === 'intro') return;      // driven by the intro
+    // handing over at a stop: the follow camera goes straight to the settled
+    // shot (nobody sees it yet), so the blend has one fixed place to go
+    if (this.blendBack && this.blendBack.fit && this.stop && !moving) this.settle(focus, focusYaw);
     let pose = this.followPose(focus, focusYaw, moving, dt);
     if (this.blendBack) {
-      const b = this.blendBack; b.t = Math.min(1, b.t + dt / b.dur);
-      pose = this.lerpPose(b.from, pose, ease(b.t));
+      const b = this.blendBack;
+      if (b.fit) {   // far to turn: take longer over it rather than whip round
+        const A = lookOf(b.from), B = lookOf(pose);
+        b.dur = Math.max(b.dur, Math.hypot(angleTo(A.yaw, B.yaw), B.el - A.el) * 1.5 / TURN_MAX); b.fit = false;
+        b.via = this.viaPoint(b.from.p, pose.p);
+      }
+      b.t = Math.min(1, b.t + dt / b.dur);
+      pose = this.lerpPose(b.from, pose, b.t * b.t * (3 - 2 * b.t), b.via);
       if (b.t >= 1) this.blendBack = null;
     }
     pose.fov += this.punchNow(dt);
@@ -304,7 +361,8 @@ export class CameraRig {
   // snap the follow camera behind the reader (after a jump)
   snapBehind(focus, yaw) {
     this.yaw = yaw + Math.PI; this.followInit = false; this.blendBack = null;
-    this.lastInput = 0;
+    this.zoomK = 1; this.pitchUser = 0;   // travel lands on the authored framing
+    this.yawS.v = 0; this.lastInput = 0;
   }
   // put the camera straight onto its settled follow pose (a jump to a stop)
   settle(focus, focusYaw, sec = 3) {

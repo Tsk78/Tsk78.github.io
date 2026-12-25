@@ -15,6 +15,7 @@ import { Ambience } from './audio.js';
 import { PROJECTS } from './projects.js';
 import { createRoute } from './route.js';
 import { firstHit, warm } from './bvh.js';
+import { damp, springStep } from './damp.js';
 import { DayNight } from './daynight.js';
 import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
@@ -262,6 +263,10 @@ function shotFor(n, P) {
   return { face: s.face, swing: s.swingP ?? s.swing, pitch: s.pitchP ?? s.pitch + 4, dist: s.distP ?? s.dist * 0.95, fov: s.fovP ?? s.fov + 10,
     screen: s.screenP ?? [0.5 - (0.5 - s.screen[0]) * 0.5, s.screen[1] - 0.02], lookY: s.lookYP ?? s.lookY };
 }
+// The camera's own turns go through springs: the swing in behind him or onto a
+// stop's angle (yawS), and the swing to a clear spot (altS). Together they stay
+// under TURN_MAX, whatever they are chasing.
+const yawS = { v: 0 }, altS = { v: 0 }, TURN_MAX = THREE.MathUtils.degToRad(100);
 const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 function updateCamYaw(dt) {
   if (!knight) return;
@@ -287,8 +292,13 @@ function updateCamYaw(dt) {
   else if (cam.manual && (knight.moving || steering) && (cam.manualT -= dt) <= 0) cam.manual = false;
   if (!cam.manual) {
     cam.ease = Math.min(1, cam.ease + dt / 0.8);   // take over gently
-    if (target !== null) cam.yaw += angleTo(cam.yaw, target) * Math.min(1, dt * rate * cam.ease);
-  }
+    // (a spring of 2 x rate trails as far behind as the old lerp at rate; quicker
+    // when he has turned right round, so he doesn't run at the lens for long)
+    if (target !== null) {
+      const err = angleTo(cam.yaw, target), w = 2 * rate * cam.ease * (Math.abs(err) > Math.PI / 2 ? 1.6 : 1);
+      cam.yaw += springStep(yawS, err, w, dt, TURN_MAX * 0.8);
+    } else cam.yaw += (yawS.v *= Math.exp(-6 * dt)) * dt;
+  } else yawS.v = 0;
   // look-ahead: when he walks across the frame he slides to the trailing side,
   // leaving room in front of him
   const v = knight.moving || knight.input?.x || knight.input?.z ? Math.min(1, (knight.speed || 0) / 3) : 0;
@@ -303,7 +313,7 @@ function updateCamYaw(dt) {
 const CAM1 = { dist: 6.3, distP: 7.5, pitch: 9, pitchP: 11, lookY: 1.45, ahead: 2.4 };   // look v1
 const chase = { R: 8, pitch: 0.5, ahead: 1, pivot: new THREE.Vector3(), sw: 0, shot: null, shotT: 0, dollyT: 0, lead: 0,
   fov: 40, sx: 0.5, sy: 0.5,
-  altYaw: 0, altLift: 0, altH: 1, swingLift: 0, choice: 0, okT: 0, badT: 0, searchT: 0 };   // alt*: the clear spot in use (see findClearTarget)
+  altYaw: 0, altLift: 0, altH: 1, swingLift: 0, choice: 0, holdT: 9, okT: 0, badT: 0, searchT: 0 };   // alt*: the clear spot in use (see findClearTarget)
 let cardTop = 0;   // where the project card starts, px from the top (see measureCard)
 function chaseParams() {
   const lc = V2 ? CONFIG.look2.cam : CAM1, P = innerWidth < innerHeight, w = chase.sw;
@@ -678,6 +688,7 @@ function spotClear(i) {
   }
   return spotRatio >= 0.92;
 }
+const SPOT_HOLD = 0.8;
 function findClearTarget(dt) {
   if (!knight || !colliders.length || cam.map) return;
   chaseParams();
@@ -687,10 +698,11 @@ function findClearTarget(dt) {
   const ok0 = spotClear(0);
   chase.okT = ok0 ? chase.okT + dt : 0; chase.badT = ok0 ? 0 : chase.badT + dt;
   let c = chase.choice;
-  if (c !== 0 && chase.okT > 0.6) c = 0;
+  chase.holdT += dt;   // (each spot is kept for a moment, so passing posts don't pass the camera about)
+  if (c !== 0 && chase.okT > 0.6 && chase.holdT > SPOT_HOLD) c = 0;
   // (an overhead, low-close or far-swung spot is a last resort: while it is in use, look
   // again every half second for a plainer one)
-  else if ((chase.searchT -= dt) <= 0 && (c === 0 ? chase.badT > 0.12 : !spotClear(c) || (CANDS[c][2] < 0.7 || Math.abs(CANDS[c][0]) > 1.0) && (chase.searchT = 0.5))) {
+  else if ((chase.searchT -= dt) <= 0 && chase.holdT > SPOT_HOLD && (c === 0 ? chase.badT > 0.12 : !spotClear(c) || (CANDS[c][2] < 0.7 || Math.abs(CANDS[c][0]) > 1.0) && (chase.searchT = 0.5))) {
     // nothing clear (he is in a corner): take the least blocked spot, and
     // look again in a moment rather than every frame
     const [cy, cl] = CANDS[c], curRatio = c === 0 ? 0 : spotRatio;
@@ -707,11 +719,12 @@ function findClearTarget(dt) {
     if (best > 0) c = best;
     else { c = most; chase.searchT = 0.5; }
   }
+  if (c !== chase.choice) chase.holdT = 0;
   chase.choice = c;
   // ease towards it, rising while it swings round (an arc over whatever is
   // beside him rather than through it)
   const e = Math.min(1, dt * 2.2), [ty, tl, th] = CANDS[c];
-  chase.altYaw += (ty - chase.altYaw) * e;
+  chase.altYaw += springStep(altS, ty - chase.altYaw, 4.4, dt, Math.max(0.35, TURN_MAX - Math.abs(yawS.v)));
   chase.altLift += (tl - chase.altLift) * e;
   chase.altH += (th - chase.altH) * e;
   // (a spot that is already lifted needs less arc, or he ends up small)
@@ -852,7 +865,7 @@ function standAt(n) {
   if (S) {
     const dx = S.face[0] - N.x, dz = S.face[1] - N.z;
     knight.yaw = Math.atan2(dx, dz);
-    cam.yaw = Math.atan2(dx, -dz) + THREE.MathUtils.degToRad(S.swing); cam.dragYaw = 0;
+    cam.yaw = Math.atan2(dx, -dz) + THREE.MathUtils.degToRad(S.swing); cam.manual = false; cam.ease = 1; yawS.v = altS.v = 0;
     chase.shot = n; chase.shotT = 1; chase.dollyT = 0; chase.lead = 0;
   }
   knight.update(0);
