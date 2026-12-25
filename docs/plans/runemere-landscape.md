@@ -142,4 +142,70 @@ sightlines in `geo.js` clear.
 
 ## Results
 
-See the end of this file (filled in after measuring).
+### Cost
+
+These numbers come from Playwright's headless Chromium on SwiftShader. That
+is a software renderer, so frame times are much slower than any real GPU and
+swing with machine load. The draw-call and triangle counts are exact. The
+frame times are a rough guide only.
+
+The cleanest comparison is the same build loaded with `?scenery=0` and then
+with the scenery on, one page after another, with nothing else running.
+View: `?cam=K1&t=0.4`. Draw calls are counted over the whole frame (every
+pass), as the median of 12 frames.
+
+| | draw calls | triangles | frame (SwiftShader) |
+|---|---|---|---|
+| Desktop 1280x720, off | 355-358 | 507k | 2,464-2,673 ms |
+| Desktop 1280x720, on | 367 (+9 to +12) | 786k (+279k) | 2,971-3,079 ms (+11 to +24 %) |
+| Phone 390x844, off | 198 | 253k | 585-664 ms |
+| Phone 390x844, on | 209 (+11) | 361k (+108k) | 604-759 ms (+3 to +14 %, about +9 % on average) |
+
+Notes on the table:
+- The desktop +24 % was measured before the stones dropped to 20 faces. The
+  +11 % run is the final build.
+- Most of the added triangles are the trees and stones. They are drawn
+  twice, once in the colour pass and once in the glyph mask pass.
+- Before and after at the other spots (draw calls, final build):
+  - Desktop: K4 169 to 182; K6 161 to 174; lakeshore 180 to 193.
+  - Phone: K4 140 to 151; K6 138 to 149; lakeshore 159 to 171.
+
+What the scenery puts in the valley:
+- Desktop: 1,704 trees, 487 stones, 21 lanterns, 46 mist banks, 14,000 tufts.
+- Phone: 662 trees, 191 stones, 21 lanterns, no mist, 4,000 tufts.
+- Building it all at boot takes 100 to 350 ms in SwiftShader.
+
+No page errors in any run.
+
+### Screenshots
+
+Every image is in `runemere-landscape/`, named `<device>-<view>-<before|after>.jpg`.
+
+| view | what it shows |
+|---|---|
+| `k1-night`, `k1-day` | camera key K1: from the arch across the Mere |
+| `k4-night`, `k4-day` | camera key K4: the Koi Bridge view of the falls cliff |
+| `k6-night` | camera key K6: the Moonring knoll toward the keep |
+| `shore-night`, `shore-day` | the reader on the lakeshore path at plan (190, 84), facing the keep |
+
+Each view was taken at desktop 1280x720 and at phone 390x844. Night is
+`t=0.4` and day is `t=1`.
+
+What changed, view by view:
+- **K1 by day:** the three far ranges stand behind the north fells, stepping
+  paler with distance. Groves and stone groups sit on the meadow.
+- **K1 at night:** the lantern pools and mist over the Mere show.
+- **K4:** contour lines run across the falls cliff.
+- **K6:** the knoll shows its contour rings and a lantern pool.
+- **Lakeshore:** the path lanterns make a line of light toward the keep.
+
+### Swaps and limits
+
+- No idea was dropped or swapped.
+- The mist banks are desktop only (idea 9). This is the phone rule, not a
+  swap.
+- The props read terrain heights through `terrain.heightPlan` when the page
+  boots. Any height edits in `terrain.js` (such as landmark pads) are picked
+  up on the next load.
+- Props do not collide with the reader. The trees keep 3.5 m off paths and
+  stay off sightlines, so the walk never meets them.
