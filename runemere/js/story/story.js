@@ -234,6 +234,11 @@ export async function createStory({
       W('travelTo', d.stop, { instant: reduced() || d.source === 'deeplink', reducedMotion: reduced(), source: 'panel', behindPanel: true });
     }
     if (d.stop && d.stop !== 'F' && progress.light(d.stop)) { W('light', d.stop, { t: progress.timeOfDay() }); W('timeOfDay', progress.timeOfDay()); }
+    // the works list says which ones have been read, as the main site's stamp book does
+    if (d.kind === 'works') for (const a of root.querySelectorAll('.rm-works a[data-rm-project]')) {
+      if (!progress.hasOpened(a.dataset.rmProject) || a.querySelector('.rm-works-read')) continue;
+      a.dataset.read = ''; a.append(Object.assign(document.createElement('span'), { className: 'rm-works-read', textContent: 'read' }));
+    }
     if (d.kind === 'project') { progress.openedProject(d.slug); W('openProject', d.slug, d.project); }
     if (d.kind === 'contact' && !ignitedHere && ['B', 'C', 'D', 'E'].every((id) => progress.isLit(id))) {
       setTimeout(() => { if (panels.current?.kind === 'contact' && !ignitedHere) lightBeacon('auto'); }, reduced() ? 600 : 2200);

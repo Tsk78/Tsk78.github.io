@@ -159,6 +159,7 @@
 .rm-emblem { grid-row: span 3; font: 22px/1.2 var(--rm-mono); color: var(--rm-amber); text-align: center; }
 .rm-works-title { font: 500 19px/1.25 var(--rm-display); letter-spacing: 0.08em; }
 .rm-works-pitch { font-size: 16px; color: var(--rm-muted); }
+.rm-works-read { grid-column: 2; font: 12px/1.6 var(--rm-mono); color: var(--rm-gold); }
 .rm-works-tools { font: 12px/1.6 var(--rm-mono); color: var(--rm-teal-glow); opacity: 0.8; }
 
 .rm-entries { margin: 0; padding: 0; list-style: none; }

@@ -47,7 +47,7 @@
 
   <nav class="hud" aria-label="Site">
     <button id="btn-projects" type="button" aria-expanded="false" aria-controls="menu">Projects</button>
-    <div id="menu" class="menu" hidden></div>
+    <div id="menu" class="menu book" role="group" aria-labelledby="book-title" hidden></div>
     <button id="btn-about" type="button">About</button>
     <button id="btn-list" type="button">List</button>
     <button id="btn-view" type="button" aria-pressed="false" title="Switch between the close view and the map view (V)">Near</button>
@@ -63,6 +63,7 @@
   <aside id="panel" role="dialog" aria-labelledby="p-title" inert>
     <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
     <div class="p-head"><span id="p-landmark"></span><span class="p-line"></span></div>
+    <pre id="p-stamp" class="stamp" aria-hidden="true"></pre>
     <h2 id="p-title" tabindex="-1"></h2>
     <p id="p-desc"></p>
     <div id="p-tags"></div>

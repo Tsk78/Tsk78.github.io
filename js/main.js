@@ -901,6 +901,8 @@ document.getElementById('p-copy').addEventListener('click', async () => {
 });
 function openPanel(p, { focus = true, returnTo = null } = {}) {
   state.openStop = p.node;
+  const stamp = document.getElementById('p-stamp');   // inked as the card is first read; already dry after that
+  stamp.textContent = p.mark; stamp.classList.toggle('fresh', !visited.has(p.id));
   markVisited(p);
   route.opened(p.slug);
   document.title = `${p.title} · Suraj Kumar (Tsk78)`;
@@ -941,18 +943,41 @@ document.getElementById('p-close').addEventListener('click', () => closePanel(tr
 
 const menu = document.getElementById('menu');
 const menuBtn = document.getElementById('btn-projects');
-menu.replaceChildren(...PROJECTS.map((p) => {
-  const b = document.createElement('button');
-  b.type = 'button'; b.innerHTML = `<span class="k">${p.key}</span>${p.title}<small>${p.landmark}</small>`;
+// The stamp book: the six cards as a page of stamps. A stamp is inked once
+// its card has been read (the saved list, tsk78-visited).
+menu.innerHTML = `<p class="book-head"><strong id="book-title">The stamp book</strong><span id="book-count"></span></p>
+${PROJECTS.map((p) => `<button type="button" data-id="${p.id}"><span class="stamp" aria-hidden="true"></span><span class="book-t">${p.title}</span><small>${p.landmark}</small><span class="book-s"></span><span class="k" aria-hidden="true">${p.key}</span></button>`).join('')}
+<button type="button" class="book-list">Read it all as a plain list</button>`;
+const bookRows = [...menu.querySelectorAll('button[data-id]')];
+for (const b of bookRows) {
+  const p = PROJECTS.find((q) => q.id === b.dataset.id);
+  b.querySelector('.stamp').textContent = p.mark;
   b.addEventListener('click', () => { toggleMenu(false); if (state.mode !== 'explore') skipIntro(); travelTo(p); });
-  return b;
-}));
+}
+menu.querySelector('.book-list').addEventListener('click', () => { toggleMenu(false); menuBtn.focus(); window.showSimple(); });
+function fillBook() {
+  const next = nextProject();
+  document.getElementById('book-count').textContent = `${PROJECTS.filter((p) => visited.has(p.id)).length} of ${PROJECTS.length} read`;
+  for (const b of bookRows) {
+    const read = visited.has(b.dataset.id);
+    b.classList.toggle('read', read);
+    b.querySelector('.book-s').textContent = read ? 'read' : next?.id === b.dataset.id ? 'next' : '';
+  }
+}
+// up and down move between the rows, as in any list
+menu.addEventListener('keydown', (e) => {
+  const all = [...menu.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+  const to = { ArrowDown: (i + 1) % all.length, ArrowUp: (i - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault(); all[to].focus();
+});
 function toggleMenu(on = menu.hidden) {
+  if (on) fillBook();
   menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on));
   if (on) menu.querySelector('button')?.focus();
 }
 menuBtn.addEventListener('click', () => toggleMenu());
-addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== menuBtn) toggleMenu(false); });
+addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuBtn.contains(e.target)) toggleMenu(false); });
 // any other HUD control closes it too (keyboard or touch, not only a pointer press)
 document.querySelector('.hud').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b !== menuBtn && !menu.contains(b) && !menu.hidden) toggleMenu(false); }, true);
 document.getElementById('btn-about').addEventListener('click', () => { if (state.mode !== 'explore') skipIntro(); travelTo(PROJECTS[0]); });
