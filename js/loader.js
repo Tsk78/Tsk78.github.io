@@ -52,13 +52,28 @@
     'the koi know the way across',
     'leaves fall past the gate',
     'the market stays open in the rain',
-    'the heron is patient; so is the realm',
+    'the heron is patient; so is the road',
     'fireflies keep watch over the stone',
   ];
   const flav = document.createElement('p');
   flav.className = 'flavour'; flav.setAttribute('aria-hidden', 'true');
   flav.textContent = FLAVOUR[pick];
   line.after(flav);
+
+  // the gate pass: each real step of the load writes itself down, and the pass
+  // is stamped as the world opens. It only reports. #loader is a live region,
+  // so .msg keeps saying the current step and the drawn list is hidden from it.
+  const STEPS = ['Painting the sky', 'Growing the grass', 'Calling the pixie', 'Waking the knight'];
+  let read = 0, been = false;
+  try { read = JSON.parse(localStorage.getItem('tsk78-visited') || '[]').length; been = read > 0 || localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage off */ }
+  const pass = document.createElement('div');
+  pass.className = 'gate'; pass.setAttribute('aria-hidden', 'true');
+  pass.innerHTML = `<p>${been ? (read ? `welcome back, ${read} of 6 read` : 'welcome back') : 'first visit'}</p>${STEPS.map((s) => `<div><span>${s}</span><i></i></div>`).join('')}<pre class="stamp">.---.\n|   |\n|   |</pre>`;
+  if (track) { track.before(pass); root.classList.add('has-gate'); }
+  const rows4 = [...pass.querySelectorAll('div')];
+  function writeStep(n) { rows4.forEach((r, i) => { r.className = i < n ? 'ok' : i === n ? 'now' : ''; r.lastChild.textContent = i < n ? 'done' : i === n ? '...' : ''; }); }
+
+  new MutationObserver(() => { if (root.classList.contains('done')) writeStep(STEPS.length); }).observe(root, { attributes: true, attributeFilter: ['class'] });   // (before the next paint, however busy the page is)
 
   let W = 0, H = 0, CW = 10, CH = 16, cols = 0, rows = 0, dpr = 1;
   function size() {
@@ -491,7 +506,7 @@
     ar = W / H;
     const P = Math.min(1, window.__loadP || 0);
     shown += (P - shown) * Math.min(1, dt * 4 + (still ? 1 : 0));
-    if (msgEl && window.__loadMsg && window.__loadMsg !== lastMsg) { lastMsg = window.__loadMsg; msgEl.textContent = lastMsg; }
+    if (msgEl && window.__loadMsg && window.__loadMsg !== lastMsg) { lastMsg = window.__loadMsg; msgEl.textContent = lastMsg; const n = STEPS.indexOf(lastMsg); if (n >= 0) writeStep(n); }
 
     // progress line: # done, a leading =, - to go
     const k = Math.round(shown * N_LINE);

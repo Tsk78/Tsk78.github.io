@@ -565,3 +565,16 @@ html.look-v2 #p-desc { color: rgb(var(--bone-rgb) / 0.74); }
 @media (max-width: 700px) {
   html.look-v2 #panel { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgb(var(--ink-rgb) / 0.95); }
 }
+
+/* the loader's gate pass (js/loader.js) */
+#loader.has-gate { padding-bottom: calc(5vh + env(safe-area-inset-bottom, 0px)); }
+#loader.has-gate .msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.gate { position: relative; width: min(330px, 84vw); box-sizing: border-box; padding: 14px 18px 12px; background: rgb(var(--ink-rgb) / 0.86); border: 1px solid rgb(var(--bone-rgb) / 0.2); font: 400 12px/1 var(--mono); }
+.gate p { margin: 0 0 10px; color: var(--c-ash); }
+.gate div { display: flex; justify-content: space-between; padding: 7px 0; color: rgb(var(--bone-rgb) / 0.42); }
+.gate div span { font: 500 11.5px/1 var(--serif); letter-spacing: 0.16em; text-transform: uppercase; }
+.gate i { font-style: normal; }
+.gate .now { color: var(--c-bone); }
+.gate .ok { color: var(--c-ash); }
+.gate .stamp { position: absolute; right: 64px; bottom: 12px; font-size: 13px; color: var(--c-vermilion); border: 1px solid var(--c-vermilion); background: rgb(var(--ink-rgb) / 0.86); transform: rotate(-3deg); visibility: hidden; }
+#loader.done .gate .stamp { visibility: visible; }
