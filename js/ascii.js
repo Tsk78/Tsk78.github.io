@@ -878,6 +878,7 @@ export class AsciiPass extends Pass {
     this.fxScene = new THREE.Scene();   // look v2: glyph particles, drawn over the composite
     this.quad = new FullScreenQuad(this.mat);
     this.white = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+    this.shadowsOnce = true;    // the mask pass reuses the colour pass's shadow maps (false: draws them again, as before)
     this.swaps = [];
     this.needsSwap = true;
   }
@@ -1014,9 +1015,14 @@ export class AsciiPass extends Pass {
       rawUniforms.uMask.value = 1;
       renderer.setRenderTarget(this.maskRT);
       renderer.setClearColor(this.skyMark || (this.skyMark = new THREE.Color().setRGB(0.1, 0.1, 0.1, THREE.LinearSRGBColorSpace)), 1); renderer.clear();   // sky marker
+      // the colour pass has just drawn this frame's shadow maps and no mask
+      // material reads them: without this, three would draw them all again
+      const sm = renderer.shadowMap, smAuto = sm.autoUpdate, smNeeds = sm.needsUpdate;
+      if (this.shadowsOnce) { sm.autoUpdate = false; sm.needsUpdate = false; }
       const c1 = info.calls, t1 = info.triangles;
       renderer.render(this.scene, this.camera);
       pf.mask = info.calls - c1; pf.maskTris = info.triangles - t1;
+      sm.autoUpdate = smAuto; sm.needsUpdate = smNeeds;
       renderer.setClearColor(0x000000, 1);
       rawUniforms.uMask.value = 0;
       hid.forEach((o) => { o.visible = true; });
