@@ -230,6 +230,7 @@ function makeMirror(planeY, res = 0.5) {
   const rot = new THREE.Matrix4(), plane = new THREE.Plane(), clip = new THREE.Vector4(), q = new THREE.Vector4(), sz = new THREE.Vector2();
   const u = { tMirror: { value: rt.texture }, uMirrorMat: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } };
   function render(renderer, scene, camera, at, hide, extra = []) {
+    if (!res) { u.uMirrorOn.value = 0; return; }   // off: the pond keeps its drifting glyphs, koi and sky glint
     mp.set(at.x, planeY, at.z); cp.setFromMatrixPosition(camera.matrixWorld);
     view.subVectors(mp, cp);
     if (view.dot(n) > 0) { u.uMirrorOn.value = 0; return; }   // camera under the water plane
@@ -406,7 +407,9 @@ export async function buildWorld(scene, loader, quality, onProgress) {
     // bands of highlight that drift downstream and bloom, over dark water.
     // Pond: a dark mirror of the scene (printed as dim glyphs), koi, foam where
     // the fall lands. Look v1 keeps the data channels described above.
-    const mirror = makeMirror(-0.29, quality.grass < 1e5 ? 0.33 : 0.5);   // lower res on phones
+    // phones: no mirror (it draws the whole scene again every other frame,
+    // about +60 % triangles at the pond); ?mirror=1 brings it back at a third of the resolution
+    const mirror = makeMirror(-0.29, quality.grass < 1e5 ? (/[?&]mirror=1/.test(location.search) ? 0.33 : 0) : 0.5);
     // whitewater spots (x, z, radius): the bridge piers and the mill wheel now,
     // rocks that reach into the current once they are placed (see the spray block)
     for (const sp of [-BRIDGE.L * 0.17, BRIDGE.L * 0.17]) addWhitewater(BRIDGE.x + BRIDGE.dx * sp, BRIDGE.z + BRIDGE.dz * sp, 0.55);
