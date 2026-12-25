@@ -115,6 +115,26 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
     }
   }
 
+  // Skill cords: on a wide panel a cord runs from each skill to every project
+  // that used it. Drawing only: the list and its links are the content, and
+  // hover, focus and the lit cord are all CSS (.rm-cords, story.css).
+  const cords = new ResizeObserver(() => requestAnimationFrame(tieCords));
+  function tieCords() {
+    article.querySelectorAll('.rm-cords').forEach((s) => s.remove());
+    if (isMobile()) return;
+    for (const row of article.querySelectorAll('.rm-skill dl > div')) {
+      const box = row.getBoundingClientRect(), from = row.querySelector('dt').getBoundingClientRect();
+      const x0 = from.right - box.left + 10, y0 = from.top + from.height / 2 - box.top + 1;
+      const paths = [...row.querySelectorAll('dd a')].map((a) => {
+        const r = a.getBoundingClientRect(), x1 = r.left - box.left - 10, y1 = r.top + r.height / 2 - box.top + 1;
+        const sag = Math.min(9, (x1 - x0) * 0.05), m = (x0 + x1) / 2;
+        return `M${x0} ${y0}C${m} ${y0 + sag} ${m} ${y1 + sag} ${x1} ${y1}`;
+      });
+      if (!paths.length || from.right + 40 > row.querySelector('dd').getBoundingClientRect().left) continue;
+      row.insertAdjacentHTML('beforeend', `<svg class="rm-cords" aria-hidden="true" focusable="false">${paths.map((d) => `<path d="${d}"/><path class="rm-cord-lit" pathLength="1" d="${d}"/>`).join('')}<circle cx="${x0}" cy="${y0}" r="2.5"/></svg>`);
+    }
+  }
+
   function open(kind, slug, { from = null, push = true, focus = true, source = 'ui' } = {}) {
     const markup = html(kind, slug);
     if (markup == null) return false;
@@ -126,6 +146,7 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
       article.innerHTML = markup;
       article.dataset.kind = kind;
       body.scrollTop = 0;
+      cords.unobserve(article); if (kind === 'skills') cords.observe(article);
     }
     el.hidden = false;
     el.dataset.kind = kind;
@@ -220,6 +241,7 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
     const index = +sec.dataset.rmStone;
     if (index === lastStone) return;
     lastStone = index;
+    article.querySelectorAll('.rm-skill').forEach((s) => s.classList.toggle('rm-chosen', s === sec));
     const g = content.skills.groups[index];
     const projects = [...new Set(g.items.flatMap((i) => i.projects))];
     bus.emit('stone', { index, group: g, projects });

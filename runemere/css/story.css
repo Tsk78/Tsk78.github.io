@@ -404,3 +404,25 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 .rm-pass dt { font: 500 12px/1.9 var(--rm-display); letter-spacing: 0.16em; color: var(--rm-muted); }
 .rm-pass dd { margin: 0; font: 14px/1.6 var(--rm-mono); }
 .rm-pass dd a { display: inline-block; margin-right: 18px; }
+
+/* ---------- skill cords (panels.js tieCords): proof, not rank ---------- */
+.rm-skill dd a { transition: color 160ms var(--rm-ease); }
+.rm-chosen dd a { color: var(--rm-gold); }
+@media (min-width: 721px) {
+  .rm-skill { border: 0; padding: 4px 0 10px; }
+  .rm-skill dl > div { position: relative; display: grid; grid-template-columns: 1fr 9.5em; gap: 0; align-items: center; padding: 5px 0; }
+  .rm-skill dt { justify-self: start; }
+  .rm-skill dd { display: grid; justify-items: start; font-size: 15px; }
+  .rm-skill dd a { padding: 2px 0; text-decoration-color: rgb(var(--bone-rgb) / 0.3); }
+  .rm-skill dd a:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+  .rm-chosen dd a { color: var(--rm-bone); }
+  .rm-comma { display: none; }
+  .rm-cords { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke: rgb(var(--bone-rgb) / 0.26); stroke-width: 1; transition: opacity 160ms var(--rm-ease); }
+  .rm-cords circle { fill: rgb(var(--bone-rgb) / 0.4); stroke: none; }
+  .rm-cord-lit { stroke: rgb(var(--vermilion-rgb)); stroke-width: 2; stroke-dasharray: 1; stroke-dashoffset: 1; visibility: hidden; }
+  .rm-skill dl > div:is(:hover, :focus-within) .rm-cord-lit { stroke-dashoffset: 0; visibility: visible; transition: stroke-dashoffset 240ms var(--rm-ease); }
+  .rm-skill dl > div:is(:hover, :focus-within) :is(dt, dd a) { color: var(--rm-gold); }
+  .rm-skills:has(dl > div:is(:hover, :focus-within)) dl > div:not(:hover, :focus-within) .rm-cords { opacity: 0.4; }
+}
+@media (prefers-reduced-motion: reduce) { .rm-cord-lit { transition: none !important; } }
+.rm-reduced .rm-cord-lit { transition: none !important; }

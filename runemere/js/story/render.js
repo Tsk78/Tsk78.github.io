@@ -172,11 +172,11 @@ export function renderSkills(c, o) {
   const groups = c.skills.groups.map((g, gi) => `<section class="rm-skill" data-rm-stone="${gi}" aria-labelledby="${o.idPrefix}-sk-${gi}">
 ${H(o.h + 1, `<span class="rm-rune" aria-hidden="true">${esc(g.rune || '')}</span> ${text(g.name)}`, ` id="${o.idPrefix}-sk-${gi}"`)}
 ${g.items.length ? `<dl>${g.items.map((it) => `<div><dt>${text(it.name)}${it.years ? ` <span class="rm-years">${esc(it.years)} y</span>` : ''}</dt>${
-    it.projects.length ? `<dd>${it.projects.map((s) => `<a href="${o.projectHref(s)}" data-rm-project="${esc(s)}">${esc(c.project(s)?.title || s)}</a>`).join(', ')}</dd>` : ''}</div>`).join('')}</dl>` : '<p class="rm-muted">Not written yet.</p>'}
+    it.projects.length ? `<dd>${it.projects.map((s) => `<a href="${o.projectHref(s)}" data-rm-project="${esc(s)}">${esc(c.project(s)?.title || s)}</a>`).join('<span class="rm-comma">, </span>')}</dd>` : ''}</div>`).join('')}</dl>` : '<p class="rm-muted">Not written yet.</p>'}
 </section>`).join('');
   return `<p class="rm-kicker">The Moonring</p>
 ${H(o.h, 'Skills', ` id="${o.idPrefix}-skills-title" class="rm-title" tabindex="-1"`)}
-<p class="rm-lede">Grouped, not ranked.${o.mode === 'panel' ? ' Pick a stone to light the workshops that used it.' : ''}</p>
+<p class="rm-lede">Grouped, not ranked.${o.mode === 'panel' ? ' Each one is tied to the work that used it.' : ''}</p>
 <div class="rm-skills">${groups}</div>`;
 }
 
