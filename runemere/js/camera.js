@@ -235,12 +235,13 @@ export class CameraRig {
       target = Math.atan2(-(f.x - focus.x), -(f.z - focus.z)) + D2R(s.swing); rate = 1.6;   // the authored angle
     } else if (moving && !this.steering) { target = focusYaw + Math.PI; rate = F.yawRate; }                       // swing in behind the walk, lazily
     if (manual) this.yawS.v = 0;
+    else if (target !== null && s && this.reducedMotion) { this.yaw = target; this.yawS.v = 0; }   // a cut
     else if (target !== null) this.yaw += springStep(this.yawS, angleTo(this.yaw, target), 2 * rate, dt, TURN_MAX);
     else this.yaw += (this.yawS.v *= Math.exp(-6 * dt)) * dt;
     // look-ahead: walking across the frame he slides to the trailing side
     const v = moving ? 1 : 0;
     const across = Math.sin(focusYaw - this.yaw) * v;   // his walk along the camera's right
-    c.lead += (across - c.lead) * Math.min(1, dt * 1.2);
+    c.lead += (across - c.lead) * damp(1.2, dt);
   }
   // the camera at the full chase distance for this yaw and pitch
   chasePose(out) {
@@ -312,9 +313,9 @@ export class CameraRig {
     const want = this.chasePose(new THREE.Vector3());
     _hn.set(focus.x, focus.y + 1.5, focus.z);
     if (!this.followInit) { this.followInit = true; this.rig.on = false; this.smoothP = want.clone(); this.rig.look.copy(c.pivot); this.clampLen = Infinity; }
-    const k = Math.min(1, dt * 3.2);
+    const k = damp(3.2, dt);
     this.smooth(this.smoothP, want, _hn, k);
-    this.rig.look.lerp(c.pivot, Math.min(1, dt * 6));
+    this.rig.look.lerp(c.pivot, damp(6, dt));
     const p = this.smoothP.clone();
     this.keepClear(p, _hn, dt);
     p.y = Math.max(p.y, this.groundAt(p.x, p.z) + 0.8);
