@@ -144,6 +144,24 @@ composer.addPass(shafts);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass(GradeShader);
 composer.addPass(grade);
+// per-frame cost: renderer.info summed over every pass of a frame (draw calls,
+// triangles, programs); ?perf also waits for the GPU each frame so window.__perf().ms
+// is the real frame time (slows the page; for measuring only)
+renderer.info.autoReset = false;
+{
+  const perf = { calls: 0, triangles: 0, programs: 0, ms: 0, n: 0, sum: 0 }, sync = params.has('perf'), px = new Uint8Array(4);
+  const run = composer.render.bind(composer);
+  composer.render = (dt) => {
+    const t0 = performance.now();
+    renderer.info.reset();
+    run(dt);
+    if (sync) { const gl = renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    const r = renderer.info.render;
+    perf.calls = r.calls; perf.triangles = r.triangles; perf.programs = renderer.info.programs.length;
+    perf.ms = performance.now() - t0; perf.n++; perf.sum += perf.ms;
+  };
+  window.__perf = (reset) => { const o = { ...perf, avg: perf.n ? perf.sum / perf.n : 0, passes: ascii.perf }; if (reset) { perf.n = 0; perf.sum = 0; } return o; };
+}
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);

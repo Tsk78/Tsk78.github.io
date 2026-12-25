@@ -998,9 +998,11 @@ export class AsciiPass extends Pass {
     const now = performance.now();
     if (this.ascii && this.count !== undefined && now - (this.lastCheck || 0) > 500) { this.lastCheck = now; this.recollectIfChanged(); }
     const bg = this.scene.background;
+    const info = renderer.info.render, pf = this.perf || (this.perf = {}), c0 = info.calls, t0 = info.triangles;
     renderer.setRenderTarget(this.colorRT);
     renderer.clear();
     renderer.render(this.scene, this.camera);
+    pf.color = info.calls - c0; pf.colorTris = info.triangles - t0;
 
     if (this.ascii) {
       // mask pass
@@ -1012,7 +1014,9 @@ export class AsciiPass extends Pass {
       rawUniforms.uMask.value = 1;
       renderer.setRenderTarget(this.maskRT);
       renderer.setClearColor(this.skyMark || (this.skyMark = new THREE.Color().setRGB(0.1, 0.1, 0.1, THREE.LinearSRGBColorSpace)), 1); renderer.clear();   // sky marker
+      const c1 = info.calls, t1 = info.triangles;
       renderer.render(this.scene, this.camera);
+      pf.mask = info.calls - c1; pf.maskTris = info.triangles - t1;
       renderer.setClearColor(0x000000, 1);
       rawUniforms.uMask.value = 0;
       hid.forEach((o) => { o.visible = true; });
