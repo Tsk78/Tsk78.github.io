@@ -84,6 +84,7 @@ export class CameraRig {
     this.override = null;
     this.flight = null;         // { from: {p, at, fov}, to: {p, at, fov}, t, dur }
     this.lastInput = 0;
+    this.steering = false;      // keys are walking him (set by main.js): the camera keeps its heading
     // set by main.js each frame: the landmark he stands at, whether its panel is open
     this.stop = null; this.panelOpen = false;
     // the chase state
@@ -184,7 +185,7 @@ export class CameraRig {
     if (s && c.shotT > 0) {
       const f = toWorld(s.face[0], s.face[1], 0);
       target = Math.atan2(-(f.x - focus.x), -(f.z - focus.z)) + D2R(s.swing); rate = 1.6;   // the authored angle
-    } else if (moving) { target = focusYaw + Math.PI; rate = F.yawRate; }                       // swing in behind the walk, lazily
+    } else if (moving && !this.steering) { target = focusYaw + Math.PI; rate = F.yawRate; }                       // swing in behind the walk, lazily
     if (target !== null && !manual) this.yaw += angleTo(this.yaw, target) * Math.min(1, dt * rate);
     // look-ahead: walking across the frame he slides to the trailing side
     const v = moving ? 1 : 0;
