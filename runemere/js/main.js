@@ -20,6 +20,7 @@ import { Sky } from './sky.js';
 import { makeGrass } from './grass.js';
 import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
 import { UI } from './ui.js';
+import { buildScenery } from './scenery/index.js';
 
 const params = new URLSearchParams(location.search);
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
@@ -176,16 +177,22 @@ const START = GEO.toWorld(57, 45);
 player.teleport(START.x, START.z, Math.atan2(70 - 57, -(60 - 45)));   // facing the arch (NE)
 
 // grass: kept off paths, water, rock and landmark footprints
-let grass = null;
+let grass = null, grassField = null;
+const GRASS_TILE = mobile ? 56 : 84;
 if (params.get('grass') !== '0') {
   const blockers = landmarks.list.filter((s) => s.id !== 'ink').map((s) => ({ x: s.plan.x, y: s.plan.y, r: { A: 5, B: 9, C: 0, D: 7, E: 4, F: 10, koi: 6, weir: 7, isle: 0, jetty: 2, pell: 3 }[s.id] ?? 4 }));
   GEO.PLOTS.forEach((p) => blockers.push({ x: p.x, y: p.y, r: 5.5 }));
   tb = performance.now();
-  const field = terrain.fieldTexture(blockers);
+  const field = grassField = terrain.fieldTexture(blockers);
   window.__boot.grassField = Math.round(performance.now() - tb);
-  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 14000 : 42000)), tile: mobile ? 56 : 84 });
+  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 14000 : 42000)), tile: GRASS_TILE });
   ascii.fxScene.add(grass.mesh);
 }
+// what fills the valley between the stops: far ranges, groves, stones,
+// lanterns, mist, tufts, contours (scenery/, docs/plans/runemere-landscape.md)
+tb = performance.now();
+const scenery = buildScenery({ scene, fxScene: ascii.fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field: grassField, tile: GRASS_TILE });
+window.__boot.scenery = Math.round(performance.now() - tb);
 
 const rig = new CameraRig(camera, { terrain, portrait, reducedMotion, keyHold: params.get('keyhold') === '1' });
 rig.yaw = player.yaw + Math.PI;
@@ -250,6 +257,7 @@ const RM = {
   intro: { running: false, skip: () => skipIntro() },
   addUpdate: (fn) => { updates.add(fn); return () => updates.delete(fn); },
   on, off, emit,
+  scenery,
   glyph: { surfaceGlyphs, SG, get atlas() { return glyphAtlas(); }, index: gIndex, rawMaterial, sceneDepth: rawUniforms.tSceneDepth, apply: glyphs },
   ui: { toast: (t) => ui.toast(t), speak: (t, ms) => ui.speak(t, ms) },
 };
@@ -543,6 +551,7 @@ function frame() {
   bursts.update(reducedMotion ? 1 : dt);
   sky.update(dt, focusV);
   if (grass) { grass.update(focusV); grass.uniforms.uBright.value = 0.55 + sky.hemi.intensity * 0.45; }
+  if (scenery.update) scenery.update(focusV, 0.55 + sky.hemi.intensity * 0.45);
   if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = 0.5; mist.uniforms.uAmt.value = sky.mist; }
   // landmark lights: embers until read, then lit (ignite over 1.2 s, flicker)
   for (const s of landmarks.list) for (const L of s.lights) {

@@ -1,0 +1,26 @@
+// Scenery: what fills the valley between the stops (docs/plans/runemere-landscape.md).
+// Ten ideas from ten fields; each lives in its own module here and can be
+// switched off with ?scenery=0 (all) or ?no=ranges,groves,... (some).
+// Everything is built once at boot from geo.js and the terrain, instanced or
+// merged, and placed through place.js so paths, water, landmark footprints,
+// triggers and sightlines stay clear.
+import { Placer } from './place.js';
+import { makeRanges } from './ranges.js';
+
+export function buildScenery({ scene, fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field, tile }) {
+  const out = { parts: {}, updates: [] };
+  if (params.get('scenery') === '0') return out;
+  const skip = new Set((params.get('no') || '').split(','));
+  const on = (name) => !skip.has(name);
+  const placer = new Placer({ terrain, landmarks });
+  const add = (name, part) => {
+    out.parts[name] = part;
+    for (const m of part.meshes || []) scene.add(m);
+    for (const m of part.fx || []) fxScene.add(m);
+    if (part.mesh) scene.add(part.mesh);
+  };
+  if (on('ranges')) add('ranges', makeRanges({ sky, mobile }));
+  out.update = (focus, bright) => { for (const f of out.updates) f(focus, bright); };
+  out.counts = Object.fromEntries(Object.entries(out.parts).map(([k, p]) => [k, p.count ?? 1]));
+  return out;
+}
