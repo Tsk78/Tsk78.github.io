@@ -267,3 +267,39 @@ Left alone: after a 4 s hold of E the view coasts another 54° on desktop and 69
 - **Leaves hiding him.** Foliage was judged from stop screenshots only. It was not measured during walks.
 - **The waterfall rule.** I reached only one spot in its zone outside a stop. It turned the view as designed. By the code it also runs during key steering (`js/main.js:255`), but I saw no harm from that.
 - **Walking towards the camera.** The chase camera never comes round while keys steer. That may be right for this site. I didn't rank it.
+
+## 5. The bobbing camera, after `f3ac525`
+
+`f3ac525` on `claude/quirky-wright-5viwp0` smooths the chase camera. It was made after this branch split off. The two merge without conflicts, and the merged code was tested in a scratch copy only.
+
+**Verdict.** It roughly halves the bobbing. It also makes drags feel late, which needs a small fix before both ship.
+
+In/out moves count each time the camera changes direction by more than 0.3 m.
+
+| Walk | Largest step per 0.05 s, before → after | In/out moves | Peak turn |
+|---|---|---|---|
+| 12→2 | 0.45 → 0.22 m | 10 → 5 | 165 → 133°/s |
+| 2→5 | 0.42 → 0.13 m | 2 → 0 | 51 → 39°/s |
+| 5→9 | 0.19 → 0.11 m | 6 → 2 | 73 → 54°/s |
+| 0→2 | 1.25 → 0.13 m | 2 → 0 | 69 → 49°/s |
+
+**What it does to the ranked problems**
+
+- **2 (pause turns the keys):** not fixed by it. The same key still turned up to 117°. With this branch merged, 0°.
+- **6 (ray cost):** not fixed. 21 ms a frame at the start, against 19 ms on this branch in the same session.
+- **7 (map view):** not fixed. The clamp still runs in map view. The pull-in is slower.
+- **10 (reversal):** partly. Peak turn is lower, but still over the 120°/s target.
+- **1, 3, 5:** it doesn't touch that code. The rest were not re-tested.
+
+**New: drags lag.** The spring also smooths the visitor's own drag. After a 200 px drag in 0.33 s, the view had turned 27° at release before the change, and 3° after it. Both end near 65 to 68°. Tested fix, in `smoothChase()`, which restores 27° and leaves the four walks unchanged:
+
+```js
+if (cam.manual && dt > 0) { tgtV.subVectors(tgt, tgtS).divideScalar(dt).clampLength(0, 6); tgtS.copy(tgt); }
+else springTo(tgtS, tgtV, tgt, dt, SPRING_W);
+```
+
+It needs `cam.manual` from this branch.
+
+**What still bobs.** The camera changed its chosen spot 11 times on 12→2 and 5 times on 5→9, the same as before. Raising the 0.6 s wait before it returns to the default spot to 2 s made 12→2 worse (13 changes, 6 in/out moves), so don't do that. A likely cause, not tested: `spotClear()` still rejects a spot on a single waist ray, so a thin post can trigger a change that `clearAlong()` would now ignore.
+
+**Comments to correct.** The note above `keepCameraClear()` says 0.25 s and 8 m/s. The code uses 0.15 s and 9 m/s.
