@@ -13,7 +13,9 @@ import * as GEO from './geo.js';
 import { Terrain } from './terrain.js';
 import { Landmarks, STOP_IDS } from './landmarks.js';
 import { Player } from './player.js';
-import { CameraRig } from './camera.js';
+import { CameraRig, SHOTS } from './camera.js';
+import { RIM } from '../../js/knight.js';
+import { GlyphBursts } from '../../js/sparks.js';
 import { Sky } from './sky.js';
 import { makeGrass } from './grass.js';
 import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
@@ -68,6 +70,7 @@ ascii.mat.uniforms.uLook.value = 1;                     // glyphs on black, dept
 ascii.cellCss = +(params.get('cell') || (mobile ? 7 : 9));
 ascii.knightCss = +(params.get('kcell') || (mobile ? 4 : 4.5));
 SG.on.value = params.get('sg') === '0' ? 0 : 1;         // glyphs printed on solid surfaces
+RIM.value = +(params.get('rim') ?? 2.2);                 // the hero's fresnel rim (as the main site's look v2)
 SG.px.value = +(params.get('sgpx') || 8) * DPR;
 for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink']) if (params.has('sg' + k)) SG[k].value = +params.get('sg' + k);
 for (const [k, u] of Object.entries({ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' })) if (params.has(k)) ascii.mat.uniforms[u].value = +params.get(k);
@@ -114,6 +117,8 @@ function glyphs(root, { cell = 0.035, density = 0.7 } = {}) {
     }
   });
 }
+// the hero prints glyphs on every surface but his glowing ones (the main site's heroGlyphs)
+const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => x && surfaceGlyphs(x, cell, density, m)); }); };
 progress(0.1);
 
 // ------------------------------------------------------------------- world
@@ -182,8 +187,23 @@ if (params.get('grass') !== '0') {
   ascii.fxScene.add(grass.mesh);
 }
 
-const rig = new CameraRig(camera, { terrain, portrait });
+const rig = new CameraRig(camera, { terrain, portrait, reducedMotion, keyHold: params.get('keyhold') === '1' });
 rig.yaw = player.yaw + Math.PI;
+// gold digits along the cut's arc (the main site's GlyphBursts), drawn with the glyph effects
+const bursts = new GlyphBursts();
+ascii.fxScene.add(bursts.mesh);
+// what he glances at: the landmark lanterns, then the landmarks themselves
+player.lookTargets = () => {
+  const out = [];
+  for (const s of landmarks.list) {
+    for (const L of s.lights) out.push(L.light.position);
+    if (s.stop || s.id === 'koi') out.push(s.position.clone().setY(s.position.y + 2));
+  }
+  return out;
+};
+// solid landmark meshes keep the camera's view of him clear (foliage never pulls it in)
+const refreshColliders = () => rig.setColliders(landmarks.list.map((s) => s.group));
+on('modelLoaded', () => { refreshColliders(); for (const k in standCache) delete standCache[k]; });
 progress(0.5);
 
 // ------------------------------------------------------------- the RM API
@@ -359,7 +379,7 @@ addEventListener('keydown', (e) => {
   if (/^[1-6]$/.test(k)) { travelTo(STOP_IDS[+k - 1]); return; }
   if (k === 'n') { travelTo(nextStop(1)); return; }
   if (k === 'b') { travelTo(nextStop(-1)); return; }
-  if (k === 'c') { const ks = Object.keys(GEO.CAM_KEYS); const i = ks.indexOf(rig.heldKey); rig.goToKey(ks[(i + 1) % ks.length]); return; }
+  if (k === 'c') { const ks = Object.keys(GEO.CAM_KEYS); const i = ks.indexOf(rig.heldKey); rig.goToKey(ks[(i + 1) % ks.length], { hold: true }); return; }
   if (k === 't' && params.has('debug')) { RM.time.set((Math.round(sky.to * 5) + 1) % 6 / 5, 2); return; }
   if (k === 'q') rig.orbit(-40, 0); if (k === 'e') rig.orbit(40, 0);
   keys.add(k);
@@ -381,8 +401,15 @@ ui.onPlain = (onPlain) => { if (!onPlain) canvas.focus?.(); };
 // --------------------------------------------------------------- travel
 // a standable spot in front of a stop, facing it
 const FACE_OUT = new Set(['C']);
-const STAND = { A: [64, 51], B: [124, 174], C: [178, 252], D: [320, 280], E: [400, 222], F: [412, 118] };
+const STAND = { A: [64, 51], B: [124, 174], C: [178, 252], koi: [282, 257], D: [320, 280], E: [400, 222], F: [412, 118] };
+const standCache = {};
 function standPoint(slot) {
+  if (standCache[slot.id]) return standCache[slot.id].clone();
+  const p = findStand(slot);
+  standCache[slot.id] = p.clone();   // (cleared when a model comes in: its colliders move the spot)
+  return p;
+}
+function findStand(slot) {
   const base = STAND[slot.id] ? GEO.toWorld(...STAND[slot.id]) : (slot.trigger ? slot.trigger.pos.clone() : slot.position.clone());
   for (let r = 0; r < 14; r += 1.5) for (let a = 0; a < 6.28; a += 0.8) {
     const x = base.x + Math.cos(a) * r, z = base.z + Math.sin(a) * r;
@@ -395,7 +422,7 @@ function nextStop(dir) {
   return STOP_IDS[(Math.max(-1, cur) + dir + STOP_IDS.length) % STOP_IDS.length];
 }
 function travelTo(id) {
-  const slot = landmarks.get(id);
+  const slot = landmarks.get(id) || landmarks.get(String(id).toLowerCase());
   if (!slot) return;
   if (ui.open) closeContent();
   if (RM.intro.running) skipIntro();
@@ -406,8 +433,75 @@ function travelTo(id) {
   player.teleport(p.x, p.z, yaw);
   rig.snapBehind(player.position, yaw);
   rig.mode = 'follow';
+  // land straight on the stop's settled shot (a jump is a cut, not a flight)
+  arrival.cutFor = null; arrival.turned = null; arrival.still = 0;
+  rig.stop = shotStop(); rig.panelOpen = false;
+  rig.settle(player.position, player.yaw);
   emit('travel', slot);
 }
+
+// ------------------------------------------------------- hero and camera
+// The stop whose authored shot (camera.js SHOTS) applies: the landmark whose
+// stand point he is within 6 m of, or, while a panel is open, the landmark it
+// belongs to (if he is at it).
+const SHOT_R = 6;
+let openSlot = null;
+on('openContent', ({ section }) => { openSlot = landmarks.list.find((s) => s.section === section) || null; });
+const panelOpen = () => ui.open || document.documentElement.classList.contains('rm-panel-open');
+function shotStop() {
+  const p = player.position;
+  if (panelOpen() && openSlot && SHOTS[openSlot.id] && openSlot.trigger && Math.hypot(p.x - openSlot.trigger.pos.x, p.z - openSlot.trigger.pos.z) < openSlot.trigger.radius * 1.5) return openSlot.id;
+  let best = null, bd = SHOT_R;
+  for (const id in SHOTS) {
+    const s = landmarks.get(id); if (!s) continue;
+    const q = standPoint(s), d = Math.hypot(p.x - q.x, p.z - q.z);
+    if (d < bd) { bd = d; best = id; }
+    else if (!best && s.trigger && Math.hypot(p.x - s.trigger.pos.x, p.z - s.trigger.pos.z) < Math.min(12, s.trigger.radius)) best = id;
+  }
+  return best;
+}
+// Arrival: standing still inside a stop's (or the Koi Bridge's) trigger, he
+// draws and cuts once (knight.js drawCut: hit-stop, gold digits, the blade
+// trail, and a 'slash' event on window that punches the camera's lens). Once
+// per visit; reduced motion skips it.
+const arrival = { cutFor: null, still: 0, at: null };
+function updateArrival(dt) {
+  rig.stop = shotStop(); rig.panelOpen = panelOpen();
+  const p = player.position;
+  let at = null;
+  for (const s of landmarks.list) {
+    if (!s.trigger || !(s.stop || s.id === 'koi')) continue;
+    if (Math.hypot(p.x - s.trigger.pos.x, p.z - s.trigger.pos.z) < s.trigger.radius) { at = s; break; }
+  }
+  arrival.at = at;
+  if (!at) { arrival.cutFor = null; arrival.turned = null; arrival.still = 0; return; }
+  const idle = !player.moving && !player.path.length && !player.input.x && !player.input.z;
+  arrival.still = idle ? arrival.still + dt : 0;
+  if (arrival.cutFor === at.id || arrival.still < 0.35 || RM.reducedMotion || player.locked || RM.intro.running || !player.ready || params.get('cut') === '0') return;
+  // face the landmark first (the shot looks past him at it), then cut
+  const sh = SHOTS[at.id];
+  if (sh && arrival.turned !== at.id) {
+    const f = GEO.toWorld(sh.face[0], sh.face[1]);
+    arrival.turned = at.id; player.turnTo(Math.atan2(f.x - p.x, f.z - p.z));
+  }
+  if (player.facingError > 0.25) return;
+  arrival.cutFor = at.id;
+  player.drawCut(null, { bursts, fx: ascii.fxScene });
+}
+// test hook for framing: __rmcam.place(id) jumps to a stop (A-F, koi),
+// __rmcam.state() the camera's framing state, __rmcam.frame() measures him on
+// screen (height share of feet to kasa top, chest point)
+window.__rmcam = {
+  place: (id) => travelTo(id), state: () => rig.state(), shots: SHOTS, rig,
+  frame() {
+    camera.updateMatrixWorld();
+    const P = (v) => { const q = v.clone().project(camera); return [(q.x + 1) / 2, (1 - q.y) / 2]; };
+    const g = player.position, kasa = player.kasa;
+    const top = kasa ? g.clone().setY(new THREE.Box3().setFromObject(kasa).max.y) : g.clone().setY(g.y + 2);
+    const f = P(g), t = P(top), c = P(rig.ch.pivot), r3 = (v) => +v.toFixed(3);
+    return { heroH: r3(f[1] - t[1]), chest: c.map(r3), feet: r3(f[1]), top: r3(t[1]), ...rig.state() };
+  },
+};
 
 // --------------------------------------------------------------- the loop
 const clock = new THREE.Clock();
@@ -421,7 +515,10 @@ function frame() {
   if (!RM.intro.running) readKeys(); else { player.input.x = 0; player.input.z = 0; }
   player.update(dt);
   focusV.copy(player.position);
+  rig.reducedMotion = RM.reducedMotion;   // (the story's motion toggle can change it)
+  updateArrival(dt);
   rig.update(dt, focusV, player.yaw, player.moving);
+  bursts.update(reducedMotion ? 1 : dt);
   sky.update(dt, focusV);
   if (grass) { grass.update(focusV); grass.uniforms.uBright.value = 0.55 + sky.hemi.intensity * 0.45; }
   if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = 0.5; mist.uniforms.uAmt.value = sky.mist; }
@@ -463,7 +560,7 @@ progress(0.6);
 
 // zone 0: the reader and the arch; then everything else on idle (§8.5)
 const zone0 = Promise.allSettled([
-  player.load(loader, '../assets/knight/knight.glb').then(() => { glyphs(player.object, { cell: 0.03, density: 1 }); }),
+  player.load(loader.manager).then(() => { heroGlyphs(player.object, +(params.get('sgk') || 0.03)); }),
   landmarks.loadModels('models/', ['A']),
 ]).then(() => progress(0.9));
 
@@ -494,6 +591,6 @@ const rest = landmarks.list.filter((s) => s.id !== 'A').map((s) => s.id);
 await intro;
 progress(1);
 if (params.has('at')) travelTo(params.get('at').toUpperCase());
-if (params.has('cam')) rig.goToKey(params.get('cam').toUpperCase(), { duration: 0.01 });
+if (params.has('cam')) rig.goToKey(params.get('cam').toUpperCase(), { duration: 0.01, hold: true });
 window.__ready = true;
 setTimeout(() => document.getElementById('hint').classList.add('gone'), 14000);

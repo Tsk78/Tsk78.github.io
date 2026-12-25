@@ -1,80 +1,81 @@
-// The reader: the current site's knight rig (../assets/knight/knight.glb,
-// its walk / run / idle clips) walking the valley. Click or tap the ground to
-// walk there, WASD / arrows to steer (camera-relative), Shift to run
-// (plan §6.1). Collisions: deep water, cliffs, landmark colliders, the map edge.
+// The reader: the main site's ronin hero (../../js/knight.js Knight3D, dressed
+// by ../../js/ronin.js: kasa, katana, lacquered armour, the sash; the body
+// language of ../../js/poses.js BodyLayer; the blade trail of ../../js/trail.js)
+// walking the valley. Click or tap the ground to walk there, WASD / arrows to
+// steer (camera-relative), Shift to run (plan §6.1). Collisions: deep water,
+// cliffs, landmark colliders, the map edge.
+//
+// The root modules are imported, not copied. Knight3D.update() walks the main
+// site's road graph on its own height field, so it is not called here: this
+// file moves the reader over Runemere's terrain and runs the same per-frame
+// pieces in the same order (clips with hit-stop, stance, body layer, the cut,
+// the sash). BodyLayer's foot planting is pointed at Runemere's ground.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Knight3D, CLIP } from '../../js/knight.js';
+import { stanceRonin, updateRonin } from '../../js/ronin.js';
 
-const CLIP = { idle: 'parado', walk: 'andar', run: 'correr', wave: 'acenar', point: 'apontar' };
 const WALK = 2.0, RUN = 5.0, FAST = 7.5;   // m/s (plan free roam: walk 5, run 9; the rig's stride reads best a little slower)
-const HEIGHT = 1.86, RIG_HEIGHT = 1.82;
+// ground speed of each locomotion clip at 1x on this rig (m/s, measured on the main site)
+const CLIP_SPEED = { andar: 1.76, ual_jog: 2.8, correr: 3.3 };
 const angleLerp = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
+const _wind = new THREE.Vector3();
 
 export class Player {
   constructor({ terrain, landmarks }) {
     this.terrain = terrain; this.landmarks = landmarks;
+    // the reader's group sits at the world origin; the hero's own group and its
+    // world-space parts (sash, trail) live inside it at world coordinates
     this.object = new THREE.Group(); this.object.name = 'reader';
-    this.position = this.object.position;
+    this.position = new THREE.Vector3();
     this.yaw = 0; this.speed = 0;
     this.path = [];                         // Vector2 (X, Z) waypoints
     this.input = { x: 0, z: 0, run: false };
     this.locked = false;
     this.ready = false;
+    this.lookTargets = null;                // () => Vector3[]: lanterns and landmarks he glances at
     // a simple stand-in until the rig loads (and if it fails)
     const stand = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.2, 4, 8), new THREE.MeshStandardMaterial({ color: 0xc8c2b4, roughness: 0.8 }));
-    stand.position.y = 0.88; stand.castShadow = true; stand.userData.fine = true;
+    stand.castShadow = true; stand.userData.fine = true;
     this.stand = stand; this.object.add(stand);
   }
 
-  async load(loader, url) {
-    const gltf = await loader.loadAsync(url);
-    const root = gltf.scene;
-    root.scale.setScalar(HEIGHT / RIG_HEIGHT);
-    root.traverse((m) => {
-      if (!m.isMesh) return;
-      m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
-      if (/^glow/.test(m.material.name)) m.userData.raw = true; else m.userData.fine = true;
-    });
-    const hand = root.getObjectByName('Sword_Hand'); if (hand) hand.visible = false;
-    // no environment map here: give the plate a diffuse silver base (as the site does)
-    const lift = { steel: [0x8a9098, 0x15181d], edge: [0xc8ccd2, 0x262a30], engrave: [0xc8ccd2, 0x262a30], chain: [0x4a4d52, 0x0b0c0e], mail: [0x24272f, 0x07080b] };
-    const seen = new Set();
-    root.traverse((m) => {
-      if (!m.isMesh || seen.has(m.material)) return; seen.add(m.material);
-      const l = lift[m.material.name];
-      if (l) { m.material.color.setHex(l[0]); m.material.emissive.setHex(l[1]); m.material.metalness = 0.3; }
-      // the cape and cloth: heraldic red (plan palette, accent 3)
-      if (/cape|cloth|tabard/i.test(m.material.name)) { m.material.color.setHex(0xc8262c); m.material.emissive.setHex(0x2a0508); }
-    });
+  async load(manager) {
+    // knight.js asks for 'assets/knight/knight.glb': resolve it from the repo root
+    const loader = new GLTFLoader(manager);
+    loader.setPath(new URL('../../', import.meta.url).href);
+    const k = await new Knight3D().load(loader);
+    this.k = k;
+    this.root = k.root;
+    k.body.ground = (x, z) => this.terrain.walkHeightAt(x, z, this.position.y);
+    k.body.targets = [];
     this.object.remove(this.stand);
-    this.object.add(root);
-    this.root = root;
-    this.mixer = new THREE.AnimationMixer(root);
-    this.clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
-    this.actions = {};
-    this.current = this.action(CLIP.idle); this.current.play();
+    this.object.add(k.group, k.extras);
+    this.runClip = k.clips.ual_jog ? 'ual_jog' : CLIP.run;
     this.ready = true;
+    this.place();
     return this;
   }
-  action(name) {
-    if (!this.clips || !this.clips[name]) return null;
-    if (!this.actions[name]) this.actions[name] = this.mixer.clipAction(this.clips[name]);
-    return this.actions[name];
+  get kasa() { return this.k ? this.k.kasa : null; }
+  get cutting() { return !!(this.k && this.k.cutState); }
+
+  // the draw-and-cut (knight.js drawCut): the 'slash' event fires on impact
+  drawCut(onDone, opts = {}) {
+    if (!this.k || this.locked) { if (onDone) onDone(); return false; }
+    return this.k.drawCut(onDone, opts);
   }
-  fadeTo(name, dur = 0.25, timeScale = 1) {
-    const next = this.action(CLIP[name] || name);
-    if (!next) return;
-    next.timeScale = timeScale;
-    if (next === this.current) return;
-    next.reset(); next.setLoop(THREE.LoopRepeat, Infinity); next.enabled = true; next.play();
-    if (this.current) this.current.crossFadeTo(next, dur, false);
-    this.current = next;
-  }
+  cancelCut() { if (this.k) this.k.cancelCut(); }
+
+  // turn on the spot to face yaw (arriving at a landmark); moving cancels it
+  turnTo(yaw) { this.turnTarget = yaw; }
+  get facingError() { return this.turnTarget === undefined || this.turnTarget === null ? 0 : Math.abs(angleLerp(this.yaw, this.turnTarget, 1) - this.yaw); }
 
   setVisible(v) { this.object.visible = v; }
   teleport(X, Z, yaw) {
     this.position.set(X, this.terrain.walkHeightAt(X, Z), Z);
     if (yaw !== undefined) this.yaw = yaw;
     this.path = []; this.speed = 0;
+    this.place();
   }
   moveTo(X, Z, fast = false) {
     this.path = [new THREE.Vector2(X, Z)]; this.fast = fast;
@@ -91,9 +92,33 @@ export class Player {
     return false;
   }
 
+  place() {
+    const g = this.k ? this.k.group : this.stand;
+    g.position.copy(this.position);
+    if (!this.k) g.position.y += 0.88;
+    g.rotation.y = this.yaw;
+    g.updateMatrixWorld(true);
+  }
+
+  locomotion(dt, moving) {
+    const k = this.k;
+    if (!k) return;
+    if (moving && this.speed > 0.1) {
+      const clip = this.speed > 4.2 ? CLIP.run : this.speed > 2.6 ? this.runClip : CLIP.walk;
+      k.fadeTo(clip, 0.25, { timeScale: this.speed / CLIP_SPEED[clip] });
+    } else if (!k.cutState && k.current !== k.action(CLIP.idle)) k.fadeTo('idle', 0.35);
+  }
+
   update(dt) {
-    if (this.mixer) this.mixer.update(dt);
+    const k = this.k;
+    // hit-stop: the clips and the cut's clock hold still for a beat on impact
+    let mdt = dt;
+    if (k) {
+      if (k.hitstop > 0) { k.hitstop -= dt; mdt = 0; }
+      k.pose.before(); k.mixer.update(mdt); k.pose.after(dt);
+    }
     const il = Math.hypot(this.input.x, this.input.z);
+    if (k && k.cutState && (this.locked || il > 0.01 || this.path.length)) k.cancelCut();
     let moving = false;
     if (!this.locked && il > 0.01) {
       this.path = [];
@@ -117,13 +142,31 @@ export class Player {
       }
     }
     if (!moving) this.speed = Math.max(0, this.speed - dt * 12);
-    if (moving && this.speed > 0.1) {
-      const running = this.speed > 3.2;
-      this.fadeTo(running ? 'run' : 'walk', 0.25, running ? this.speed / 3.3 : this.speed / 1.76);
-    } else this.fadeTo('idle', 0.35);
+    if (moving || this.locked) this.turnTarget = null;
+    else if (this.turnTarget !== null && this.turnTarget !== undefined) {
+      this.yaw = angleLerp(this.yaw, this.turnTarget, Math.min(1, dt * 5));
+      if (Math.abs(angleLerp(this.yaw, this.turnTarget, 1) - this.yaw) < 0.02) this.turnTarget = null;
+    }
+    this.locomotion(dt, moving);
     // feet on the ground (or a deck), eased so steps up and down don't snap
     const gy = this.terrain.walkHeightAt(this.position.x, this.position.z, this.position.y);
     this.position.y += (gy - this.position.y) * Math.min(1, dt * 14);
-    this.object.rotation.y = this.yaw;
+    this.place();
+    if (!k) return;
+    // the body language, in Knight3D.update()'s order
+    k.locked = this.locked;
+    k.speed = this.speed;
+    if (this.lookTargets && (!this.targetsAt || performance.now() - this.targetsAt > 3000)) {
+      this.targetsAt = performance.now();
+      k.body.targets = this.lookTargets();
+    }
+    stanceRonin(k, dt, false);
+    k.body.update(dt, { speed: this.speed, yaw: k.group.rotation.y, lying: false, cutting: !!k.cutState });
+    k.updateCut(mdt);
+    // the scene's wind (as the main site), the sash trails by its own drag
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), t = performance.now() / 1000;
+    k.gust = Math.max(0, k.gust - dt * 1.2);
+    _wind.set(Math.sin(t * 1.3) * 1.2 - fx * (1 + k.gust * 14), k.gust * 10, Math.cos(t * 0.9) * 0.8 - fz * (1 + k.gust * 14));
+    updateRonin(k, dt, false, _wind);
   }
 }
