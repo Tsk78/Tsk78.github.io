@@ -5,13 +5,20 @@
 // smaller saplings (the ecotone) before the meadow. Conifers hold the high
 // ground, broadleaf crowns the low wet ground by the water.
 //
-// Two InstancedMeshes in total (conifer, broadleaf), printed
+// Idea 5, painting (repoussoir): at each stop one or two large dark trees
+// stand near the edge of the frame, ahead of the reader and to the side, so
+// the landmark is seen past a near, dark shape and the eye is pushed inward.
+//
+// Both kinds are two InstancedMeshes in total (conifer, broadleaf), printed
 // with the world's surface glyphs: 2 draw calls each (colour and mask pass),
 // no shadow casting.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lin, mixed } from '../../../js/palette.js';
 import { rng, fbm } from './place.js';
+
+// stand points and the landmark each one faces (plan), as runemere/js/main.js STAND
+const STOPS = { A: [64, 51], B: [124, 174], C: [178, 252], D: [320, 280], E: [400, 222], F: [412, 118] };
 
 function part(geo, color, jitter = 0, seed = 1) {
   const g = geo.toNonIndexed();
@@ -52,7 +59,7 @@ function broadleaf() {
   return g;
 }
 
-export function makeGroves({ placer, glyphs, mobile }) {
+export function makeGroves({ placer, landmarks, glyphs, mobile }) {
   const r = rng(4242);
   const MAX = mobile ? 650 : 1700;
   const trees = { c: [], b: [] };   // [x, y, scale, tint]
@@ -80,6 +87,26 @@ export function makeGroves({ placer, glyphs, mobile }) {
       add(kindAt(tx, ty), tx, ty, s, r());
     }
   }
+  // repoussoir: big near trees framing each stop
+  const framing = [];
+  for (const [id, [sx, sy]] of Object.entries(STOPS)) {
+    const slot = landmarks && landmarks.get(id);
+    if (!slot) continue;
+    const lx = slot.plan ? slot.plan.x : slot.position.x, ly = slot.plan ? slot.plan.y : -slot.position.z;
+    let dx = lx - sx, dy = ly - sy; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+    for (const side of [-1, 1]) {
+      let done = false;
+      for (const fwd of [6, 2, 10, -2, 14]) {
+        for (const lat of [10, 13, 8, 16]) {
+          const x = sx + dx * fwd - dy * lat * side, y = sy + dy * fwd + dx * lat * side;
+          if (!placer.ok(x, y, { path: 2.5, tall: false, slope: 0.5, landmark: 2 })) continue;
+          add(placer.height(x, y) < 7 ? 'b' : 'c', x, y, 1.7 + r() * 0.4, 0.05);
+          framing.push({ id, x, y }); done = true; break;
+        }
+        if (done) break;
+      }
+    }
+  }
   const dark = lin('ink'), out = [];
   const build = (geo, list, name) => {
     if (!list.length) return;
@@ -91,7 +118,8 @@ export function makeGroves({ placer, glyphs, mobile }) {
       e.set((r() - 0.5) * 0.06, r() * 6.283, (r() - 0.5) * 0.06); q.setFromEuler(e);
       P.set(x, placer.height(x, y) - 0.2 * s, -y); S.set(s, s * (0.9 + r() * 0.25), s);
       m.setMatrixAt(i, M.compose(P, q, S));
-      C.setRGB(1, 1, 1).lerp(dark, tint * 0.25); m.setColorAt(i, C);
+      // repoussoir trees (tint ~0) are the darkest; the rest vary a little
+      C.setRGB(1, 1, 1).lerp(dark, tint < 0.1 ? 0.5 : tint * 0.25); m.setColorAt(i, C);
     });
     m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
     m.computeBoundingSphere();
@@ -102,5 +130,5 @@ export function makeGroves({ placer, glyphs, mobile }) {
   };
   build(conifer(), trees.c, 'groves-conifer');
   build(broadleaf(), trees.b, 'groves-broadleaf');
-  return { meshes: out, count: trees.c.length + trees.b.length };
+  return { meshes: out, count: trees.c.length + trees.b.length, framing };
 }
