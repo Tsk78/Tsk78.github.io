@@ -16,7 +16,7 @@ import { createWorldPrompt, createHotspots, createHints } from './guidance.js';
 import { createEggs } from './eggs.js';
 import { createControls, createHelp } from './controls.js';
 import { emitter, esc, hasValue, prefersReducedMotion, sleep } from './util.js';
-import { copyText } from './panels.js';
+import { copyText, routeFor, ROOT } from './panels.js';
 
 const SECTION_KIND = { home: null, about: 'about', works: 'works', chronicle: 'chronicle', skills: 'skills', contact: 'contact' };
 
@@ -43,13 +43,32 @@ export async function createStory({
 
   document.documentElement.classList.add('rm-story');
   if (world.canvas) world.canvas.setAttribute('aria-hidden', 'true');
+  // Route paths (about/, projects/<slug>/) change the address without a page
+  // load, so relative URLs (content, models, links) need a fixed base: the
+  // Runemere root. The prerendered route pages carry the same <base>.
+  if (!document.querySelector('base[href]')) {
+    const b = Object.assign(document.createElement('base'), { href: ROOT.href });
+    document.head.prepend(b);
+  }
+  // With a <base>, "#id" would resolve to the root page; keep in-page anchors
+  // (skip links) in this document.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="#"]');
+    if (!a || e.defaultPrevented || a.getAttribute('href').startsWith('#/') || a.getAttribute('href') === '#') return;
+    const el = document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)));
+    if (!el) return;
+    e.preventDefault();
+    if (!el.hasAttribute('tabindex') && !el.matches('a, button, input, select, textarea')) el.setAttribute('tabindex', '-1');
+    el.scrollIntoView?.({ block: 'start' });
+    el.focus({ preventScroll: true });
+  });
 
   // ---- chrome, in tab order -------------------------------------------------
   const chrome = document.createElement('div');
   chrome.className = 'rm-chrome';
   chrome.innerHTML = `
-<a class="rm-skiplink" href="${esc(codexHref)}">Skip to plain portfolio</a>
-<a class="rm-skiplink" href="#rm-nav">Skip to sections</a>
+<nav class="rm-skiplinks" aria-label="Skip links"><a class="rm-skiplink" href="${esc(codexHref)}">Skip to plain portfolio</a>
+<a class="rm-skiplink" href="#rm-nav">Skip to sections</a></nav>
 <header class="rm-hero" hidden>
   <h1 class="rm-hero-name">${esc(site.name)}</h1>
   <p class="rm-hero-role">${esc(site.role)}${hasValue(site.city) ? ` · ${esc(site.city)}` : ''}</p>
@@ -57,7 +76,7 @@ export async function createStory({
 <nav class="rm-nav" id="rm-nav" aria-label="Sections" tabindex="-1">
   <button type="button" class="rm-nav-toggle" aria-expanded="false" aria-controls="rm-nav-list"><span aria-hidden="true">☰</span> Codex</button>
   <ul id="rm-nav-list">
-    ${stops.filter((s) => SECTION_KIND[s.section]).map((s) => `<li><a href="#/${s.section}" data-stop="${esc(s.id)}">${esc(s.label)}</a></li>`).join('')}
+    ${stops.filter((s) => SECTION_KIND[s.section]).map((s) => `<li><a href="${esc(routeFor(SECTION_KIND[s.section]))}" data-stop="${esc(s.id)}">${esc(s.label)}</a></li>`).join('')}
     <li><a href="${esc(codexHref)}" data-rm-codex>Codex <span class="rm-small">(plain)</span></a></li>
     <li class="rm-nav-tools">
       <button type="button" data-rm-map aria-haspopup="dialog" aria-label="Map (M)"><span aria-hidden="true">✦</span> Map</button>
@@ -135,7 +154,8 @@ export async function createStory({
     bus.emit('travel', { from: here, to: stop.id, source });
     const inst = instant ?? reduced();
     if (world.travelTo) {
-      await W('travelTo', stop.id, { instant: inst, reducedMotion: reduced(), source });
+      const go = () => W('travelTo', stop.id, { instant: inst, reducedMotion: reduced(), source });
+      if (inst && reduced() && source !== 'deeplink') await wash(go); else await go();
     } else if (!inst) await sleep(0);
     if (travelling !== stop.id) return false; // superseded
     travelling = null;
@@ -198,6 +218,9 @@ export async function createStory({
     }
     if (d.stop && d.stop !== 'F' && progress.light(d.stop)) { W('light', d.stop, { t: progress.timeOfDay() }); W('timeOfDay', progress.timeOfDay()); }
     if (d.kind === 'project') { progress.openedProject(d.slug); W('openProject', d.slug, d.project); }
+    if (d.kind === 'contact' && !ignitedHere && ['B', 'C', 'D', 'E'].every((id) => progress.isLit(id))) {
+      setTimeout(() => { if (panels.current?.kind === 'contact' && !ignitedHere) lightBeacon('auto'); }, reduced() ? 600 : 2200);
+    }
     folioPrompt.hide();
     hero.hidden = false;
     W('setPanelInset', panels.coverage());
@@ -208,6 +231,7 @@ export async function createStory({
     nav.querySelectorAll('a[aria-current]').forEach((a) => a.removeAttribute('aria-current'));
     W('setPanelInset', { right: 0, bottom: 0 });
     W('filterWorks', null);
+    if (endingPending && d.kind === 'contact') { runEnding(); bus.emit('close', d); return; }
     showFolioPrompt();
     hints.poke();
     bus.emit('close', d);
@@ -224,6 +248,33 @@ export async function createStory({
   panels.on('beacon', (d) => lightBeacon(d.mode));
 
   // ---- ending (§2.6) -------------------------------------------------------
+  // The beacon ignites three ways: "Light the beacon" (copies the address and
+  // opens the mail app), "Just light it" (sends nothing), or by itself when the
+  // visitor reaches the keep having read every other stop ('auto'). Ignition is
+  // the flame, the ravens and dawn; the dawn crane and the end card follow the
+  // buttons at once, and follow 'auto' when the Contact panel is closed, so it
+  // never pulls the page away mid-read. Esc or "Skip" cuts the crane short.
+  let ignitedHere = false;   // the flame was lit during this page view
+  let ending = null;         // Promise while the crane / end card sequence runs
+  let endingPending = false; // auto-lit: run the crane when Contact closes
+  let skipEnding = null;
+  const endSkip = createEndingSkip();
+
+  function igniteBeacon(mode) {
+    const first = !progress.beaconLit;
+    progress.setBeaconLit();
+    progress.light('F');
+    W('light', 'F', { t: 1 });
+    W('timeOfDay', 1);
+    if (!ignitedHere) {
+      ignitedHere = true;
+      W('beacon', { mode, reducedMotion: reduced(), first, socials: (site.socials || []).filter((x) => hasValue(x.url)).length });
+      bus.emit('beacon', { mode, first });
+      bus.emit('analytics', 'beacon_lit');
+    }
+    updateStates();
+  }
+
   async function lightBeacon(mode = 'mail') {
     if (mode === 'mail' && hasValue(site.email)) {
       const ok = await copyText(site.email);
@@ -231,22 +282,74 @@ export async function createStory({
       location.href = `mailto:${site.email}`;
     } else if (mode === 'mail') {
       toast('The email address is not written yet. The beacon is lit anyway.');
-    } else {
+    } else if (mode === 'light') {
       toast('The beacon is lit. Nothing was sent.');
+    } else if (mode === 'auto') {
+      toast('Every lantern is lit. The beacon answers.', 4200);
     }
-    const first = !progress.beaconLit;
-    progress.setBeaconLit();
-    progress.light('F');
-    W('light', 'F', { t: progress.timeOfDay() });
-    W('timeOfDay', progress.timeOfDay());
-    announce('The beacon is lit. Dawn comes up over the vale.');
-    bus.emit('beacon', { mode, first });
-    bus.emit('analytics', 'beacon_lit');
-    updateStates();
-    const crane = world.beacon ? W('beacon', { mode, reducedMotion: reduced() }) : sleep(reduced() ? 300 : 1200);
-    await crane;
-    await sleep(reduced() ? 0 : endCardDelayMs);
-    endCard.show();
+    igniteBeacon(mode);
+    announce(mode === 'auto'
+      ? 'Every stop is read, and the beacon on the keep lights itself. Dawn comes up over the vale. Close the panel to watch.'
+      : 'The beacon is lit. Ravens fly out over the Mere and dawn comes up over the vale.');
+    if (mode === 'auto') { endingPending = true; return null; }
+    return runEnding();
+  }
+
+  // ink-wash crossfade (§6.5): reduced-motion camera moves are cuts under it
+  async function wash(fn) {
+    const el = document.createElement('div');
+    el.className = 'rm-wash';
+    el.setAttribute('aria-hidden', 'true');
+    root.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('rm-in'));
+    await sleep(450);
+    try { await fn(); } finally {
+      el.classList.remove('rm-in');
+      setTimeout(() => el.remove(), 500);
+    }
+  }
+
+  function runEnding() {
+    if (ending) return ending;
+    endingPending = false;
+    ending = (async () => {
+      const skipped = new Promise((r) => { skipEnding = r; });
+      panels.close({ restoreFocus: false });
+      folioPrompt.hide();
+      document.documentElement.classList.add('rm-ending');
+      endSkip.show();
+      const crane = () => (world.dawnCrane ? W('dawnCrane', { reducedMotion: reduced() }) : sleep(reduced() ? 300 : 1200));
+      if (reduced()) await wash(crane);
+      else await Promise.race([crane(), skipped]);
+      const wasSkipped = await Promise.race([skipped.then(() => true), sleep(0).then(() => false)]);
+      if (!wasSkipped && !reduced()) await Promise.race([sleep(endCardDelayMs), skipped]);
+      endSkip.hide();
+      document.documentElement.classList.remove('rm-ending');
+      skipEnding = null;
+      endCard.show();
+    })().finally(() => { ending = null; });
+    return ending;
+  }
+  function skipTheEnding() {
+    if (!skipEnding) return false;
+    W('skipCrane');
+    skipEnding();
+    return true;
+  }
+
+  function createEndingSkip() {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rm-ending-skip';
+    b.hidden = true;
+    b.innerHTML = 'Skip <span aria-hidden="true">⟶</span>';
+    b.setAttribute('aria-label', 'Skip the dawn flight');
+    b.addEventListener('click', () => skipTheEnding());
+    root.appendChild(b);
+    return {
+      show() { b.hidden = false; b.focus({ preventScroll: true }); },
+      hide() { const had = document.activeElement === b; b.hidden = true; if (had) document.body.focus?.(); },
+    };
   }
 
   function createEndCard() {
@@ -254,11 +357,13 @@ export async function createStory({
     el.className = 'rm-endcard';
     el.hidden = true;
     el.setAttribute('aria-labelledby', 'rm-end-title');
-    const socials = (site.socials || []).filter((s) => hasValue(s.url)).slice(0, 2);
+    const socials = (site.socials || []).filter((s) => hasValue(s.url)).slice(0, 3);
     el.innerHTML = `<h2 id="rm-end-title" class="rm-title" tabindex="-1">Thank you for reading the vale.</h2>
 <p class="rm-end-line">${esc(site.name)}${hasValue(site.email) ? ` · <a href="mailto:${esc(site.email)}">${esc(site.email)}</a>` : ''}${socials.map((s) => ` · <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)}<span class="rm-vh"> (opens in new tab)</span></a>`).join('')}</p>
-<p class="rm-actions"><button type="button" class="rm-btn" data-rm-wander>Wander freely</button> <a class="rm-btn" href="${esc(codexHref)}">Read plainly</a></p>`;
+<p class="rm-actions"><button type="button" class="rm-btn" data-rm-wander>Wander freely</button> <a class="rm-btn" href="${esc(codexHref)}">Read plainly</a></p>
+<button type="button" class="rm-close rm-end-close" data-rm-end-close aria-label="Close"><span aria-hidden="true">×</span></button>`;
     root.appendChild(el);
+    el.querySelector('[data-rm-end-close]').addEventListener('click', () => { api.hide(); W('releaseCamera'); });
     el.querySelector('[data-rm-wander]').addEventListener('click', () => {
       api.hide(); progress.setFreeRoam(true); panels.close({ restoreFocus: false });
       W('freeRoam', true); bus.emit('freeRoam');
@@ -285,7 +390,7 @@ export async function createStory({
   <polyline class="rm-map-path" points="${stops.map((s) => `${X(s.map[0])},${Y(s.map[1])}`).join(' ')}"/>
 </svg>
 <ol class="rm-map-stops">${stops.map((s) => `<li style="left:${X(s.map[0]).toFixed(1)}%;top:${Y(s.map[1]).toFixed(1)}%">
-<a href="${SECTION_KIND[s.section] ? `#/${s.section}` : '#'}" data-stop="${esc(s.id)}"><span class="rm-map-dot" aria-hidden="true"></span><span class="rm-map-name">${esc(s.name)}</span> <span class="rm-map-sec">${esc(s.label)}</span></a></li>`).join('')}</ol>
+<a href="${SECTION_KIND[s.section] ? esc(routeFor(SECTION_KIND[s.section])) : './'}" data-stop="${esc(s.id)}"><span class="rm-map-dot" aria-hidden="true"></span><span class="rm-map-name">${esc(s.name)}</span> <span class="rm-map-sec">${esc(s.label)}</span></a></li>`).join('')}</ol>
 </div>
 <form method="dialog"><button class="rm-btn">Close map</button></form>`;
     root.appendChild(d);
@@ -344,7 +449,7 @@ export async function createStory({
     dialog.addEventListener('toggle', () => { rm.checked = reduced(); hi.checked = progress.setting('hints') !== false; });
     rm.addEventListener('change', () => { progress.setting('reducedMotion', rm.checked); document.documentElement.classList.toggle('rm-reduced', rm.checked); W('reducedMotion', rm.checked); });
     hi.addEventListener('change', () => { progress.setting('hints', hi.checked); hints.setEnabled(hi.checked); });
-    f.querySelector('[data-reset]').addEventListener('click', () => { progress.reset(); updateStates(); toast('Progress forgotten. The lanterns are embers again.'); W('reset'); });
+    f.querySelector('[data-reset]').addEventListener('click', () => { progress.reset(); ignitedHere = false; endingPending = false; updateStates(); toast('Progress forgotten. The lanterns are embers again.'); W('reset'); });
   }
 
   // ---- input ----------------------------------------------------------------
@@ -383,12 +488,13 @@ export async function createStory({
       hints.poke();
       switch (action) {
         case 'next':
-          if (endCard.open) return false;
+          if (endCard.open || ending) return false;
           return step(1);
         case 'prev': return step(-1);
         case 'jump': if (stops[a.index]) goTo(stops[a.index].id, { source: 'key' }); return true;
         case 'escape':
-          if (endCard.open) { endCard.hide(); return true; }
+          if (skipTheEnding()) return true;
+          if (endCard.open) { endCard.hide(); W('releaseCamera'); return true; }
           if (panels.isOpen) return panels.close();
           if (travelling) { W('stopTravel'); travelling = null; return true; }
           return false;
@@ -456,12 +562,17 @@ export async function createStory({
     bus.emit('ready', { deepLink: deep, intro: info });
     return info;
   });
+  // return visitors: the lanterns they lit last time glow again (§2.2), and a
+  // beacon lit before stays lit at dawn (no ravens, no crane)
+  for (const id of progress.lit()) if (id !== 'F' || !progress.beaconLit) W('light', id, { t: progress.timeOfDay() });
+  if (progress.beaconLit) { ignitedHere = true; W('light', 'F', { t: 1 }); W('beacon', { mode: 'restore', restore: true, reducedMotion: reduced() }); }
   if (deep) { here = { about: 'B', works: 'C', project: 'C', chronicle: 'D', skills: 'E', contact: 'F' }[deep.kind] || null; W('travelTo', here, { instant: true, source: 'deeplink' }); }
   updateStates();
 
   // ---- public API -----------------------------------------------------------
   return {
     content, progress, panels, intro, introDone, hints, eggs, hotspots, help, map, endCard,
+    skipEnding: skipTheEnding, get ending() { return !!ending; },
     on: bus.on,
     get here() { return here; },
     get travelling() { return travelling; },

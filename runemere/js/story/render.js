@@ -3,7 +3,8 @@
 //
 // opts.mode: 'panel' | 'codex'
 // opts.h:    base heading level for the section title (panel 2, codex 2)
-// opts.projectHref(slug): link target for a project
+// opts.projectHref(slug): link target for a project (panels: the route path,
+//                         relative to the Runemere root, which is the page's <base>)
 
 import { esc, isPlaceholder, hasValue, safeUrl, isExternal } from './util.js';
 
@@ -21,7 +22,7 @@ export function link(url, label, { cls = '', arrow = true } = {}) {
   return `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}"${ext ? ' target="_blank" rel="noopener"' : ''}>${esc(label)}${ext && arrow ? ' <span aria-hidden="true">↗</span>' + NEW_TAB : ''}</a>`;
 }
 
-const defaults = (o = {}) => ({ mode: 'panel', h: 2, idPrefix: 'rm', projectHref: (s) => `#/projects/${s}`, ...o });
+const defaults = (o = {}) => ({ mode: 'panel', h: 2, idPrefix: 'rm', projectHref: (s) => `projects/${s}/`, ...o });
 const H = (n, inner, attrs = '') => `<h${n}${attrs}>${inner}</h${n}>`;
 const paras = (list) => (list || []).map((p) => `<p>${text(p)}</p>`).join('');
 
@@ -44,7 +45,7 @@ export function renderAbout(c, o) {
     ? `${H(o.h + 1, 'What I care about')}<ul class="rm-values">${a.values.map((v) => `<li>${text(v)}</li>`).join('')}</ul>` : '';
   const now = filled(a.now) ? `${H(o.h + 1, 'Now')}<p>${text(a.now)}</p>` : '';
   const shortcuts = o.mode === 'panel'
-    ? `<p class="rm-actions">${cvLink(c, 'Download CV')} <a class="rm-btn" href="#/contact">Say hello</a></p>`
+    ? `<p class="rm-actions">${cvLink(c, 'Download CV')} <a class="rm-btn" href="contact/">Say hello</a></p>`
     : '';
   return `<p class="rm-kicker">Hearthstead</p>
 ${H(o.h, 'About', ` id="${o.idPrefix}-about-title" class="rm-title" tabindex="-1"`)}

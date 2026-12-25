@@ -9,18 +9,57 @@ const KIND_STOP = { about: 'B', works: 'C', project: 'C', chronicle: 'D', skills
 const DETENTS = { peek: 0.22, half: 0.55, full: 0.92 };
 const RAMP = ' .:-=+*#%8@';
 
+// Routes (§2.7, §8.6). Every panel has a real path under the Runemere root
+// (about/, projects/, projects/<slug>/, chronicle/, skills/, contact/), each
+// with a prerendered page (tools/build-routes.mjs), so a copied address is a
+// deep link that also works without JavaScript. The old hash routes
+// (#/about, #/projects/<slug>) still open panels. The Drowned Bell panel is
+// a secret and keeps its hash (#/unfinished): it has no page of its own.
+export const ROOT = new URL('../../', import.meta.url);
+const ROUTED = { about: 'about', works: 'projects', chronicle: 'chronicle', skills: 'skills', contact: 'contact' };
+
+// path relative to the root ('' for the home page), or a hash for unrouted kinds
 export function routeFor(kind, slug) {
-  return kind === 'project' ? `#/projects/${slug}` : `#/${kind}`;
+  if (kind === 'project') return `projects/${slug}/`;
+  if (ROUTED[kind]) return `${ROUTED[kind]}/`;
+  return `#/${kind}`;
+}
+// absolute same-origin URL path for a route (what goes in the address bar)
+export function routeUrl(kind, slug, search = '') {
+  const r = routeFor(kind, slug);
+  return r.startsWith('#') ? ROOT.pathname + search + r : ROOT.pathname + r + search;
 }
 
-export function parseRoute(hash) {
-  const m = /^#\/([\w-]+)(?:\/([\w-]+))?\/?$/.exec(hash || '');
-  if (!m) return null;
-  const [, a, b] = m;
+function fromParts(a, b) {
   if ((a === 'projects' || a === 'works') && b) return { kind: 'project', slug: b };
-  if (a === 'projects') return { kind: 'works' };
+  if (a === 'projects' || a === 'works') return { kind: 'works' };
   if (a in KIND_STOP) return { kind: a };
   return null;
+}
+
+// '#/about', '#/projects/telebot' (hash routes)
+export function parseRoute(hash) {
+  const m = /^#\/([\w-]+)(?:\/([\w-]+))?\/?$/.exec(hash || '');
+  return m ? fromParts(m[1], m[2]) : null;
+}
+
+// a path under the root: '/runemere/about/', '/runemere/projects/telebot/'
+export function parsePath(pathname, root = ROOT.pathname) {
+  if (!pathname || !pathname.startsWith(root)) return null;
+  const rest = pathname.slice(root.length).replace(/index\.html$/, '');
+  const m = /^([\w-]+)(?:\/([\w-]+))?\/?$/.exec(rest);
+  if (!m || m[1] === 'unfinished') return null;
+  return fromParts(m[1], m[2]);
+}
+
+// any href or location: hash route first, then the path
+export function parseHref(href, base = location.href) {
+  if (!href) return null;
+  if (href.startsWith('#')) return parseRoute(href);
+  let u;
+  try { u = new URL(href, base); } catch { return null; }
+  if (u.origin !== ROOT.origin) return null;
+  return parseRoute(u.hash) || (u.hash && !u.hash.startsWith('#/') ? null : parsePath(u.pathname));
 }
 
 export function createPanels({ content, root = document.body, toast = () => {}, mobileQuery = '(max-width: 720px)', history: useHistory = true }) {
@@ -45,6 +84,14 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
   let opener = null;
   let pushed = false;
   let detent = 'half';
+  const homeTitle = content.site?.name ? `${content.site.name} · ${content.site.role} | Runemere portfolio` : document.title;
+  // per-route <title>, matching the prerendered pages (tools/build-routes.mjs)
+  function setTitle(kind, slug) {
+    const name = content.site?.name || '';
+    const label = !kind ? null : kind === 'project' ? content.project(slug)?.title
+      : { about: 'About', works: 'Works', chronicle: 'Chronicle', skills: 'Skills', contact: 'Contact', unfinished: null }[kind];
+    document.title = label ? `${name} · ${label} | Runemere portfolio` : homeTitle;
+  }
 
   const isMobile = () => !!mq?.matches;
   function setDetent(d, px) {
@@ -87,11 +134,13 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
     requestAnimationFrame(() => el.classList.add('rm-in'));
 
     if (useHistory) {
-      const hash = routeFor(kind, slug);
-      if (location.hash !== hash) {
-        if (wasOpen || !push) history.replaceState({ rm: pushed }, '', hash);
-        else { history.pushState({ rm: true }, '', hash); pushed = true; }
+      const url = routeUrl(kind, slug, location.search);
+      const now = location.pathname + location.search + (location.hash.startsWith('#/') ? location.hash : '');
+      if (now !== url) {
+        if (wasOpen || !push) history.replaceState({ rm: pushed }, '', url);
+        else { history.pushState({ rm: true }, '', url); pushed = true; }
       }
+      setTitle(kind, slug);
     }
     if (focus) (article.querySelector('.rm-title') || body).focus({ preventScroll: true });
     const detail = { kind, slug: slug || null, stop: KIND_STOP[kind], project: kind === 'project' ? content.project(slug) : null, source };
@@ -109,34 +158,36 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 260);
     if (useHistory && !fromHistory) {
       if (pushed && history.state?.rm) { pushed = false; history.back(); }
-      else history.replaceState(null, '', location.pathname + location.search);
+      else history.replaceState(null, '', ROOT.pathname + location.search);
     }
+    if (useHistory) setTitle(null);
     pushed = fromHistory ? false : pushed;
-    if (restoreFocus && opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    if (restoreFocus && opener && document.contains(opener) && !el.contains(opener)) opener.focus({ preventScroll: true });
+    else if (el.contains(document.activeElement)) (document.getElementById('rm-nav') || document.body).focus?.({ preventScroll: true }); // never leave focus in a hidden panel
     opener = null;
     bus.emit('close', was);
     return true;
   }
 
-  // Router: hash links anywhere in the page go through here.
-  function navigate(hash, opts = {}) {
-    const r = parseRoute(hash);
+  // Router: route links anywhere in the page (paths or old hashes) go through here.
+  function navigate(href, opts = {}) {
+    const r = parseHref(href);
     if (!r) return false;
     return open(r.kind, r.slug, opts);
   }
   function onPop() {
-    const r = parseRoute(location.hash);
+    const r = parseRoute(location.hash) || parsePath(location.pathname);
     if (r) open(r.kind, r.slug, { push: false, source: 'history' });
     else close({ fromHistory: true });
   }
   if (useHistory) addEventListener('popstate', onPop);
 
   document.addEventListener('click', (e) => {
-    const a = e.target.closest?.('a[href^="#/"]');
-    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    if (!parseRoute(a.getAttribute('href'))) return;
+    const a = e.target.closest?.('a[href]');
+    if (!a || a.target === '_blank' || a.hasAttribute('download') || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    if (!parseHref(a.getAttribute('href'), document.baseURI)) return;
     e.preventDefault();
-    navigate(a.getAttribute('href'), { from: el.contains(a) ? opener : a, source: 'link' });
+    navigate(new URL(a.getAttribute('href'), document.baseURI).href, { from: el.contains(a) ? opener : a, source: 'link' });
   });
 
   // Panel-local interactions
@@ -254,7 +305,7 @@ export function createPanels({ content, root = document.body, toast = () => {}, 
     get isOpen() { return !!current; },
     // read the hash on boot; returns the route it opened, or null
     openFromLocation(opts = {}) {
-      const r = parseRoute(location.hash);
+      const r = parseRoute(location.hash) || parsePath(location.pathname);
       if (r && open(r.kind, r.slug, { push: false, source: 'deeplink', ...opts })) return r;
       return null;
     },

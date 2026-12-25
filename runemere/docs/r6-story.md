@@ -26,7 +26,11 @@ runemere/
   js/story/progress.js    visited / lit / eggs, saved in localStorage
   js/story/eggs.js        easter-egg detection
   js/story/controls.js    keyboard map, help card
+  js/story/beacon-fx.js   the beacon's glyph flame (uses life's glyph sprites)
+  js/story/offline.js     registers sw.js, tells it about unmute
+  sw.js                   offline service worker
   tools/build-codex.mjs   writes codex.html from content.json
+  tools/build-routes.mjs  writes about/, projects/<slug>/ ... route pages and sitemap.xml
 ```
 
 Try it: `python3 -m http.server 8000` from the repo root, then
@@ -112,7 +116,9 @@ story.update(camera);
 | `filterWorks(slugs \| null)` | a skill group is touched / panel closes | dim shops not in the list |
 | `stone(index, group)` | a skill group is touched | light that Moonring stone |
 | `chronicle({ progress, index, count })` | Chronicle panel scrolls | camera height on the tower (§4.5) |
-| `beacon({ mode, reducedMotion })` | "Light the beacon" / "Just light it" | ignite, ravens, dawn crane; resolve when the crane ends. The end card shows 5 s later |
+| `beacon({ mode, reducedMotion, restore, socials })` | the beacon is lit (buttons, auto, or restored on a return visit) | ignite: flame, ravens, dawn |
+| `dawnCrane({ reducedMotion })` | after the buttons, or when Contact closes after an auto ignition | the dawn flight; resolve when it ends (hold the end pose). The end card shows 5 s later |
+| `skipCrane()`, `releaseCamera()` | Skip / Esc during the crane; the end card closed | cut to the end pose; hand the camera back |
 | `egg(info)` | an easter egg triggers | play the reward (§6.4) |
 | `idleNudge(stopId)` | 18 s without input | Folio points its lantern at that stop |
 | `sound(on)` | sound toggle / Shift+M | start or stop audio |
@@ -176,21 +182,61 @@ zone, CV, availability, other socials, portrait, values, now, most project
 roles / years / team sizes, the experience entries, SUTD dates, two skill
 groups.
 
-## Routes and deep links
+## Routes and deep links (§2.7, §8.6)
 
-Hash routes, so they work on GitHub Pages without a server:
-`#/about`, `#/works`, `#/projects/<slug>`, `#/chronicle`, `#/skills`,
-`#/contact`, `#/unfinished`. Opening a panel pushes one history entry;
-moving between panels replaces it, so Back always closes the panel. A page
-loaded with a route skips the intro, opens the panel at once, and asks the
-world to cut (`travelTo(stop, { instant: true })`) behind it.
+Every panel has a real path under the Runemere root, so the address bar is a
+shareable deep link:
+
+| path | panel |
+|---|---|
+| `about/` | About |
+| `projects/` | Works |
+| `projects/<slug>/` | one project |
+| `chronicle/`, `skills/`, `contact/` | those panels |
+| `#/unfinished` | the Drowned Bell (a secret: hash only, no page) |
+
+Opening a panel `pushState`s its path (moving between panels replaces it, so
+Back closes the panel); closing returns to the root. Titles follow:
+`<name> · <section or project> | Runemere portfolio`. Old hash links
+(`#/about`, `#/projects/<slug>`) still open panels and are rewritten to the
+path. Because the address changes without a load, the story adds
+`<base href>` (the Runemere root) to the page, so relative URLs (content,
+models, links) keep resolving; in-page `#id` links (skip links) are kept in
+the document by a click handler. A page loaded on a route skips the intro,
+opens the panel at once, and asks the world to cut there behind it.
+`parsePath`, `parseRoute` (hash), `parseHref`, `routeFor` and `routeUrl` in
+`panels.js` are the router.
+
+**Prerendered pages.** `node runemere/tools/build-routes.mjs` (after
+`tools/build-page.mjs`) writes `<route>/index.html` for each path: the world
+page with its own title, meta description (155 chars or fewer), canonical,
+Open Graph / Twitter tags, `<base href="../">`, and JSON-LD:
+`ProfilePage` + `Person` (about, chronicle), `CollectionPage` + `ItemList`
+(works), `SoftwareSourceCode` or `CreativeWork` (each project),
+`WebPage` with `knowsAbout` (skills), `ContactPage` (contact), and a
+`BreadcrumbList` on every route. The section's words are plain HTML in
+`<main id="codex">` (visible without JavaScript; placeholders left out),
+with a breadcrumb and links to the other routes. It also writes
+`sitemap.xml` and the route list in `sw.js`. Commit the output. A
+`robots.txt` pointing at the sitemap belongs at the site root (not in this
+folder).
 
 The Codex uses plain anchors: `#about`, `#works`, `#project-<slug>`,
 `#chronicle`, `#skills`, `#contact`. `P` in the world goes to the matching
 one.
 
-When the integrator prerenders real paths (`/projects/<slug>`, §8.6),
-`parseRoute()` in `panels.js` is the one place to extend.
+## Offline (§8.5)
+
+`sw.js` (scope: this folder), registered by `js/story/offline.js` on the
+world page. Install precaches the shell (index, Codex, content, styles,
+model index, every route page). Pages, scripts, styles and JSON are network
+first with the cache as fallback; models, images and fonts cache first.
+Requests the page made before the worker took control are handed to it
+(`warm`), so one full visit is enough. An unknown route offline falls back
+to `index.html` (which opens the panel from the path), then the Codex.
+Audio is never cached until the visitor unmutes (the page posts
+`{ type: 'sound', on }`; the flag is kept in the `rm-meta` cache). Bump
+`VERSION` in `sw.js` when the shell changes. `?sw=0` unregisters it.
 
 ## Intro (§2.2)
 
@@ -229,11 +275,31 @@ gives the timing.
 
 ## Ending (§2.6) and skippers (§2.7)
 
-Contact panel: `Light the beacon` (copies the address, toast "Copied, the
-ravens know the way", opens `mailto:`) and `Just light it` (sends nothing).
-Both light F, set dawn, call `world.beacon()`, then show the end card: thanks,
-name, email and two socials, `Wander freely`, `Read plainly`. With the email
-still a placeholder the button says so and lights the beacon anyway.
+The beacon ignites three ways: `Light the beacon` (copies the address, toast
+"Copied, the ravens know the way", opens `mailto:`), `Just light it` (sends
+nothing), or by itself 2 s after the Contact panel opens when B–E are all
+read ("Every lantern is lit. The beacon answers."). Ignition is
+`world.beacon()`: dawn (t = 1, held from then on), a 12 m column of rising
+amber glyphs on the keep (`beacon-fx.js`, 160 glyphs desktop / 70 phone, a
+1.6 s ramp with no flash), a rune burst and 24 ravens fanning out over the
+Mere (life's `magic.ignite` and `ambient.birds.burst`, called through
+`RM.life`; nothing changes in `js/life`).
+
+Then `world.dawnCrane()`: 3.5 s rising beside the keep with the flame and
+the dawn sun behind it, 8.5 s climbing to z ~95 and turning west over the
+Mere, where lit landmarks glow and skipped ones stay embers. The crane is
+frame-driven (capped at 30 s of wall time on slow machines) and holds its
+end pose until travel or free roam. The chrome fades, a `Skip ⟶` button
+takes focus (Esc works too), and the end card follows 5 s after the crane:
+thanks, name, email (when written), GitHub and LinkedIn, `Wander freely`,
+`Read plainly`, and a close button. After an auto ignition the crane waits
+until the Contact panel is closed, so it never pulls the page away mid-read.
+
+Reduced motion (OS or the in-app setting): the flame stands still at a fifth
+of the glyphs, no ravens or burst, the crane is a cut under a 0.9 s ink wash,
+the end card shows at once; travel cuts get the same wash, and time of day
+crossfades in 1 s (§5.4). Return visitors see the lanterns they lit, and a
+beacon lit before is lit again at dawn (no ravens, no crane).
 
 Skippers: first focusable is "Skip to plain portfolio" (Codex), then "Skip to
 sections"; the nav strip is always there (collapsed to `☰ Codex` on phones);
@@ -290,8 +356,6 @@ Re-run after editing content.
 ## Not done / for the integrator
 
 - Fonts load from Google Fonts; §1.3 wants self-hosted subset WOFF2s.
-- Prerendered routes (`/about`, `/projects/<slug>`) and per-route titles are a
-  build step for later (§8.6); the hash router covers deep links today.
 - Sound is a toggle and an event only; r7 or r0 plays the audio.
 - The low-tier / no-WebGL2 / Save-Data redirect to the Codex: `codexReason()`
   is exported (returns `'save-data'`, `'no-webgl2'` or null); the world page

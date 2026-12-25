@@ -57,7 +57,7 @@ export function createHotspots({ stops, root = document.body, positionOf, onActi
   const bus = emitter();
   const wrap = document.createElement('div');
   wrap.className = 'rm-hotspots';
-  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('role', 'region');   // a landmark, so the buttons are reachable by region too
   wrap.setAttribute('aria-label', 'Landmarks in view');
   wrap.innerHTML = stops.map((s) => `<button type="button" class="rm-hotspot" data-stop="${esc(s.id)}" aria-label="${esc(s.name)}" aria-describedby="rm-hs-${esc(s.id)}-d">
 <span class="rm-hotspot-ring" aria-hidden="true"></span><span class="rm-hotspot-label">${esc(s.name)}</span>

@@ -74,6 +74,7 @@ ${codexUrl ? `<meta property="og:url" content="${esc(codexUrl)}">` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;600&family=EB+Garamond:ital@0;1&family=JetBrains+Mono&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304040a'/%3E%3Cpath d='M9 27V9M23 27V9M7 9h18' stroke='%23e9e3d6' stroke-width='2.4'/%3E%3Ccircle cx='11.5' cy='17' r='2' fill='%23ff9a3c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/codex.css">
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
 </head>
