@@ -53,6 +53,7 @@
   "runemere/js/life/creatures.js",
   "runemere/js/life/npcs.js",
   "runemere/js/life/npc-lines.js",
+  "runemere/js/life/npc-dress.js",
   "assets/knight/body.glb",
   "assets/life/horse.glb",
   "runemere/models/life/boat.glb",
