@@ -17,6 +17,7 @@
 // ?m=         model folder (default ./model)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -51,7 +52,7 @@ else {
 }
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.5, 1.1));
 composer.addPass(new OutputPass());
-const g = await new GLTFLoader().loadAsync(MD + '/guild_row.glb');
+const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(MD + '/guild_row.glb');
 scene.add(g.scene); g.scene.updateMatrixWorld(true);
 const lit = P.get('lit') || 'projects';
 let tris = 0;

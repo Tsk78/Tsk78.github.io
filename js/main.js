@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -21,8 +22,10 @@ import { createIntroFx } from './introfx.js';
 import { BladeTrail } from './trail.js';
 import { Pixie } from './pixie.js';
 import { createLife } from './life.js';
-import { buildingMatsReady } from './buildings.js';
+import { buildingMatsReady, holdBuildingMats } from './buildings.js';
 import { addWaystone, WAYSTONE } from './waystone.js';
+import { prefetchRunemere } from './prefetch.js';
+import { upgradePieces } from './props.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
@@ -55,12 +58,21 @@ document.documentElement.classList.toggle('no-letters', !letterKeys);
 THREE.Cache.enabled = true;       // the KayKit models share one texture: fetch it once
 
 // ------------------------------------------------------------ renderer
+// picture first (index.html #first-pic): the still goes once the live canvas
+// has drawn a few frames, a fade or, with reduced motion, a cut
+const firstPic = document.getElementById('first-pic');
+function firstPicOut() {
+  if (!firstPic || firstPic.classList.contains('out')) return;
+  firstPic.classList.add('out');
+  setTimeout(() => firstPic.remove(), reduceMotion ? 0 : 700);
+}
 function fail(note) {
+  firstPicOut();
   if (window.showSimple) window.showSimple(note, { final: true });
   document.body.classList.remove('intro');
 }
 // without WebGL the plain portfolio is already showing: stop here quietly
-if (window.__noWebGL) await new Promise(() => {});
+if (window.__noWebGL) { firstPicOut(); await new Promise(() => {}); }
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -129,7 +141,7 @@ const worldGlyphs = () => {
       // v4: the buildings' photo sets tell the glyphs their vocabulary (stone, roof, timber, plaster, slate)
       // and the scanned props theirs, by name (fort walls stone, trim timber, crates and barrels timber, boulders rock)
       {
-        const k = x.userData.tile !== undefined && x.map ? (x.map.isCanvasTexture ? 'plaster' : (/\/([a-z]+)_c\.jpg/.exec((x.map.image && x.map.image.src) || '') || [])[1]) : null;
+        const k = x.userData.tile !== undefined && x.map ? (x.map.isCanvasTexture ? 'plaster' : (/\/([a-z]+)_c\.(?:jpg|webp)/.exec((x.map.image && x.map.image.src) || '') || [])[1]) : null;
         const n = x.name || '';
         const kind = k ? { churchstone: 1, towerstone: 1, found: 1, cobble: 1, tiles: 2, thatch: 2, beam: 3, boards: 3, door: 3, plaster: 4, slate: 7 }[k] || 0
           : /fort_01_wall|fire_pit/.test(n) ? 1 : /plaster/.test(n) ? 4 : /trim|crate|barrel|bucket|lantern|door|stump|basket/.test(n) ? 3 : /boulder|rock/.test(n) ? 5 : 0;
@@ -207,7 +219,7 @@ const manager = new THREE.LoadingManager();
 let progress = 0;
 const loads = { done: 0, total: 0, tick: null };   // file counts, for the background chip (loadTheRest)
 manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; loads.done = done; loads.total = total; loads.tick?.(); };
-const loader = new GLTFLoader(manager);
+const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);   // the models are Meshopt-compressed (tools/compress/models.sh)
 
 let world, knight, dayNight;
 const state = { mode: 'loading', t: 0, introT: 0, pendingStop: null, openStop: null };
@@ -1151,6 +1163,7 @@ menu.addEventListener('keydown', (e) => {
 });
 function toggleMenu(on = menu.hidden) {
   if (on) fillBook();
+  if (on) prefetchRunemere('book');   // the book's last line crosses to Runemere (js/prefetch.js)
   if (on && menu.hidden) sound.ui('book');
   menu.hidden = !on; menuBtn.setAttribute('aria-expanded', String(on));
   if (on) menu.querySelector('button')?.focus();
@@ -1716,6 +1729,17 @@ async function boot() {
   const bar = (p) => { progress = Math.max(progress, p); window.__loadP = progress; barEl.style.width = `${Math.round(progress * 100)}%`; };
   const step = (m) => { window.__loadMsg = m; };
   step('Painting the sky');
+  // Fetch order follows the intro (fast-loading, idea 3): what its first shots
+  // show (the knight, the stone, the arch, the fort and its door, as stand-ins)
+  // is fetched at once, side by side with the ground textures below, instead
+  // of one after another as each is reached. GLTFLoader then finds them in
+  // THREE.Cache. The buildings' photo textures wait until these are in, and
+  // the props and full textures stream in behind the intro (loadTheRest).
+  if (!params.has('flat')) {
+    const first = ['assets/knight/knight.glb', 'assets/real/boulder_01.glb', 'assets/waystone/waystone.lite.glb', 'assets/real/modular_fort_01.lite.glb', 'assets/real/large_castle_door.lite.glb'];
+    const fl = new THREE.FileLoader().setResponseType('arraybuffer');
+    holdBuildingMats(Promise.all(first.map((u) => new Promise((ok) => fl.load(u, ok, undefined, ok)))));
+  }
   if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.25)).catch((e) => console.warn('textures', e));
   step('Growing the grass');
   world = await buildWorld(scene, loader, CONFIG.quality, (p) => { bar(0.25 + p * 0.55); if (p > 0.6) step('Calling the pixie'); });
@@ -1840,7 +1864,7 @@ async function boot() {
 }
 
 // The cutscene starts as soon as the valley's bones are in; the scanned props
-// and the buildings' 2k textures (about 34 MB) stream in behind it, and the
+// and the buildings' textures (about 15 MB) stream in behind it, and the
 // ASCII masks and camera colliders are refreshed when they land.
 // The chip shows real progress (files in), then "placing", and steps aside
 // after CHIP_MAX s whatever happens: the valley is already walkable, and a
@@ -1868,7 +1892,9 @@ async function loadTheRest() {
   try {
     // props get their glyphs as soon as they are placed, without waiting for the building textures
     const props = world.more ? world.more().then(() => { worldGlyphs(); ascii.collect(); }) : null;
-    await Promise.all([props, buildingMatsReady]);
+    // the stand-ins (fort, door, waystone: js/lite.js) get their full textures
+    const full = Promise.all([upgradePieces(loader), props && props.then(() => Promise.all((world.upgrades || []).map((f) => f())))]);
+    await Promise.all([props, buildingMatsReady, full]);
   } catch (e) { console.warn('extras', e); }
   loads.tick = null;
   clearTimeout(cap);
@@ -1919,6 +1945,8 @@ function frame(now) {
   });
 
   updateFinds(dt);
+  // near the Waystone Arch, Runemere's files start coming in at idle priority (js/prefetch.js)
+  if (state.mode === 'explore' && Math.hypot(knight.pos.x - WAYSTONE.x, knight.pos.y - WAYSTONE.z) < 5) prefetchRunemere('arch');
 
   // arrival at a project stop opens its card
   if (state.mode === 'explore' && !knight.moving && state.pendingStop !== null) {
@@ -1962,6 +1990,7 @@ function frame(now) {
   slowShadows();
   composer.render(dt);
   stats.frames++; stats.ms += performance.now() - f0;
+  if (stats.frames === 3) firstPicOut();
   adaptQuality(raw);
   requestAnimationFrame(frame);
 }

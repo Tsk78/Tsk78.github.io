@@ -1,7 +1,9 @@
 {
   "id": "waystone",
   "name": "Waystone Arch",
-  "file": "waystone.glb",
+  "file": "../../assets/waystone/waystone.lite.glb",
+  "full": "../../assets/waystone/waystone.glb",
+  "fileNote": "a stand-in first (same model, 256 px textures); runemere/js/main.js swaps in the textures of \"full\" (js/lite.js)",
   "version": 1,
   "source": "baked low-poly arch (one material: colour, normal, AO and emission maps)",
   "scale": 1,

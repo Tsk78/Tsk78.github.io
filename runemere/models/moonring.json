@@ -1,7 +1,9 @@
 {
   "id": "moonring",
   "name": "The Moonring",
-  "file": "moonring.glb",
+  "file": "moonring.lite.glb",
+  "full": "moonring.glb",
+  "fileNote": "a stand-in first (same model, 256 px textures); runemere/js/main.js swaps in the textures of \"full\" (js/lite.js)",
   "version": 1,
   "source": "baked from a 0.84M-tri sculpt; 10 nodes (stone_0-8, altar) share one material: colour, normal, AO and emission (2048 px)",
   "scale": 1,

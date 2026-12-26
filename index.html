@@ -38,6 +38,25 @@
 <body class="intro">
   <a class="skip-link" href="#simple">Skip to the project list</a>
 
+  <!-- picture first (fast-loading, idea 5): a still of the intro's opening
+       frame, under the loader. The loader fades to it; main.js fades it out
+       once the live canvas has drawn its first frames (a cut with reduced
+       motion). Only on the plain address, where the opening is known.
+       assets/first/: canvas captures of ?introfreeze (sky: a first visit;
+       walk: with tsk78-intro-seen set), at 1280x720 (l) and 390x844 (p). -->
+  <img id="first-pic" alt="" aria-hidden="true" decoding="async" fetchpriority="low" hidden>
+  <script>
+    (() => {
+      if (location.search || location.hash) return;
+      const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+      const m = get('tsk78-motion'), still = m ? m === 'still' : matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // first visit and reduced motion open on the sky; return visits at the walk (js/main.js boot)
+      const shot = get('tsk78-intro-seen') === '1' && !still ? 'walk' : 'sky';
+      const img = document.getElementById('first-pic');
+      img.src = `assets/first/${shot}-${innerWidth < innerHeight ? 'p' : 'l'}.webp`;
+      img.hidden = false;
+    })();
+  </script>
   <canvas id="gl" aria-label="3D ASCII world. Click the ground or use WASD to walk the knight; walk to a building to open its project. Use the List button for a plain version, or Satchel for settings."></canvas>
 
   <header class="brand">

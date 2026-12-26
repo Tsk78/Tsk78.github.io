@@ -83,12 +83,13 @@ export async function loadPremium(renderer, onProgress) {
   const total = SETS.length * 2 + HDRI.length;
   const tick = () => onProgress?.(++done / total);
   await Promise.all(SETS.map(async (n) => {
-    const [c, nm] = await Promise.all([loadImage(`assets/tex/${n}_c.jpg`).then((x) => (tick(), x)), loadImage(`assets/tex/${n}_n.jpg`).then((x) => (tick(), x))]);
+    const [c, nm] = await Promise.all([loadImage(`assets/tex/${n}_c.webp`).then((x) => (tick(), x)), loadImage(`assets/tex/${n}_n.webp`).then((x) => (tick(), x))]);
     TEX[n] = { c: makeTex(c, true, aniso), n: makeTex(nm, false, aniso), mean: meanLum(c) };
   }));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  for (const n of HDRI) {
-    const im = await loadImage(`assets/hdri/${n}.png`);
+  const ims = HDRI.map((n) => loadImage(`assets/hdri/${n}.png`));   // fetched side by side, decoded in turn
+  for (const [i, n] of HDRI.entries()) {
+    const im = await ims[i];
     const eq = decodeHDRI(im);
     ENV[n] = pmrem.fromEquirectangular(eq).texture;
     eq.dispose();
