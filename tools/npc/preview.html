@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Runemere's three NPCs, dressed by runemere/js/life/npc-dress.js, without
+     the game: front, profile and back silhouettes side by side for checking
+     the cut (Humanoit's rule: judge the silhouette from the front and in
+     profile before any detail). Serve the repo root and open
+       tools/npc/preview.html            plain clay-ish light
+       ?clip=andar&t=0.35                pose the standing two from a clip
+       ?flat=1                           black silhouettes on white
+       ?bare=1                           the undressed rig, for comparison
+       ?only=tinker&focus=1.35           one figure, larger, framed at that height -->
+<html><head><meta charset="utf-8"><title>NPC preview</title>
+<style>html,body{margin:0;background:#1b1d24;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.min.js", "three/addons/": "../../vendor/three/addons/" } }</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
+import { dressTinker, dressScrivener, dressFerrywoman } from '../../runemere/js/life/npc-dress.js';
+import { mixed, lin } from '../../js/palette.js';
+const q = new URLSearchParams(location.search);
+const W = innerWidth, H = innerHeight;
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(W, H); r.setScissorTest(true); document.body.append(r.domElement);
+const flat = q.get('flat') === '1', bare = q.get('bare') === '1';
+const scene = new THREE.Scene(); scene.background = new THREE.Color(flat ? 0xffffff : 0x1b1d24);
+scene.add(new THREE.HemisphereLight(0xc8d0e8, 0x302820, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2, 4, 3); scene.add(key);
+const g = await new GLTFLoader().loadAsync('../../assets/knight/body.glb');
+const clips = Object.fromEntries(g.animations.map((c) => [c.name, c]));
+const defs = [
+  ['tinker', mixed('gold', 'ash', 0.45), (root) => { const d = dressTinker(root); const h = root.getObjectByName('Cabeca'), c = root.getObjectByName('Peito'); h.add(d.hat); d.hat.position.set(0, d.hatY, -0.022); d.hat.rotation.x = 0.1; c.add(d.key); d.key.position.set(0, 0.12, -0.112); }],
+  ['scrivener', mixed('moon', 'haze', 0.35), (root) => dressScrivener(root)],
+  ['ferrywoman', mixed('haze', 'ash', 0.45), (root) => dressFerrywoman(root)],
+];
+const figs = [];
+let tris = {};
+defs.forEach(([name, colour, dress], i) => {
+  const root = cloneRig(g.scene);
+  root.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7 }); });
+  if (!bare) dress(root);
+  if (flat) root.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshBasicMaterial({ color: 0 }); });
+  const mixer = new THREE.AnimationMixer(root);
+  const clip = name === 'ferrywoman' && q.get('sit') !== '0' ? 'sentar' : q.get('clip');
+  if (clip && clips[clip]) { const a = mixer.clipAction(clips[clip]); a.play(); mixer.setTime(name === 'ferrywoman' ? clips[clip].duration * 0.98 : (+q.get('t') || 0) * clips[clip].duration); }
+  scene.add(root); root.visible = false;
+  let t = 0; root.traverse((m) => { if (m.isMesh) t += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; });
+  tris[name] = t;
+  figs.push({ name, root });
+});
+window.__tris = tris;
+// rest-space joint positions of each figure in its pose (for fitting cloth to a held pose)
+window.__bones = Object.fromEntries(figs.map((f) => { f.root.updateMatrixWorld(true); const o = {}; f.root.traverse((b) => { if (b.isBone) { const p = b.getWorldPosition(new THREE.Vector3()); o[b.name] = p.toArray().map((v) => +v.toFixed(3)); } }); return [f.name, o]; }));
+const views = [['front', 0], ['three-quarter', Math.PI / 4], ['profile', Math.PI / 2], ['back', Math.PI]];
+const cam = new THREE.PerspectiveCamera(22, (W / views.length) / (H / 3), 0.1, 50);
+const only = q.get('only'), focus = q.has('focus') ? +q.get('focus') : null;
+function draw() {
+  const rows = only ? figs.filter((f) => f.name === only) : figs;
+  if (only) cam.aspect = (W / views.length) / H, cam.updateProjectionMatrix();
+  rows.forEach((f, row) => {
+    f.root.visible = true;
+    views.forEach(([, a], col) => {
+      const hh = only ? H : H / 3, x = col * W / views.length, y = only ? 0 : (2 - row) * H / 3;
+      r.setViewport(x, y, W / views.length, hh); r.setScissor(x, y, W / views.length, hh);
+      const ty = focus ?? (f.name === 'ferrywoman' ? 0.75 : 0.95), d = focus ? 2.2 : 5.6;
+      cam.position.set(Math.sin(a) * d, ty + 0.25, Math.cos(a) * d); cam.lookAt(0, ty, 0);
+      r.render(scene, cam);
+    });
+    f.root.visible = false;
+  });
+}
+draw();
+window.__done = true;
+</script></body></html>

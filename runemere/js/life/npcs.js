@@ -5,6 +5,7 @@ import { GlyphSprites, G } from './glyphs.js';
 import { lin, mixed } from '../../../js/palette.js';
 import { createWorldPrompt, labelRules } from '../story/guidance.js';
 import { linesFor, nextProject } from './npc-lines.js';
+import { dressTinker, dressScrivener, dressFerrywoman, lanternPole } from './npc-dress.js';
 
 // The three townsfolk of plan §5.1, each a re-dressed copy of the reader's CC0
 // base rig (../assets/knight/body.glb: "Scitizia: people", its idle, walk,
@@ -17,6 +18,7 @@ import { linesFor, nextProject } from './npc-lines.js';
 //               a quill scratches and pages flutter when an entry is chosen.
 //   Ferrywoman  hooded, seated in the moored boat at Hearth jetty with a
 //               lantern on a pole; the boat rocks, she turns to watch you.
+// Their clothes are cut in npc-dress.js: skinned garments on the same rig.
 // Each has two short lines (npc-lines.js): one that is true of the reader's
 // progress, one of flavour. They float by them in the story's prompt style
 // when the reader comes near, one voice at a time. The Tinker also points at
@@ -86,6 +88,14 @@ export function createNPCs(RM, life, opts = {}) {
     N[def.name] = npc;
   }
 
+  // two glyph glints for eyes, on the head bone (they read through the
+  // glyph pass at any distance, where a modelled eye would be a pixel)
+  const _e = new THREE.Vector3(), EYE_BRASS = lin('amber'), EYE_GHOST = lin('moon');
+  function eyes(n, head, list, colour, k) {
+    if (!head || !list || !n.group.visible) return;
+    for (const e of list) { head.localToWorld(_e.copy(e)); S.push(_e.x, _e.y, _e.z, 0.07, colour, k, 1, G['·']); }
+  }
+
   // --------------------------------------------------------------- Tinker
   function tinker() {
     const ROW = { cx: 178, cy: 230, r: 36 };
@@ -117,25 +127,14 @@ export function createNPCs(RM, life, opts = {}) {
       name: 'tinker', height: 1.7,
       color: mixed('gold', 'ash', 0.45), metal: 0.3, rough: 0.5, emissive: mixed('amber', 'ink', 0.9),
       dress(root, bone) {
-        const hatMat = new THREE.MeshStandardMaterial({ color: mixed('ink', 'haze', 0.5), roughness: 0.7 });
-        const hat = new THREE.Group(); hat.name = 'tinker_hat';
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 14), hatMat);
-        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.2, 12), hatMat);
-        crown.position.y = 0.11;
-        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.035, 12), new THREE.MeshStandardMaterial({ color: lin('vermilion'), roughness: 0.6 }));
-        band.position.y = 0.03;
-        hat.add(brim, crown, band);
-        const head = bone('Cabeca');
-        if (head) { head.add(hat); hat.position.set(0, 0.2, 0); hat.scale.setScalar(1.82 / 1.7 / root.scale.x * 0.95); }
-        // the wind-up key on its back
-        const keyMat = new THREE.MeshStandardMaterial({ color: lin('gold'), roughness: 0.4, metalness: 0.6 });
-        const key = new THREE.Group(); key.name = 'tinker_key';
-        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.14, 6), keyMat); rod.rotation.x = Math.PI / 2; rod.position.z = -0.07;
-        for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.014, 6, 12), keyMat); w.position.set(s * 0.055, 0, -0.15); w.rotation.y = Math.PI / 2; key.add(w); }
-        key.add(rod);
-        const chest = bone('Peito');
-        if (chest) { chest.add(key); key.position.set(0, 0.12, -0.12); key.scale.setScalar(1 / root.scale.x); }
-        this.key = key; this.hat = hat;
+        const d = dressTinker(root);
+        const head = bone('Cabeca'), chest = bone('Peito');
+        // the hat sits on the crown, set a touch back and tipped forward so it
+        // clears the hair at the nape
+        if (head) { head.add(d.hat); d.hat.position.set(0, d.hatY, -0.022); d.hat.rotation.x = 0.1; }
+        // the key comes out through the coat between the shoulder blades
+        if (chest) { chest.add(d.key); d.key.position.set(0, 0.12, -0.112); }
+        this.key = d.key; this.hat = d.hat; this.hatY = d.hatY; this.eyes = d.eyes; this.head = head;
       },
       init(n) {
         n.a = A0; n.dirA = -1; n.speedA = 0.9 / (ROW.r * Math.PI / 180);   // degrees per second at 0.9 m/s
@@ -175,14 +174,15 @@ export function createNPCs(RM, life, opts = {}) {
           }
         } else {
           if (n.face) n.yaw += angTo(n.yaw, Math.atan2(n.face.x - n.pos.x, n.face.z - n.pos.z)) * Math.min(1, dt * 3);
-          if (n.st === 'tip' && this.hat) this.hat.position.y = 0.2 + Math.max(0, Math.sin((1.6 - n.t) / 1.6 * Math.PI)) * 0.12;
+          if (n.st === 'tip' && this.hat) this.hat.position.y = this.hatY + Math.max(0, Math.sin((1.6 - n.t) / 1.6 * Math.PI)) * 0.12;
           if ((n.t -= dt) <= 0) {
             if (n.st === 'light' && n.target) { lit.add(n.target.L.hall); n.target = null; life.magic?.runeBurst?.(n.face.clone(), { count: 14, radius: 0.4, speed: 1.2 }); }
-            if (this.hat) this.hat.position.y = 0.2;
+            if (this.hat) this.hat.position.y = this.hatY;
             n.st = 'walk'; n.face = null; n.play('andar', { speed: 0.8, fade: 0.5 });
           }
         }
         if (this.key) this.key.rotation.z = Math.floor(now * 4) * 0.5;   // the key turns in ticks
+        eyes(n, this.head, this.eyes, EYE_BRASS, 1.5);
         // the lit door lanterns: a small glyph flame at each
         for (const L of doors().list) if (lit.has(L.hall)) {
           const f = 0.85 + 0.15 * Math.sin(now * 11 + L.pos.x);
@@ -227,13 +227,8 @@ export function createNPCs(RM, life, opts = {}) {
       name: 'scrivener', height: 1.78,
       color: mixed('moon', 'haze', 0.35), rough: 0.95, emissive: mixed('moon', 'ink', 0.72),
       dress(root, bone) {
-        const robeMat = new THREE.MeshStandardMaterial({ color: mixed('moon', 'haze', 0.5), roughness: 1, emissive: mixed('moon', 'ink', 0.8), side: THREE.DoubleSide });
-        const hips = bone('Quadril');
-        const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.42, 1.0, 14, 1, true), robeMat);
-        if (hips) { hips.add(robe); robe.position.set(0, -0.42, 0); robe.scale.setScalar(1 / root.scale.x); }
-        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8, 0, TAU, 0, Math.PI * 0.62), robeMat);
-        const head = bone('Cabeca');
-        if (head) { head.add(hood); hood.position.set(0, 0.11, -0.02); hood.scale.set(1.05 / root.scale.x, 1.15 / root.scale.x, 1.1 / root.scale.x); }
+        const d = dressScrivener(root);
+        this.eyes = d.eyes; this.head = bone('Cabeca');
       },
       init(n) { n.play('parado', { speed: 0.6 }); place(n); },
       update(n, dt, now) {
@@ -256,6 +251,7 @@ export function createNPCs(RM, life, opts = {}) {
           const u = 1 - n.flutter / 1.6;
           S.push(q.x, q.y + 0.2 + u * 1.2, q.z + Math.sin(u * 9) * 0.3, 0.3, lin('bone'), 1.8 * (1 - u), 1, G['¶'], u * 6);
         }
+        eyes(n, this.head, this.eyes, EYE_GHOST, 1.4);
         n.moving = true;
       },
       lineAt: (n) => n.pos.clone().add(V(0, 0.5, 0)),
@@ -277,23 +273,19 @@ export function createNPCs(RM, life, opts = {}) {
       boat.add(g.scene);
       RM.glyph.apply(boat, { cell: 0.035, density: 0.8 });
     }).catch((e) => console.warn('[life] boat', e));
-    // the lantern pole at the stern, its flame a glyph (no extra light)
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 2.0, 6), new THREE.MeshStandardMaterial({ color: mixed('dusk', 'ink', 0.4), roughness: 0.9 }));
-    pole.position.set(-1.55, 1.25, 0.35); pole.rotation.z = 0.12; boat.add(pole);
-    const lamp = V(-1.42, 2.2, 0.35);
+    // the lantern pole at the stern: a crook with a hanging cage lantern,
+    // its flame a glyph (no extra light)
+    const pole = lanternPole(V(-1.42, 2.2, 0.35));
+    boat.add(pole.mesh);
+    const lamp = pole.lamp;
     let moths = null;
     return {
       name: 'ferrywoman', height: 1.68,
-      color: mixed('haze', 'ash', 0.45), rough: 0.9,
+      // her face and hands keep a little of the lantern's warmth after dark
+      color: mixed('haze', 'ash', 0.45), rough: 0.9, emissive: mixed('amber', 'ink', 0.9),
       dress(root, bone) {
-        const cloakMat = new THREE.MeshStandardMaterial({ color: mixed('haze', 'indigo', 0.3), roughness: 1, side: THREE.DoubleSide });
-        const chest = bone('Peito');
-        const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.36, 0.7, 14, 1, true), cloakMat);
-        if (chest) { chest.add(cloak); cloak.position.set(0, -0.05, -0.02); cloak.scale.setScalar(1 / root.scale.x); }
-        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8, 0, TAU, 0, Math.PI * 0.62), cloakMat);
-        const head = bone('Cabeca');
-        if (head) { head.add(hood); hood.position.set(0, 0.11, -0.02); hood.scale.set(1.05 / root.scale.x, 1.15 / root.scale.x, 1.1 / root.scale.x); }
-        this.head = head;
+        dressFerrywoman(root);
+        this.head = bone('Cabeca');
       },
       init(n) {
         boat.add(n.group);
@@ -319,7 +311,10 @@ export function createNPCs(RM, life, opts = {}) {
         const f = 0.85 + 0.15 * Math.sin(now * 9) * Math.sin(now * 5.3);
         S.push(lp.x, lp.y, lp.z, 0.3, lin('amber'), 2.6 * f, 1, G['*']);
         S.push(lp.x, lp.y + 0.16, lp.z, 0.18, lin('gold'), 2.2 * f, 0.8, G["'"]);
-        S.push(lp.x, lp.y - 0.16, lp.z, 0.22, lin('ash'), 0.8, 0.8, G['U']);
+        n.moving = true;
+      },
+      // after the mixer has posed her (the held sit clip carries the head too)
+      post(n, dt, now) {
         // she turns her head to watch the reader inside 14 m; breathes otherwise
         const K = player.position;
         if (this.head) {
@@ -329,7 +324,6 @@ export function createNPCs(RM, life, opts = {}) {
           n.look = (n.look || 0) + (look - (n.look || 0)) * Math.min(1, dt * 2);
           this.head.rotation.y = n.look;
         }
-        n.moving = true;
       },
       lineAt: (n) => n.pos.clone().add(V(0, 1.3, 0)), lineRadius: 10,
       lineFrom: () => moor,
@@ -364,6 +358,7 @@ export function createNPCs(RM, life, opts = {}) {
       n.def.update(n, dt, now);
       if (n.def.tick) { n.acc += dt; if (n.acc >= n.def.tick) { n.mixer.update(n.acc); n.acc = 0; } }
       else n.mixer.update(dt);
+      n.def.post?.(n, dt, now);
       if (n.group.parent === RM.scene) { n.group.position.copy(n.pos); n.group.rotation.y = n.yaw; }
       if (n.moving && n.group.visible) moving.set(n.name, n.pos.clone());
       // lines when the reader comes near
