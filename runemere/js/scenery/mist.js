@@ -32,8 +32,10 @@ export function makeMist({ placer, camera, sky }) {
       bank(x, y, 1.2, 22 + r() * 20, 2.5 + r() * 1.5, 0.6);
     }
   }
-  // hollows of the fells round the valley, and the belt over the far slopes
-  for (let i = 0; i < 26; i++) {
+  // (the big banks in the fells' hollows and the belt over the far slopes
+  // are gone: seen against the far ranges and the sky, which the soft depth
+  // test can't see, they read as grey boxes that swung as the camera moved)
+  for (let i = 0; i < 0; i++) {
     const a = r() * 6.283, out = 25 + r() * 95;
     const cx = 240 + Math.cos(a) * (300 + out), cy = 180 + Math.sin(a) * (230 + out);
     const x = Math.max(-130, Math.min(WORLD.w + 130, cx)), y = Math.max(-130, Math.min(WORLD.h + 130, cy));
@@ -71,7 +73,8 @@ export function makeMist({ placer, camera, sky }) {
       float lin(float z) { float n = uNF.x, f = uNF.y; return 2.0 * n * f / (f + n - (z * 2.0 - 1.0) * (f - n)); }
       void main() {
         float sd = lin(texture2D(tSceneDepth, gl_FragCoord.xy / uScreen).x);
-        float soft = clamp((sd - vDepth) / 4.0, 0.0, 1.0);
+        // the fade into the ground widens with distance, where depth is coarse
+        float soft = clamp((sd - vDepth) / (4.0 + vDepth * 0.06), 0.0, 1.0);
         if (soft <= 0.0) discard;
         // a soft band: thick in the middle, feathered at the ends and edges
         float prof = pow(sin(3.1416 * vUv.y), 1.6) * smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x);
@@ -86,7 +89,9 @@ export function makeMist({ placer, camera, sky }) {
         float gl = step(0.45, dens + h * 0.25) * glyphG(gi, vec2(fract(g.x), 1.0 - fract(g.y)), g);
         vec3 veil = mix(uFogC, ${glsl('moon')}, 0.12 + 0.18 * uNight);
         vec3 ink = mix(${glsl('moon')}, ${glsl('bone')}, 0.4) * (0.1 + 0.06 * uNight);
-        float a = (dens * 0.22 + gl * dens * 0.55) * vA * soft * uAmt;
+        // mostly the drifting glyphs, with only a breath of veil, so a bank
+        // never shows as a flat grey shape
+        float a = (dens * dens * 0.08 + gl * dens * 0.55) * vA * soft * soft * uAmt;
         vec3 col = mix(veil * 1.6, ink, gl);
         gl_FragColor = vec4(col, a);
       }`,
