@@ -6,9 +6,7 @@
 #   - textures: at most 1024 px, WebP (EXT_texture_webp, read by GLTFLoader
 #     with no decoder)
 # Run from the repo root:  bash tools/compress/models.sh [files...]
-# Stand-ins (idea 2, js/lite.js):  bash tools/compress/models.sh --lite
-#   writes <name>.lite.glb next to each big model: the same file with its
-#   textures cut to 256 px
+# Stand-ins (idea 2, js/lite.js): tools/compress/lite.mjs, after this script
 # Needs node; @gltf-transform/cli comes from npm through npx (nothing is
 # installed into the repo). Not for the models Runemere's life files load
 # with their own GLTFLoader (assets/knight/body.glb, assets/life/horse.glb,
@@ -20,18 +18,6 @@ TEXTURED=(runemere/models/beacon_keep.glb runemere/models/chronicle_tower.glb ru
   runemere/models/koi_bridge.glb runemere/models/moonring.glb runemere/models/waystone.glb assets/waystone/waystone.glb
   runemere/models/props/props_stone.glb runemere/models/props/props_timber.glb runemere/models/props/props_foliage.glb)
 GEOMETRY=(assets/knight/knight.glb assets/real/*.glb)
-LITE=(assets/real/modular_fort_01.glb assets/real/large_castle_door.glb assets/waystone/waystone.glb
-  runemere/models/beacon_keep.glb runemere/models/chronicle_tower.glb runemere/models/drowned_bell_isle.glb
-  runemere/models/hearthstead.glb runemere/models/inkhold_ruin.glb runemere/models/koi_bridge.glb runemere/models/moonring.glb)
-if [ "${1:-}" = "--lite" ]; then
-  for f in "${LITE[@]}"; do
-    out="${f%.glb}.lite.glb"
-    $GT resize "$f" "$out" --width 256 --height 256 >/dev/null
-    $GT webp "$out" "$out" --quality 80 >/dev/null
-    echo "$(( $(stat -c %s "$f") / 1024 )) KB -> $(( $(stat -c %s "$out") / 1024 )) KB  $out"
-  done
-  exit 0
-fi
 FILES=("$@"); [ ${#FILES[@]} -eq 0 ] && FILES=("${TEXTURED[@]}" "${GEOMETRY[@]}")
 tmp=$(mktemp -d)
 for f in "${FILES[@]}"; do
