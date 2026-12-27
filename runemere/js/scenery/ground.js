@@ -18,17 +18,32 @@ export const GROUND = {
   uCtOn: { value: 1 }, uCtStep: { value: 4 }, uCtAmt: { value: 0.35 },
   tPool: { value: blank }, uPool: { value: new THREE.Vector4(0, 0, 1, 1) }, uPoolAmt: { value: 0 },
   uBoneC: { value: lin('bone') }, uAmberC: { value: lin('amber') },
+  // the time of day's ground (sky.js look binds these): grass and path tints, and how much they apply
+  uGG: { value: lin('moss') }, uGP: { value: lin('ash') }, uGTint: { value: 0 }, uGHill: { value: lin('haze') },
+  // the ground's own surface-glyph look (overrides SG for it alone): more of its colour shows, and its ink takes its hue
+  uSgBase: { value: 0.25 }, uSgInk: { value: 0.35 },
 };
+// sky.js look: the ground follows the time of day
+export function tintGround(look) { GROUND.uGG = look.gG; GROUND.uGP = look.gP; GROUND.uGHill = look.rN; GROUND.uGTint.value = 1; GROUND.uSgBase.value = 0.6; GROUND.uSgInk.value = 0.8; }
 
 export function shadeGround(mat) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
     Object.assign(sh.uniforms, GROUND, { uNight: GU.uNight });
-    sh.vertexShader = 'varying vec3 vCtW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCtW = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = `uniform float uCtOn, uCtStep, uCtAmt, uPoolAmt, uNight; uniform vec4 uPool; uniform sampler2D tPool; uniform vec3 uBoneC, uAmberC;
-      varying vec3 vCtW;
-` + sh.fragmentShader.replace('#include <fog_fragment>', `
+    if (GROUND.uGTint.value > 0) { sh.uniforms.uSgBase = GROUND.uSgBase; sh.uniforms.uSgInk = GROUND.uSgInk; }
+    sh.vertexShader = 'attribute float aPath;\nvarying vec3 vCtW; varying float vGPath;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCtW = (modelMatrix * vec4(position, 1.0)).xyz; vGPath = aPath;');
+    sh.fragmentShader = `uniform float uCtOn, uCtStep, uCtAmt, uPoolAmt, uNight, uGTint; uniform vec4 uPool; uniform sampler2D tPool; uniform vec3 uBoneC, uAmberC, uGG, uGP, uGHill;
+      varying vec3 vCtW; varying float vGPath;
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        // warm grass and a pale warm path at dusk, green by day, teal under the moon (keeps the field's variation)
+        float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        vec3 tint = mix(uGG, uGP, smoothstep(0.08, 0.5, vGPath)) * (0.45 + gl * 5.5);
+        // the high fells take the far ranges' colour (violet at dusk, blue-grey by day), so they read as mountains
+        tint = mix(tint, uGHill * (0.8 + gl * 3.0), smoothstep(14.0, 42.0, vCtW.y) * 0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, tint, uGTint);
+      }`).replace('#include <fog_fragment>', `
       {
         // contours: a line about 5 px wide (a band of brighter glyphs) wherever the height crosses a step
         float hgt = vCtW.y, fw = max(fwidth(hgt), 1e-4);
@@ -46,6 +61,8 @@ export function shadeGround(mat) {
         vec2 pu = (vec2(vCtW.x, -vCtW.z) - uPool.xy) / uPool.zw;
         float pool = texture2D(tPool, pu).r * step(0.0, pu.x) * step(pu.x, 1.0) * step(0.0, pu.y) * step(pu.y, 1.0);
         gl_FragColor.rgb += (diffuseColor.rgb + 0.02) * uAmberC * pool * uPoolAmt * uNight;
+        // aerial light on the high fells: they glow faintly in the sky's colour, so their glyphs read against it
+        gl_FragColor.rgb += uGHill * smoothstep(14.0, 42.0, vCtW.y) * 0.14 * uGTint;
       }
       #include <fog_fragment>`);
   };

@@ -58,7 +58,7 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         float dens = f.g * step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
         vFade = smoothstep(uTile * 0.5, uTile * 0.36, dist);
         float keep = step(aSeed.z, dens) * step(0.01, vFade);
-        float hgt = (0.18 + 0.3 * h1(aSeed.x * 91.7)) * (0.6 + 0.5 * dens) * keep;
+        float hgt = (0.26 + 0.42 * h1(aSeed.x * 91.7)) * (0.6 + 0.5 * dens) * keep;
         // the reader parts the blades in a small circle; his wake lies them
         // over along the way he came, and they rise again as it fades
         vec2 away = wxz - uReader.xz; float ad = length(away);
@@ -97,7 +97,7 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         if (a < 0.3) discard;
         // dark moss blades; only the top third catches light (the moon, his lantern near him)
         float tip = smoothstep(0.55, 1.0, vH);
-        vec3 c = uBase * (0.05 + 0.1 * vH) + uTip * tip * tip * (0.55 + vLit * 0.9);
+        vec3 c = uBase * (0.1 + 0.32 * vH) + uTip * tip * tip * (0.6 + vLit * 0.9);
         c *= uBright * (0.35 + 0.65 * vFade);
         c += vec3(1.0, 0.6, 0.25) * vLit * vLit * 0.06 * tip;
         gl_FragColor = vec4(rmFog(c, vDepth), a * vFade);

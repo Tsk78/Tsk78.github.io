@@ -13,7 +13,7 @@ import { WORLD } from '../geo.js';
 import { GU, GLYPH_GLSL, glyphAtlas, index as gIndex } from '../glyphs.js';
 import { rng } from './place.js';
 
-export function makeTufts({ placer, field, mobile, tile }) {
+export function makeTufts({ placer, field, mobile, tile, look }) {
   const r = rng(31337);
   const N = mobile ? 4000 : 14000;
   // the grass field's density (CPU copy of the half-float texture), else our own test
@@ -33,7 +33,7 @@ export function makeTufts({ placer, field, mobile, tile }) {
     const x = 2 + r() * (WORLD.w - 4), y = 2 + r() * (WORLD.h - 4);
     const dv = dens ? dens(x, y) : (placer.ok(x, y, { path: 1, slope: 0.3, landmark: 0 }) ? 0.8 : 0);
     if (r() > dv) continue;
-    const fl = r() < 0.07;
+    const fl = r() < 0.14;
     A.set([x, placer.height(x, y) - 0.04, -y, (0.45 + r() * 0.5) * (fl ? 0.7 : 1)], n * 4);
     Bv.set([fl ? flower : strokes[Math.floor(r() * strokes.length)], r(), fl ? 1 : 0, 0], n * 4);
     n++;
@@ -46,7 +46,8 @@ export function makeTufts({ placer, field, mobile, tile }) {
   geo.instanceCount = n;
   const mat = new THREE.ShaderMaterial({
     uniforms: { ...GU, tGlyph: { value: glyphAtlas() }, tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen,
-      uReader: { value: new THREE.Vector3() }, uTile: { value: tile }, uBright: { value: 1 } },
+      uReader: { value: new THREE.Vector3() }, uTile: { value: tile }, uBright: { value: 1 },
+      uGrass: look.grass, uTip: look.tip, uFlower: look.hedge },
     transparent: true, depthTest: false, depthWrite: false,
     vertexShader: /* glsl */`
       attribute vec4 iA, iB; uniform vec3 uReader; uniform float uTile, uTime; uniform vec2 uScreen;
@@ -71,16 +72,16 @@ export function makeTufts({ placer, field, mobile, tile }) {
         if (vFade < 0.01 || vDepth > 320.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       }`,
     fragmentShader: GLYPH_GLSL + /* glsl */`
-      uniform sampler2D tSceneDepth; uniform vec2 uScreen; uniform float uBright;
+      uniform sampler2D tSceneDepth; uniform vec2 uScreen; uniform float uBright; uniform vec3 uGrass, uTip, uFlower;
       varying vec2 vUv; varying float vGi, vH, vDepth, vFade, vFl, vR;
       void main() {
         if (gl_FragCoord.z > texture2D(tSceneDepth, gl_FragCoord.xy / uScreen).x + 1e-5) discard;
         float a = glyph(vGi, vec2(vUv.x, 1.0 - vUv.y));
         if (a < 0.3) discard;
-        vec3 M = ${glsl('moss')}, tip = mix(M, ${glsl('bone')}, 0.45);
-        vec3 c = M * 0.08 + tip * smoothstep(0.4, 1.0, vH) * (0.35 + 0.3 * vR);
-        // wildflowers: blossom by day, a pale point by night
-        c = mix(c, mix(${glsl('ash')} * 0.4, ${glsl('blossom')} * 0.9, 1.0 - uNight), vFl);
+        // the time of day's grass (sky.js look): warm green and gold at dusk, teal under the moon
+        vec3 c = uGrass * (0.15 + 0.3 * vH) + uTip * smoothstep(0.4, 1.0, vH) * (0.35 + 0.3 * vR);
+        // wildflowers: the autumn reds and oranges, half-lit by night
+        c = mix(c, uFlower * (1.1 + 0.5 * vR) * (1.0 - 0.5 * uNight), vFl);
         // the far field sinks into the dark like the rest of the floor
         c *= uBright * (1.0 - 0.75 * smoothstep(60.0, 220.0, vDepth));
         gl_FragColor = vec4(rmFog(c, vDepth), a * vFade);

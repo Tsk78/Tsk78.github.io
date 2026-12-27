@@ -29,6 +29,17 @@ export const HEX = {
   dayHaze: 0x8e9aa8,    // the haze by day (same hue as haze, lighter)
   daySky: 0x6f8fb8,     // the day sky: haze's blue, desaturated, never cyan
   blossom: 0xe6ab91,    // bone 70 % + vermilion 30 %: petals and blossom, a pale tint of the warm accent
+  // Runemere's golden hour (docs/plans/runemere-dusk-look): warm gold against violet
+  duskTop: 0x160a36,    // the zenith at dusk: deep violet
+  duskMid: 0x48226e,    // the purple band halfway down
+  duskRose: 0xf08a6a,   // rose and amber at the horizon
+  duskGold: 0xffa848,   // the sun side of the glyph clouds
+  duskShade: 0x3c2a6e,  // their shadow side: violet
+  sakura: 0xff8fc8,     // cherry canopy in the light
+  sakuraDeep: 0x8a2a78, // and in its own shade: magenta
+  hedge: 0xd8461e,      // the autumn shrub band, red-orange
+  nightSky: 0x0a1848,   // the moonlit sky
+  dayBlue: 0x4f8ae6,    // the clear day sky (Runemere only; the main site keeps daySky)
 };
 
 const _c = {};

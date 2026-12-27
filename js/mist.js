@@ -17,11 +17,12 @@ const MistShader = {
     uCol: { value: lin('haze').multiplyScalar(1.9) },   // palette haze (?haze=r,g,b overrides, linear)
     uBase: { value: 0.0 }, uFall: { value: 0.55 }, uDen: { value: 0.045 }, uAmt: { value: 1 },
     uVeil: { value: 0.45 }, uVeilDen: { value: 0.03 }, uNear: { value: 7 },
+    uSkyOff: { value: 0 },   // 1: leave the sky (no depth) alone (Runemere's sky draws its own haze)
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvProj, uCamWorld; uniform vec3 uCol;
-    uniform float uBase, uFall, uDen, uAmt, uVeil, uVeilDen, uNear; varying vec2 vUv;
+    uniform float uBase, uFall, uDen, uAmt, uVeil, uVeilDen, uNear, uSkyOff; varying vec2 vUv;
     void main() {
       vec3 col = texture2D(tDiffuse, vUv).rgb;
       float d = texture2D(tDepth, vUv).x;
@@ -33,7 +34,7 @@ const MistShader = {
       float near = max(dist - uNear, 0.0);                                 // clear around the hero (v4: 12 m)
       float f = h * (1.0 - exp(-near * uDen));                             // low mist
       f = 1.0 - (1.0 - f) * (1.0 - uVeil * (1.0 - exp(-near * uVeilDen)));  // plus the distance veil
-      f = clamp(f * uAmt, 0.0, 1.0);
+      f = clamp(f * uAmt, 0.0, 1.0) * (1.0 - uSkyOff * step(0.99999, d));
       // screen blend towards the haze: lifts the darks, leaves the bright ink
       vec3 hz = uCol * f;
       gl_FragColor = vec4(col + hz * max(1.0 - col / max(uCol * 6.0, 1e-3), 0.0), 1.0);

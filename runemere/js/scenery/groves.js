@@ -59,7 +59,10 @@ function broadleaf() {
   return g;
 }
 
-export function makeGroves({ placer, landmarks, glyphs, mobile }) {
+export function makeGroves({ placer, landmarks, glyphs, mobile, avoid = [] }) {
+  // keep clear of the cherry rows (scenery/cherries.js)
+  const taken = new Set(avoid.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
+  const clear = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (taken.has(`${Math.round(x / 6) + i},${Math.round(y / 6) + j}`)) return false; return true; };
   const r = rng(4242);
   const MAX = mobile ? 650 : 1700;
   const trees = { c: [], b: [] };   // [x, y, scale, tint]
@@ -80,7 +83,7 @@ export function makeGroves({ placer, landmarks, glyphs, mobile }) {
     for (let i = 0; i < count; i++) {
       const a = r() * 6.283, d = spread * Math.sqrt(-2 * Math.log(1 - r() * 0.95)) * 0.6;
       const tx = x + Math.cos(a) * d, ty = y + Math.sin(a) * d;
-      if (!placer.ok(tx, ty, { path: 3.5, tall: true, slope: 0.62, landmark: 4 })) continue;
+      if (!placer.ok(tx, ty, { path: 3.5, tall: true, slope: 0.62, landmark: 4 }) || !clear(tx, ty)) continue;
       // the margin: smaller trees toward the grove's edge
       const edge = Math.min(1, d / spread);
       const s = (1.15 - edge * 0.55) * (0.75 + r() * 0.5);
