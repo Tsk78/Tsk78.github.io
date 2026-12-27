@@ -38,8 +38,9 @@ progress(0);
 function liftLoader() {
   const el = document.getElementById('loader');
   if (!el || el.classList.contains('done')) return;
-  window.__loadP = 1; el.classList.add('done');
-  setTimeout(() => el.remove(), reducedMotion ? 0 : 900);   // (its animation stops once it is gone)
+  window.__loadP = 1; window.__loadMsg = 'Waking the ronin';   // (the last step shows before the panel says rendering)
+  requestAnimationFrame(() => el.classList.add('done'));
+  setTimeout(() => el.remove(), reducedMotion ? 700 : 1500);   // the finished shape holds ~0.8 s, then fades
 }
 
 // ------------------------------------------------------------------ events

@@ -431,7 +431,7 @@ import { Knight3D } from './knight.js';`],
   const css = document.createElement('style');
   css.textContent = `
 #loader.sw { display: block; padding: 0; background: ${INK}; }
-#loader.sw.done { transition: opacity 0.6s ease 0.28s; }
+#loader.sw.done { transition: opacity 0.6s ease 0.8s; }   /* the finished shape holds a beat, then fades */
 #loader.sw > .msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sw-col { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; display: flex; flex-direction: column; align-items: center; }
 .sw-panel { width: 100%; box-sizing: border-box; background: rgb(9 10 13 / 0.94); border-top: 1px solid rgb(232 220 196 / 0.1); font: 400 11.5px/1 var(--mono, ui-monospace, Menlo, Consolas, monospace); color: rgb(232 220 196 / 0.85); padding-bottom: env(safe-area-inset-bottom, 0px); text-align: left; }

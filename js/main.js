@@ -1855,7 +1855,7 @@ async function boot() {
   else followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
   loaderEl.classList.add('done');
-  setTimeout(() => loaderEl.remove(), 900);
+  setTimeout(() => loaderEl.remove(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 700 : 1500);   // (the swarm loader holds its finished shape ~0.8 s, then fades)
   window.__worldReady = true;
   renderer.compile(scene, camera);
   last = performance.now();
