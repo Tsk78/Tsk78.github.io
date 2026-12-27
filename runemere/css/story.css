@@ -49,9 +49,15 @@
 .rm-skiplink:focus { top: 16px; }
 
 /* ---------- hero card (name and role, always available after shot 3) ---------- */
-.rm-hero { position: fixed; left: 24px; top: 20px; z-index: 20; pointer-events: none; text-shadow: 0 1px 12px #000; }
+.rm-hero { position: fixed; left: 24px; top: 20px; z-index: 20; pointer-events: none; text-shadow: 0 1px 12px #000; isolation: isolate; }
+/* the sky now fills the top of the frame, blossom and lit cloud included: a
+   soft ink pool behind the name keeps both lines readable over any of it */
+.rm-hero::before {
+  content: ''; position: absolute; z-index: -1; inset: -28px -56px -26px -40px; pointer-events: none;
+  background: radial-gradient(closest-side, rgb(var(--ink-rgb) / 0.62), rgb(var(--ink-rgb) / 0.38) 55%, rgb(var(--ink-rgb) / 0));
+}
 .rm-hero-name { margin: 0; font: 500 clamp(22px, 2.6vw, 30px)/1.1 var(--rm-display); letter-spacing: 0.12em; color: var(--rm-bone); }
-.rm-hero-role { margin: 4px 0 0; font: 15px/1.3 var(--rm-body); color: var(--rm-muted); letter-spacing: 0.02em; }
+.rm-hero-role { margin: 4px 0 0; font: 15px/1.3 var(--rm-body); color: rgb(var(--bone-rgb) / 0.82); letter-spacing: 0.02em; text-shadow: 0 0 2px #000, 0 1px 8px #000; }
 
 /* ---------- nav strip (§2.4) ---------- */
 .rm-nav { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; }
@@ -211,6 +217,7 @@
   .rm-contact li { grid-template-columns: 1fr; gap: 2px; }
 
   .rm-hero { left: 16px; top: 14px; }
+  .rm-hint { left: 16px; right: 16px; bottom: 74px; max-width: none; font-size: 15px; letter-spacing: 0.06em; }
   .rm-during-intro .rm-hero { top: 60px; }
   .rm-sound-offer { top: 72px; right: 16px; }   /* in the sky, off the hero */
   .rm-hero-name { font-size: 20px; }
@@ -231,6 +238,9 @@
   text-shadow: 0 0 10px #000, 0 0 2px #000; opacity: 0; transition: opacity 400ms var(--rm-ease);
 }
 .rm-prompt.rm-in { opacity: 0.9; }
+/* "follow › Hearthstead": a small dark tag, legible over bright ground or sky */
+.rm-prompt-folio .rm-prompt-text { display: inline-block; padding: 6px 11px 5px; font-size: 14px; color: var(--rm-bone); background: rgb(var(--ink-rgb) / 0.66); border: 1px solid rgb(var(--haze-rgb) / 0.7); border-radius: 2px; text-shadow: none; }
+.rm-prompt-folio.rm-in { opacity: 0.95; }
 .rm-prompt.rm-off { opacity: 0 !important; }
 .rm-prompt-say .rm-prompt-text { display: inline-block; padding: 6px 10px; font: italic 17px/1.3 var(--rm-body); letter-spacing: 0; background: rgb(var(--indigo-rgb) / 0.85); border: 1px solid var(--rm-line); }
 
@@ -253,11 +263,12 @@
 @keyframes rm-pulse { 50% { box-shadow: 0 0 0 6px rgb(var(--amber-rgb) / 0.12); } }
 
 .rm-hint {
-  position: fixed; left: 24px; bottom: 76px; z-index: 22; max-width: min(46ch, 80vw); margin: 0;
-  font: 500 14px/1.4 var(--rm-display); letter-spacing: 0.1em; color: var(--rm-muted);
+  position: fixed; left: 24px; bottom: 76px; z-index: 22; max-width: min(46ch, 80vw); margin: 0; padding: 8px 12px;
+  font: 500 14px/1.4 var(--rm-display); letter-spacing: 0.1em; color: rgb(var(--bone-rgb) / 0.9);
+  background: rgb(var(--ink-rgb) / 0.66); border: 1px solid rgb(var(--haze-rgb) / 0.6); border-radius: 2px; text-shadow: 0 1px 2px #000;
   opacity: 0; transform: translateY(4px); transition: opacity 500ms var(--rm-ease), transform 500ms var(--rm-ease); pointer-events: none;
 }
-.rm-hint.rm-in { opacity: 0.85; transform: none; }
+.rm-hint.rm-in { opacity: 1; transform: none; }
 .rm-panel-open .rm-hint { opacity: 0; }
 
 .rm-toast {

@@ -27,7 +27,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .skip-link:focus { top: 12px; }
 
 /* the name card: top left, always there (recruiters get it even when skipping) */
-.title-card { position: fixed; left: 22px; top: 18px; z-index: 5; pointer-events: none; text-shadow: 0 1px 8px #000; }
+.title-card { position: fixed; left: 22px; top: 18px; z-index: 5; pointer-events: none; text-shadow: 0 1px 8px #000; isolation: isolate; }
+.title-card::before { content: ''; position: absolute; z-index: -1; inset: -26px -52px -24px -36px; background: radial-gradient(closest-side, rgb(7 8 12 / 0.6), rgb(7 8 12 / 0.35) 55%, rgb(7 8 12 / 0)); }
 .title-card p { margin: 0; }
 .tc-name { font-family: var(--display); font-size: 26px; letter-spacing: 0.12em; font-weight: 600; }
 .tc-role { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); }
@@ -40,7 +41,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .nav-world button:hover { color: var(--gold); }
 .nav-world button.lit::before { content: '·'; color: var(--amber); margin-right: 3px; }
 
-.hint { position: fixed; right: 18px; bottom: 16px; margin: 0; z-index: 4; font-family: var(--mono); font-size: 11px; color: var(--muted); opacity: 0.75; pointer-events: none; max-width: 40vw; text-align: right; transition: opacity 1s; }
+.hint { position: fixed; right: 18px; bottom: 16px; margin: 0; z-index: 4; padding: 5px 9px; font-family: var(--mono); font-size: 11px; color: var(--bone); background: rgb(7 8 12 / 0.6); border-radius: 2px; opacity: 0.85; pointer-events: none; max-width: 40vw; text-align: right; transition: opacity 1s; }
 .hint .short { display: none; }
 .hint.gone { opacity: 0; }
 
