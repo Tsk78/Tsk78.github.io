@@ -134,7 +134,11 @@ function glyphs(root, { cell = 0.035, density = 0.7 } = {}) {
   });
 }
 // the hero prints glyphs on every surface but his glowing ones (the main site's heroGlyphs)
-const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => x && surfaceGlyphs(x, cell, density, m)); }); };
+// (Runemere's hero keeps more of his own colours under the glyphs: blue kimono, red lacing, white plate, straw kasa)
+// (the ink and the ground under it take the material's own hue, not the light's, so dusk's violet light leaves him blue, red, white and straw)
+const HERO_SG = { uSgBase: { value: 0.8 }, uSgInk: { value: 0.8 } };
+const HERO_HUE = ['vec3 hue = outgoingLight / max(mx, 1e-4);', 'vec3 hue = mix(outgoingLight / max(mx, 1e-4), diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4), 0.75 * hero);\n        outgoingLight = mix(outgoingLight, hue * lum * 1.2, 0.6 * hero);'];
+const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => { if (!x || x.userData.sg) return; surfaceGlyphs(x, cell, density, m); if (!x.userData.sg) return; const prev = x.onBeforeCompile; x.onBeforeCompile = (sh, r) => { prev(sh, r); Object.assign(sh.uniforms, HERO_SG); sh.fragmentShader = sh.fragmentShader.replace(...HERO_HUE); }; const key = x.customProgramCacheKey(); x.customProgramCacheKey = () => key + '|rmhero'; }); }); };
 progress(0.1);
 
 // ------------------------------------------------------------------- world
@@ -204,7 +208,7 @@ if (params.get('grass') !== '0') {
   tb = performance.now();
   const field = grassField = terrain.fieldTexture(blockers);
   window.__boot.grassField = Math.round(performance.now() - tb);
-  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 19000 : 56000)), tile: GRASS_TILE });
+  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 20000 : 62000)), tile: GRASS_TILE });
   ascii.fxScene.add(grass.mesh);
   grass.uniforms.uBase = sky.look.grass; grass.uniforms.uTip = sky.look.tip;   // the time of day's grass (sky.js)
 }

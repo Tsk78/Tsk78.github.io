@@ -12,7 +12,7 @@ import { fbm } from './place.js';
 const CENTRE = [240, 180];   // the valley's middle (plan)
 // radius from the centre (m), base and peak height, roughness, seed
 const LAYERS = [
-  { r: 640, h0: 140, h1: 230, f: 7.0, s: 3 },
+  { r: 560, h0: 130, h1: 230, f: 7.0, s: 3 },
   { r: 800, h0: 190, h1: 300, f: 5.0, s: 11 },
   { r: 960, h0: 230, h1: 360, f: 3.2, s: 23 },
 ];
@@ -90,16 +90,16 @@ export function makeRanges({ sky, mobile }) {
         // fine glyph hatching over the whole face, along the slope: dense on
         // the near range, thinning with distance
         {
-          vec2 cell = vec2(6.0 + 2.5 * vL, 9.5 + 3.5 * vL);
+          vec2 cell = vec2(3.6 + 3.5 * vL, 5.8 + 5.0 * vL);   // (the near range densest: the reference's ridge is covered in marks)
           vec2 g = vec2(ang * R / cell.x, vW.y / cell.y);
           vec2 cid = floor(g), f = fract(g);
           float h = rmHash(cid + vL * 13.0), h2 = rmHash(cid + 5.7);
           float down = clamp(1.0 - vV, 0.0, 1.0);
           float s = mix(vS * 1.6, (h2 - 0.5) * 3.0, smoothstep(0.1, 0.8, down) * 0.6) + (ridge - 0.5) * 1.5;
           int gi = abs(s) < 0.25 ? (h2 < 0.5 ? 6 : 7) : abs(s) > 2.0 ? (h2 < 0.5 ? 4 : 5) : s > 0.0 ? (h2 < 0.6 ? 0 : 1) : (h2 < 0.6 ? 2 : 3);
-          float on = step(0.22 + 0.2 * vL, h) * smoothstep(1.0, 0.75, vV);
+          float on = step(0.12 + 0.25 * vL, h) * smoothstep(1.0, 0.75, vV);
           float ink = glyphG(uHatch[gi], vec2(f.x, 1.0 - f.y), g) * on;
-          vec3 ic = c * (1.5 + 1.2 * lit) + uKeyCol * 0.06 * lit;
+          vec3 ic = mix(c * (1.5 + 1.2 * lit), vec3(0.92, 0.9, 0.98) * (0.45 + 0.45 * lit), 0.55 - 0.25 * k) + uKeyCol * 0.06 * lit;   // pale, near white on the near range
           c = mix(c, ic, ink * (0.8 - 0.35 * k) * smoothstep(0.0, 60.0, el));
         }
         gl_FragColor = vec4(c * uLight, 1.0);

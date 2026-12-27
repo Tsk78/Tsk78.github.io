@@ -22,6 +22,34 @@ const CLIP_SPEED = { andar: 1.76, ual_jog: 2.8, correr: 3.3 };
 const angleLerp = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 const _wind = new THREE.Vector3();
 
+// Runemere's ronin wears the reference's colours (docs/plans/runemere-dusk-look):
+// a bright blue kimono and hakama, a straw-yellow kasa, white armour laced in
+// red, the red scarf and cords. Glyph sets follow (js/ronin.js KIND): the
+// plate prints - = # rows instead of 0 8 & digits, like laced scales.
+// [colour, emissive, glyph kind or null to keep]
+const HERO_COLOURS = {
+  kasa: [0xffcc60, 0x6a4810, null],
+  steel: [0xe6e0d2, 0x3a3834, 6], lacquerPlate: [0xe6e0d2, 0x3a3834, 6], lacquer: [0xd8d2c4, 0x363430, 6], iron: [0xd8d0c0, 0x302e2a, 6],
+  engrave: [0xc8362a, 0x4a0e08, 6],
+  trim: [0x1c2a66, 0x070c2a, null],
+  chain: [0x2a4cb8, 0x0c1a50, 5], mail: [0x203c96, 0x0a1644, 5],
+  hakama: [0x2c50c4, 0x0e1c58, 5], hakamaLeg: [0x2448b0, 0x0c1a50, 5],
+};
+function dressColours(root) {
+  const seen = new Set();
+  root.traverse((m) => {
+    if (!m.isMesh) return;
+    for (const x of [].concat(m.material)) {
+      if (!x || seen.has(x) || !x.color) continue;
+      seen.add(x);
+      const c = HERO_COLOURS[x.name];
+      if (!c) continue;
+      x.color.setHex(c[0]); if (x.emissive) x.emissive.setHex(c[1]);
+      if (c[2] !== null) x.userData.sgKind = c[2];
+    }
+  });
+}
+
 export class Player {
   constructor({ terrain, landmarks }) {
     this.terrain = terrain; this.landmarks = landmarks;
@@ -50,6 +78,7 @@ export class Player {
     this.root = k.root;
     k.body.ground = (x, z) => this.terrain.walkHeightAt(x, z, this.position.y);
     k.body.targets = [];
+    dressColours(k.group); if (k.extras) dressColours(k.extras);
     this.object.remove(this.stand);
     this.object.add(k.group, k.extras);
     this.runClip = k.clips.ual_jog ? 'ual_jog' : CLIP.run;

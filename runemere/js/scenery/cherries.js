@@ -2,56 +2,150 @@
 // paths on both sides, from the arrival on, with a band of red and orange
 // autumn shrubs behind them and petals in the air round the reader.
 //
-// Trunks are dark and print the world's surface glyphs. The crowns are soft
-// pixels, not glyph blocks: each is a few hundred small blossom cards (a
-// noise-cut cluster of flowers on each) lit as one volume (normals from the
-// clump centre), pink in the light and magenta in shade by day and dusk,
-// violet and blue under the moon (sky.js look). One card in eight carries a
-// bright glyph (* + o c) that sparkles and blooms. Crowns and shrubs keep their
-// own colours through the glyph composite (mask "clear").
+// Pilgrim and approach paths run up an avenue: two tight, regular rows paired
+// across the path, crowns meeting over it (the reference's vanishing point).
 //
-// Draw calls: three tree variants x (trunk, crown) + shrubs + petals, each in
-// the colour and mask passes; no shadow casting.
+// Trunks fork low and again under the crown; they are dark and printed with
+// pale glyph strokes that brighten toward the silhouette. The crowns are a few
+// hundred blossom cards printed from a flower atlas (clusters of five-petal
+// flowers: pink petals, light outlines, dark gaps), alpha-tested, lit as one
+// volume (normals from the clump centre), pink in the light and magenta in
+// shade by day and dusk, violet and blue under the moon (sky.js look). Crowns
+// and shrubs keep their own colours through the glyph composite (mask "clear").
+//
+// Draw calls: tree variants x (trunk, crown) + shrubs + petals, each in the
+// colour and mask passes; no shadow casting.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mixed } from '../../../js/palette.js';
 import { PATHS } from '../geo.js';
 import { rawMaterial, index as gIndex } from '../glyphs.js';
 import { rng } from './place.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-// a trunk that splits into limbs; returns the geometry and the clump spheres at the limb ends
+// a trunk that forks low into limbs, and each limb forks again under the
+// crown (the reference's dark, branching trunks); returns the geometry and
+// the clump spheres at the twig ends
 function trunk(r, seed) {
-  const bark = mixed('soil', 'ink', 0.3);
   const parts = [], clumps = [];
-  const lean = (r() - 0.5) * 0.25;
-  const h0 = 1.5 + r() * 0.5;
-  const base = new THREE.CylinderGeometry(0.16, 0.26, h0, 6, 1, true);
-  base.translate(0, h0 / 2, 0); base.rotateZ(lean);
-  parts.push(base);
-  const top = new THREE.Vector3(-Math.sin(lean) * h0, Math.cos(lean) * h0, 0);
-  const n = 3 + Math.floor(r() * 2);
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + r() * 0.8, tilt = 0.5 + r() * 0.45, len = 1.9 + r() * 1.2;
-    const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt));
-    const g = new THREE.CylinderGeometry(0.06, 0.13, len, 5, 1, true);
+  const limb = (from, dir, len, r0, r1) => {
+    const g = new THREE.CylinderGeometry(r1, r0, len, 5, 1, true);
     g.translate(0, len / 2, 0);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir));
-    g.translate(top.x, top.y, top.z);
+    g.translate(from.x, from.y, from.z);
     parts.push(g);
-    const end = top.clone().addScaledVector(dir, len);
-    clumps.push({ c: end.clone().add(new THREE.Vector3(0, 0.35, 0)), r: 1.35 + r() * 0.5 });
-    clumps.push({ c: top.clone().addScaledVector(dir, len * 0.55).add(new THREE.Vector3(0, 0.6, 0)), r: 1.0 + r() * 0.4 });
+    return from.clone().addScaledVector(dir, len);
+  };
+  const lean = (r() - 0.5) * 0.25;
+  const h0 = 1.15 + r() * 0.4;
+  const top = limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-Math.sin(lean), Math.cos(lean), 0), h0, 0.27, 0.18);
+  const n = 3 + Math.floor(r() * 2);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + r() * 0.8, tilt = 0.45 + r() * 0.4, len = 1.3 + r() * 0.7;
+    const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt));
+    const mid = limb(top, dir, len, 0.15, 0.1);
+    // two twigs from each limb's end, splayed apart
+    for (const sgn of [-1, 1]) {
+      const a2 = a + sgn * (0.45 + r() * 0.35), t2 = Math.min(1.3, tilt + 0.15 + r() * 0.3), l2 = 1.0 + r() * 0.7;
+      const d2 = new THREE.Vector3(Math.cos(a2) * Math.sin(t2), Math.cos(t2), Math.sin(a2) * Math.sin(t2));
+      const end = limb(mid, d2, l2, 0.09, 0.045);
+      clumps.push({ c: end.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 1.05 + r() * 0.35 });
+    }
+    clumps.push({ c: mid.clone().add(new THREE.Vector3(0, 0.55, 0)), r: 1.0 + r() * 0.3 });
   }
-  clumps.push({ c: top.clone().add(new THREE.Vector3(0, 2.4, 0)), r: 1.5 });
+  clumps.push({ c: top.clone().add(new THREE.Vector3(0, 2.6, 0)), r: 1.4 });
   const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
-  const c = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < c.length; i += 3) { c[i] = bark.r; c[i + 1] = bark.g; c[i + 2] = bark.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   g.deleteAttribute('uv');
   g.computeVertexNormals();
   return { geo: g, clumps };
+}
+
+// the trunks: dark bark printed with pale glyph strokes that run along the
+// wood and brighten toward the silhouette, so a trunk reads as a dark shape
+// outlined in glyphs (the reference), not a black cut-out
+function barkMaterial(look) {
+  return rawMaterial({
+    uniforms: { uKeyDir: look.uKeyDir, uKeyCol: look.uKeyCol, uLit: look.bl,
+      uBarkG: { value: [gIndex('|'), gIndex('|'), gIndex('/'), gIndex('\\'), gIndex(':'), gIndex("'")] } },
+    vertexShader: /* glsl */`
+      varying vec3 vP, vN, vWP; varying float vDepth;
+      void main() {
+        vP = position;
+        vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vWP = w.xyz;
+        vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+        vec4 mv = viewMatrix * w; vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uKeyDir, uKeyCol, uLit; uniform float uBarkG[6];
+      varying vec3 vP, vN, vWP; varying float vDepth;
+      void main() {
+        RM_MASK_CLEAR
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vWP);
+        float rim = pow(1.0 - abs(dot(N, V)), 1.5);
+        float l = clamp(dot(N, normalize(uKeyDir)) * 0.5 + 0.5, 0.0, 1.0);
+        // glyph cells on the plane the normal faces most (the wood runs up)
+        vec3 an = abs(N);
+        vec2 suv = an.x > an.z ? vec2(vP.z, vP.y) : vec2(vP.x, vP.y);
+        vec2 g = suv / vec2(0.075, 0.12);
+        float h = rmHash(floor(g) + (an.x > an.z ? 7.0 : 0.0));
+        float gi = uBarkG[int(h * 5.99)];
+        float ink = glyphG(gi, vec2(fract(g.x), 1.0 - fract(g.y)), g) * step(0.3 - 0.25 * rim, fract(h * 13.7));
+        vec3 bark = vec3(0.045, 0.035, 0.05) * (0.7 + 0.6 * l);
+        vec3 ic = mix(vec3(0.8, 0.76, 0.84), uLit, 0.25) * (0.12 + 0.3 * l + 0.7 * rim) + uKeyCol * 0.05 * l;
+        vec3 c = mix(bark, ic, ink * 0.8 * smoothstep(60.0, 25.0, vDepth));
+        gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
+      }`,
+  });
+}
+
+// the blossom atlas: 2 x 2 tiles, each a cluster of five-petal flowers. One
+// texel holds R petal, G outline, B flower centre, A coverage (the dark gaps
+// between the flowers inside the cluster are covered too, so a crown reads
+// dense, with the light outlines standing over dark shade)
+let flowerTex = null;
+function flowerAtlas() {
+  if (flowerTex) return flowerTex;
+  const S = 256, T = 128, r = rng(4242);
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return [c, c.getContext('2d')]; };
+  const [cA, A] = mk(), [cP, P] = mk(), [cO, O] = mk(), [cC, C] = mk();
+  for (const x of [A, P, O, C]) { x.fillStyle = '#000'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.strokeStyle = '#fff'; }
+  const petals = (x, cx, cy, rad, rot, stroke) => {
+    for (let k = 0; k < 5; k++) {
+      const a = rot + (k / 5) * Math.PI * 2;
+      x.save(); x.translate(cx + Math.cos(a) * rad * 0.5, cy + Math.sin(a) * rad * 0.5); x.rotate(a);
+      x.beginPath(); x.ellipse(0, 0, rad * 0.52, rad * 0.36, 0, 0, Math.PI * 2);
+      if (stroke) x.stroke(); else x.fill();
+      x.restore();
+    }
+  };
+  for (let t = 0; t < 4; t++) {
+    const ox = (t % 2) * T, oy = Math.floor(t / 2) * T;
+    const fl = [];
+    const n = 13 + Math.floor(r() * 5);
+    for (let i = 0; i < n; i++) {
+      const a = r() * 6.283, d = Math.sqrt(r()) * 42;
+      fl.push([ox + 64 + Math.cos(a) * d, oy + 64 + Math.sin(a) * d, 9 + r() * 6, r() * 6.283]);
+    }
+    // coverage: the flowers and the shade between them, a soft-edged blob
+    for (const [x, y, rad] of fl) { A.beginPath(); A.arc(x, y, rad * 1.15, 0, Math.PI * 2); A.fill(); }
+    for (const [x, y, rad, rot] of fl) {
+      // a flower over the ones before it: clear what it covers, then draw it
+      for (const X of [P, O, C]) { X.fillStyle = '#000'; petals(X, x, y, rad, rot, false); X.fillStyle = '#fff'; }
+      petals(P, x, y, rad, rot, false);
+      O.lineWidth = Math.max(1.6, rad * 0.13); petals(O, x, y, rad, rot, true);
+      C.beginPath(); C.arc(x, y, rad * 0.2, 0, Math.PI * 2); C.fill();
+    }
+  }
+  const out = new Uint8Array(S * S * 4);
+  const dA = A.getImageData(0, 0, S, S).data, dP = P.getImageData(0, 0, S, S).data, dO = O.getImageData(0, 0, S, S).data, dC = C.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < S * S; i++) { out[i * 4] = dP[i * 4]; out[i * 4 + 1] = dO[i * 4]; out[i * 4 + 2] = dC[i * 4]; out[i * 4 + 3] = Math.max(dA[i * 4], dP[i * 4]); }
+  flowerTex = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
+  flowerTex.flipY = false; flowerTex.generateMipmaps = true;
+  flowerTex.minFilter = THREE.LinearMipmapLinearFilter; flowerTex.magFilter = THREE.LinearFilter;
+  flowerTex.needsUpdate = true;
+  return flowerTex;
 }
 
 // blossom cards round clump spheres: position, a crown normal, uv, a per-card seed
@@ -83,16 +177,18 @@ function cards(clumps, per, size, r, flat = 1) {
   return g;
 }
 
-// the crown (and shrub) material: noise-cut blossom cards, soft pixels with a glyph sparkle
-function bloomMaterial(look, { lit, shade, sparkle = 0.08, kind = 0 }) {
+// the crown (and shrub) material: blossom cards printed from the flower
+// atlas (alpha-tested, no blending), lit as one volume
+function bloomMaterial(look, { lit, shade, kind = 0 }) {
   return rawMaterial({
-    uniforms: { uLit: lit, uShade: shade, uKeyDir: look.uKeyDir, uKeyCol: look.uKeyCol, uNightK: look.night, uSpark: { value: sparkle }, uKind: { value: kind },
-      uSparkG: { value: [gIndex('*'), gIndex('+'), gIndex('o'), gIndex('c'), gIndex('·'), gIndex('✠')] } },
+    uniforms: { uLit: lit, uShade: shade, uKeyDir: look.uKeyDir, uKeyCol: look.uKeyCol, uKind: { value: kind }, tFlower: { value: flowerAtlas() } },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */`
       uniform float uTime; attribute float aSeed; varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint; varying vec3 vWP;
       void main() {
-        vUv = uv; vSeed = aSeed;
+        // one of the atlas's four clusters, by the card's seed
+        float t = floor(aSeed * 3.999);
+        vUv = (uv + vec2(mod(t, 2.0), floor(t / 2.0))) * 0.5; vSeed = aSeed;
         vec4 w = instanceMatrix * vec4(position, 1.0);
         float ph = instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.17;
         w.x += sin(uTime * 1.2 + ph + position.y) * 0.03 * position.y;
@@ -104,30 +200,29 @@ function bloomMaterial(look, { lit, shade, sparkle = 0.08, kind = 0 }) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
-      uniform vec3 uLit, uShade, uKeyDir, uKeyCol; uniform float uNightK, uSpark, uKind; uniform float uSparkG[6];
+      uniform vec3 uLit, uShade, uKeyDir, uKeyCol; uniform float uKind; uniform sampler2D tFlower;
       varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint; varying vec3 vWP;
       void main() {
-        // a cluster of small flowers: noise cut inside a soft disc
-        vec2 p = vUv - 0.5;
-        float n = rmNoise(vUv * 6.0 + vSeed * 37.0) * 0.55 + rmNoise(vUv * 14.0 - vSeed * 21.0) * 0.3 + rmNoise(vUv * 30.0 + vSeed * 5.0) * 0.15;
-        float a = n - length(p) * 1.3;
-        if (a < 0.02 || vDepth < 1.2) discard;
+        vec4 f = texture2D(tFlower, vUv);
+        // cards seen edge-on smear into streaks: drop them (the crown has plenty)
+        vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
+        if (f.a < 0.5 || vDepth < 1.2 || abs(dot(fn, normalize(cameraPosition - vWP))) < 0.28) discard;
         RM_MASK_CLEAR
-        vec3 N = normalize(vN) * (gl_FrontFacing ? 1.0 : 1.0);
+        vec3 N = normalize(vN);
         float l = clamp(dot(N, normalize(uKeyDir)) * 0.6 + 0.45, 0.0, 1.0);
         float rim = pow(1.0 - abs(dot(N, normalize(cameraPosition - vWP))), 2.0);
-        vec3 lit = uLit * (0.85 + 0.3 * vTint);
-        vec3 c = mix(uShade * 0.45, lit, l);
-        // flower centres paler, gaps between petals deeper
-        c = mix(c, mix(lit, vec3(1.0, 0.92, 0.96), 0.35), smoothstep(0.32, 0.5, a) * 0.5 * l);
-        c *= 0.8 + 0.25 * n;
-        c += uKeyCol * rim * l * 0.25;
-        // a glyph sparkle on a few cards: pale, bright enough to bloom
-        if (vSeed < uSpark) {
-          float gi = uSparkG[int(floor(fract(vSeed * 91.7) * 5.99))];
-          float gl = glyph(gi, vec2(vUv.x, 1.0 - vUv.y));
-          c = mix(c, mix(lit, vec3(1.0), 0.45) * (0.75 + 0.35 * sin(uTime * 2.0 + vSeed * 60.0)), gl * smoothstep(7.0, 14.0, vDepth));   // (not on the near crowns, where a card's glyph would be huge)
-        }
+        // each card a little lighter or darker, so the crown has depth
+        float v = 0.78 + 0.4 * fract(vSeed * 53.1) ;
+        vec3 lit = uLit * (0.85 + 0.3 * vTint) * v;
+        vec3 petal = mix(uShade * 0.6, lit * 0.85, l);
+        vec3 gap = uShade * (0.16 + 0.16 * l);
+        vec3 line = mix(lit, vec3(1.0, 0.94, 0.98), 0.4 - 0.25 * uKind) * (0.6 + 0.45 * l);
+        vec3 c = mix(gap, petal, f.r);
+        c = mix(c, uShade * 0.3, f.b * 0.8);
+        c = mix(c, line, f.g * smoothstep(40.0, 12.0, vDepth));
+        c += uKeyCol * rim * l * 0.2;
+        // saturated, like the reference's hot pink crowns
+        c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.35), 0.0);
         gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
       }`,
   });
@@ -144,16 +239,25 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   };
   const mark = (x, y) => { const k = key(x, y); if (!near.has(k)) near.set(k, []); near.get(k).push([x, y]); };
   const step = mobile ? 9 : 6.5;
+  // the avenue (the reference): from the arrival up to Hearthstead the path
+  // runs between two tight, regular rows of trees, paired across the path,
+  // their crowns meeting over it, with a second row and the shrub band behind
+  const AVENUE = { approach: 1, pilgrim: 1 };
+  const aStep = mobile ? 6.4 : 5.2;
   for (const [name, P] of Object.entries(PATHS)) {
     if (name === 'row' || name === 'jetty') continue;
+    const ave = !!AVENUE[name];
     for (let i = 1; i < P.pts.length; i++) {
       const [x0, y0] = P.pts[i - 1], [x1, y1] = P.pts[i];
       const L = Math.hypot(x1 - x0, y1 - y0), tx = (x1 - x0) / L, ty = (y1 - y0) / L;
-      for (let s = r() * step; s < L; s += step * (0.8 + r() * 0.4)) {
+      const st = ave ? aStep : step;
+      for (let s = ave ? st * 0.5 : r() * step; s < L; s += ave ? st : step * (0.8 + r() * 0.4)) {
         for (const side of [-1, 1]) {
-          for (const [lat0, kind] of [[P.w / 2 + 3.4, 'tree'], [P.w / 2 + 8.8, 'tree2'], [P.w / 2 + 13.5, 'shrub']]) {
-            if (kind === 'tree2' && r() < (mobile ? 0.75 : 0.45)) continue;
-            const lat = lat0 + r() * 2.2, al = (r() - 0.5) * step * 0.5;
+          const rows = ave ? [[P.w / 2 + 2.7, 'tree'], [P.w / 2 + 7.6, 'tree2'], [P.w / 2 + 12.5, 'shrub']] : [[P.w / 2 + 3.4, 'tree'], [P.w / 2 + 8.8, 'tree2'], [P.w / 2 + 13.5, 'shrub']];
+          for (const [lat0, kind] of rows) {
+            if (kind === 'tree2' && r() < (ave ? (mobile ? 0.6 : 0.25) : (mobile ? 0.75 : 0.45))) continue;
+            const lat = lat0 + r() * (ave && kind === 'tree' ? 0.5 : 2.2);
+            const al = kind === 'tree2' && ave ? st * 0.5 : ave ? (r() - 0.5) * 0.6 : (r() - 0.5) * step * 0.5;
             const x = x0 + tx * (s + al) - ty * lat * side, y = y0 + ty * (s + al) + tx * lat * side;
             if (kind === 'shrub') {
               if (!placer.ok(x, y, { path: 1.5, slope: 0.5, landmark: 1 })) continue;
@@ -161,8 +265,8 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
               if (!mobile && r() < 0.7) { const x2 = x + tx * 2.2, y2 = y + ty * 2.2; if (placer.ok(x2, y2, { path: 1.5, slope: 0.5, landmark: 1 })) shrubs.push([x2, y2, 0.7 + r() * 0.5, r()]); }
               continue;
             }
-            if (!placer.ok(x, y, { path: 2.4, slope: 0.45, landmark: 3 }) || !free(x, y, 4.6)) continue;
-            spots.push([x, y, 0.85 + r() * 0.35, r()]); mark(x, y);
+            if (!placer.ok(x, y, { path: ave ? 2.3 : 2.4, slope: 0.45, landmark: 3 }) || !free(x, y, ave ? 4.4 : 4.6)) continue;
+            spots.push([x, y, ave ? 0.95 + r() * 0.15 : 0.85 + r() * 0.35, r()]); mark(x, y);
           }
         }
       }
@@ -170,9 +274,9 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   }
   const out = [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Cc = new THREE.Color();
-  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 26 : 56, mobile ? 0.92 : 0.8, rr) }; });
+  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 18 : 34, mobile ? 0.95 : 0.85, rr) }; });
   const crownMat = bloomMaterial(look, { lit: look.bl, shade: look.bs });
-  const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  const barkMat = barkMaterial(look);
   barkMat.name = 'cherry-bark';
   variants.forEach((v, vi) => {
     const list = spots.filter((_, i) => i % variants.length === vi);
@@ -185,9 +289,8 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
       M.compose(P, q, S); tm.setMatrixAt(i, M); cm.setMatrixAt(i, M);
     });
     for (const m of [tm, cm]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.castShadow = false; m.userData.scenery = true; }
-    tm.receiveShadow = true; tm.name = 'cherry-trunks-' + vi; cm.name = 'cherry-crowns-' + vi;
-    cm.userData.raw = true;
-    glyphs(tm, { cell: 0.06, density: 0.8 });
+    tm.name = 'cherry-trunks-' + vi; cm.name = 'cherry-crowns-' + vi;
+    cm.userData.raw = true; tm.userData.raw = true;
     out.push(tm, cm);
   });
   // the autumn shrub band
@@ -195,7 +298,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
     const sr = rng(55);
     const sg = cards([{ c: new THREE.Vector3(0, 0.55, 0), r: 0.75 }, { c: new THREE.Vector3(0.55, 0.45, 0.2), r: 0.55 }, { c: new THREE.Vector3(-0.5, 0.4, -0.15), r: 0.55 }], mobile ? 10 : 16, 0.55, sr, 0.7);
     const hedgeLit = { value: new THREE.Color() }, hedgeShade = { value: new THREE.Color() };
-    const sm = bloomMaterial(look, { lit: hedgeLit, shade: hedgeShade, sparkle: 0.05, kind: 1 });
+    const sm = bloomMaterial(look, { lit: hedgeLit, shade: hedgeShade, kind: 1 });
     const hm = new THREE.InstancedMesh(sg, sm, shrubs.length);
     shrubs.forEach(([x, y, s], i) => {
       q.setFromAxisAngle(UP, sr() * 6.283);
@@ -210,10 +313,13 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   return { meshes: out, count: spots.length, shrubs: shrubs.length, spots, update: out.update || (() => {}) };
 }
 
-// petals in the air round the reader: a box of instanced quads that wraps
-// with him, falling and drifting downwind
+// petals in the air round the reader: instanced quads in a box that wraps
+// with him, falling and drifting downwind. Each is a five-petal blossom or a
+// single petal, white-outlined over a pink fill (the reference's drifting
+// petal shapes); half of them stay in a small box near the camera, so they
+// read large in the foreground.
 export function makePetals({ mobile, look }) {
-  const N = mobile ? 60 : 150;
+  const N = mobile ? 90 : 240;
   const quad = new THREE.PlaneGeometry(1, 1);
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = quad.index; geo.attributes.position = quad.attributes.position; geo.attributes.uv = quad.attributes.uv;
@@ -225,17 +331,20 @@ export function makePetals({ mobile, look }) {
   const mat = rawMaterial({
     uniforms: uni, side: THREE.DoubleSide,
     vertexShader: /* glsl */`
-      uniform float uTime; attribute vec4 aS; uniform vec3 uCenter; varying vec2 vUv; varying float vDepth, vK;
+      uniform float uTime; attribute vec4 aS; uniform vec3 uCenter; varying vec2 vUv; varying float vDepth, vK, vShape;
       void main() {
-        const float B = 24.0, H = 6.0;
+        bool nearBox = fract(aS.x * 7.31) < 0.5;
+        float B = nearBox ? 9.0 : 26.0, H = nearBox ? 4.0 : 7.0;
         float t = uTime;
         vec2 drift = vec2(0.7, 0.3) * t + vec2(sin(t * 1.3 + aS.w * 30.0), cos(t * 1.1 + aS.x * 20.0)) * 0.4;
         vec2 o = uCenter.xz - B * 0.5;
-        vec3 p = vec3(o.x + mod(aS.x * B + drift.x - o.x, B), uCenter.y - 2.0 + mod(aS.y * H - (0.55 + aS.w * 0.4) * t, H), o.y + mod(aS.z * B + drift.y - o.y, B));
-        // a tumbling petal: a small quad spinning round a random axis
-        float a = t * (1.5 + aS.w * 2.0) + aS.x * 6.28;
+        vec3 p = vec3(o.x + mod(aS.x * B + drift.x - o.x, B), uCenter.y - 0.6 + mod(aS.y * H - (0.45 + aS.w * 0.35) * t, H), o.y + mod(aS.z * B + drift.y - o.y, B));
+        // a tumbling petal: a quad spinning round a random axis
+        float a = t * (1.2 + aS.w * 1.6) + aS.x * 6.28;
         vec3 ax = normalize(vec3(aS.y - 0.5, aS.z - 0.5, aS.w - 0.5) + 1e-3);
-        vec3 v = vec3(position.xy * vec2(0.13, 0.09), 0.0);
+        vShape = step(0.55, fract(aS.z * 5.7));          // 1: a whole blossom, 0: one petal
+        float sz = (0.11 + 0.09 * aS.w) * (vShape > 0.5 ? 1.25 : 1.0);
+        vec3 v = vec3(position.xy * vec2(sz, sz * (vShape > 0.5 ? 1.0 : 0.7)), 0.0);
         v = v * cos(a) + cross(ax, v) * sin(a) + ax * dot(ax, v) * (1.0 - cos(a));
         vUv = uv; vK = aS.w;
         vec4 mv = viewMatrix * vec4(p + v, 1.0);
@@ -243,12 +352,21 @@ export function makePetals({ mobile, look }) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
-      uniform vec3 uLit, uShade; varying vec2 vUv; varying float vDepth, vK;
+      uniform vec3 uLit, uShade; varying vec2 vUv; varying float vDepth, vK, vShape;
       void main() {
         vec2 q = vUv - 0.5;
-        if (length(q * vec2(1.0, 1.4)) > 0.5 || vDepth < 1.5) discard;
+        float d;
+        if (vShape > 0.5) {
+          // five round petals: a polar rose
+          float r = length(q), an = atan(q.y, q.x);
+          d = r / (0.3 + 0.17 * cos(5.0 * an)) - 1.0;
+        } else d = length(q * vec2(1.0, 1.5)) / 0.48 - 1.0 + 0.25 * smoothstep(0.1, 0.5, q.x) * (1.0 - smoothstep(0.0, 0.08, abs(q.y)));   // a petal with a notch
+        if (d > 0.0 || vDepth < 1.6) discard;
         RM_MASK_CLEAR
-        vec3 c = mix(uLit * 0.9, mix(uLit, vec3(1.0), 0.25), vK);
+        float fw = fwidth(d) * 2.5 + 0.12;
+        float edge = smoothstep(-fw, -fw * 0.4, d);
+        vec3 fill = mix(uLit * 0.85, mix(uLit, vec3(1.0), 0.3), vK);
+        vec3 c = mix(fill * 0.8, vec3(1.0, 0.95, 0.98) * 0.85, edge);
         gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
       }`,
   });

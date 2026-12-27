@@ -26,10 +26,34 @@ export const GROUND = {
 // sky.js look: the ground follows the time of day
 export function tintGround(look) { GROUND.uGG = look.gG; GROUND.uGP = look.gP; GROUND.uGHill = look.rN; GROUND.uGTint.value = 1; GROUND.uSgBase.value = 0.6; GROUND.uSgInk.value = 0.8; }
 
+// the path's glyphs (the reference): dark earth densely strewn with small
+// pale dashes, instead of the field's sparse crosses and bars. Edits the
+// surface-glyph block (js/ascii.js surfaceGlyphs) already in the shader: on
+// the path its cells are smaller, every cell is a dash (- / \ '), most cells
+// print, and the ink is pale (bone, a trace of the earth's hue), still lit a
+// little in the dark. Off the path nothing changes.
+const DASH = [
+  ['vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);',
+   'float rmPathK = smoothstep(0.3, 0.7, vGPath), rmHillK = smoothstep(14.0, 30.0, vCtW.y) * (1.0 - rmPathK);\n        vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod * mix(1.0, 0.45, rmPathK) * mix(1.0, 0.5, rmHillK));'],
+  ['vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);',
+   'if (rmPathK > 0.5) { float hk = fract(h * 7.13); gi = hk < 0.5 ? 22.0 : hk < 0.68 ? 19.0 : hk < 0.86 ? 20.0 : 34.0; }\n        else if (rmHillK > 0.5) { float hk = fract(h * 5.31); gi = hk < 0.3 ? 19.0 : hk < 0.6 ? 20.0 : hk < 0.82 ? 34.0 : 22.0; }\n        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);'],
+  ['ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);',
+   'float gaPath = ga * step(fract(h * 91.7 + 0.37), 0.9), gaHill = ga * step(fract(h * 91.7 + 0.37), 0.72);\n        ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);'],
+  ['gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;',
+   'gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * (1.0 - 0.3 * gaPath) + mix(uSgBone, hue, 0.15) * (0.4 + 0.8 * lt) * gaPath, rmPathK);\n          { float rmGrassK = (1.0 - smoothstep(0.05, 0.3, vGPath)) * (1.0 - rmHillK) * uGTint; vec3 dh = diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4);\n            gl_FragColor.rgb = mix(gl_FragColor.rgb, dh * dot(gl_FragColor.rgb, vec3(0.333)) * 1.2, 0.55 * rmGrassK); }   // the field between blades stays green under violet light\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * 1.15 * (1.0 - 0.3 * gaHill) + mix(vec3(1.0), hue, 0.5) * (0.3 + 0.75 * lt) * gaHill, rmHillK);\n          gl_FragColor.rgb = max(mix(vec3(dot(gl_FragColor.rgb, vec3(0.333))), gl_FragColor.rgb, 1.0 + 0.9 * rmHillK), 0.0);   // the ridge keeps a saturated hue (blue-teal by day)'],
+];
+function pathDashes(sh) {
+  let fs = sh.fragmentShader;
+  if (!fs.includes(DASH[0][0])) return;
+  for (const [a, b] of DASH) { if (!fs.includes(a)) { console.warn('[runemere] ground dashes: surface-glyph shader changed'); return; } fs = fs.replace(a, b); }
+  sh.fragmentShader = fs;
+}
+
 export function shadeGround(mat) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
+    pathDashes(sh);
     Object.assign(sh.uniforms, GROUND, { uNight: GU.uNight });
     if (GROUND.uGTint.value > 0) { sh.uniforms.uSgBase = GROUND.uSgBase; sh.uniforms.uSgInk = GROUND.uSgInk; }
     sh.vertexShader = 'attribute float aPath;\nvarying vec3 vCtW; varying float vGPath;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCtW = (modelMatrix * vec4(position, 1.0)).xyz; vGPath = aPath;');
@@ -39,7 +63,7 @@ export function shadeGround(mat) {
       {
         // warm grass and a pale warm path at dusk, green by day, teal under the moon (keeps the field's variation)
         float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-        vec3 tint = mix(uGG, uGP, smoothstep(0.08, 0.5, vGPath)) * (0.45 + gl * 5.5);
+        vec3 tint = mix(uGG * (0.62 + gl * 6.0), uGP * (0.45 + gl * 5.5), smoothstep(0.08, 0.5, vGPath));   // (the grass ground a little brighter, so the field between blades reads green)
         // the high fells take the far ranges' colour (violet at dusk, blue-grey by day), so they read as mountains
         tint = mix(tint, uGHill * (0.8 + gl * 3.0), smoothstep(14.0, 42.0, vCtW.y) * 0.85);
         diffuseColor.rgb = mix(diffuseColor.rgb, tint, uGTint);
@@ -52,7 +76,7 @@ export function shadeGround(mat) {
         float line = 1.0 - smoothstep(1.0 * fw, 2.5 * fw, d);
         float idx = 1.0 - smoothstep(1.5 * fw, 3.5 * fw, di);
         // gone where lines would crowd closer than a few pixels, and under water
-        float keep = (1.0 - smoothstep(uCtStep * 0.05, uCtStep * 0.14, fw)) * smoothstep(0.2, 0.8, hgt) * uCtOn;
+        float keep = (1.0 - smoothstep(uCtStep * 0.05, uCtStep * 0.14, fw)) * smoothstep(0.2, 0.8, hgt) * (1.0 - smoothstep(10.0, 18.0, hgt)) * uCtOn;   // (not on the high fells, where they stacked into terraces)
         float ct = max(line * 0.6, idx) * keep;
         // (scaled by the ground's own colour: the glyph layer reads light over
         // albedo, so this lifts the glyph tier the same on dark and pale ground)

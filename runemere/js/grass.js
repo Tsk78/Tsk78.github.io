@@ -50,7 +50,11 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
       varying vec2 vUv; varying float vGi, vH, vFade, vLit, vDepth;
       float h1(float n) { return fract(sin(n) * 43758.5453); }
       void main() {
-        vec2 off = (fract(aSeed.xy - uCenter / uTile + 0.5) - 0.5) * uTile;
+        // two in five blades crowd a small square round the reader (it wraps
+        // with him too), so the near field is a thick carpet to the path's edge
+        float inner = step(h1(aSeed.y * 57.3 + 3.1), 0.4);
+        float tl = uTile * mix(1.0, 0.3, inner);
+        vec2 off = (fract(aSeed.xy * mix(1.0, 3.7, inner) - uCenter / tl + 0.5) - 0.5) * tl;
         vec2 wxz = uCenter + off;
         vec2 fuv = vec2((wxz.x - uField.x) / uField.z, (-wxz.y - uField.y) / uField.w);
         vec4 f = texture2D(tField, fuv);
@@ -58,7 +62,7 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         float dens = f.g * step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
         vFade = smoothstep(uTile * 0.5, uTile * 0.36, dist);
         float keep = step(aSeed.z, dens) * step(0.01, vFade);
-        float hgt = (0.3 + 0.5 * h1(aSeed.x * 91.7)) * (0.6 + 0.5 * dens) * keep;
+        float hgt = (0.32 + 0.55 * h1(aSeed.x * 91.7)) * (0.65 + 0.5 * dens) * keep;
         // the reader parts the blades in a small circle; his wake lies them
         // over along the way he came, and they rise again as it fades
         vec2 away = wxz - uReader.xz; float ad = length(away);
@@ -71,7 +75,7 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
           lie = max(lie, w * 0.4);
         }
         hgt *= 1.0 - lie;
-        float wid = hgt * 0.55;      // a glyph keeps its proportions (cells are 1:1.6)
+        float wid = hgt * 0.65;      // a glyph a little wider than its cell, so the strokes read as lush blades
         // billboard around the vertical axis
         vec3 base = vec3(wxz.x, f.r - 0.03, wxz.y);
         vec3 toCam = cameraPosition - base; toCam.y = 0.0;
@@ -95,9 +99,9 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         if (gl_FragCoord.z > texture2D(tSceneDepth, gl_FragCoord.xy / uScreen).x + 1e-5) discard;
         float a = glyph(vGi, vec2(vUv.x, 1.0 - vUv.y));
         if (a < 0.3) discard;
-        // dark moss blades; only the top third catches light (the moon, his lantern near him)
-        float tip = smoothstep(0.55, 1.0, vH);
-        vec3 c = uBase * (0.16 + 0.5 * vH) + uTip * tip * (0.25 + 0.55 * tip) * (0.7 + vLit * 0.8);
+        // lush blades, darker at the root, the top third catching the light (sunlit yellow tips by day and dusk)
+        float tip = smoothstep(0.5, 1.0, vH);
+        vec3 c = uBase * (0.35 + 0.85 * vH) + uTip * tip * (0.3 + 0.6 * tip) * (0.75 + vLit * 0.6);
         c *= uBright * (0.35 + 0.65 * vFade);
         c += vec3(1.0, 0.6, 0.25) * vLit * vLit * 0.06 * tip;
         gl_FragColor = vec4(rmFog(c, vDepth), a * vFade);
