@@ -1,84 +1,186 @@
-// Loading screen: a swarm of glyphs builds one of the world's own objects in
-// 3D while a small editor panel underneath says what the load is really doing.
+// Loading screen: a swarm of tiny glyphs builds one of the world's own objects
+// in 3D while a small editor panel underneath says what the load is really
+// doing.
 //
-// The top of the screen is a point cloud of a few thousand monospace glyphs
-// (fewer on phones) that swirl on a curl field and settle, stage by stage, into
-// an object that turns slowly in perspective. Each stage is tied to a real
-// load step, so the object is finished when the world is. Each visit picks an
-// object at random, never last visit's (localStorage); ?shape=NAME forces one.
+// The top of the screen is a point cloud of tens of thousands of monospace
+// glyphs (fewer on phones). The object is made in parts, one part per load
+// step: each part's glyphs pour in as a comet-like stream from the lower left
+// and settle into it, the parts floating apart in a tilted exploded view. When
+// the load nears its end the parts drop into place one after another while the
+// view swings from three-quarter to front-on, so the object is finished when
+// the world is. Each visit picks an object at random, never last visit's
+// (localStorage); ?shape=NAME forces one, ?glyphs=N sets the count.
 //   main valley: stone (the sword in the stone), arch (the Waystone Arch),
 //                kasa (the ronin's hat), torii (a gate), koi
 //   Runemere:    runes (the Waystone Arch, runes lit), keep (Beacon Keep),
 //                moon (a crescent over the Mere), ronin
 // The panel shows the step as a function in a boot file, a short snippet of
-// what that step runs (typed as the step's progress advances), a status dot,
-// frame N/450 from the progress and the count of settled glyphs.
+// what that step runs (typed as the step's progress advances, with a few live
+// values), a status dot, frame N/450 from the progress and the count of
+// settled glyphs.
 //
 // main.js reports progress through window.__loadP (0..1) and the step through
 // window.__loadMsg; #loader stays a live region whose .msg says the step in
-// plain words. With reduced motion nothing swirls: the glyphs sit in place and
-// the object fills in steps. Plain 2D canvas with a pre-rendered glyph atlas,
-// no three.js, so it runs before anything else has arrived; it stops by itself
-// once #loader is removed. ?loader=classic (or ?loader=N) loads the earlier
-// glyph scenes from js/loader-classic.js instead.
+// plain words. With reduced motion nothing flies: the object sits assembled
+// and fills in eighths. Raw WebGL points with a glyph atlas (no three.js, so it
+// runs before anything else has arrived); all the motion is worked out in the
+// vertex shader, so a busy main thread only makes it step, never stall. It
+// stops by itself, and frees its GL context, once #loader is removed. Without
+// WebGL, or with ?loader=classic (or ?loader=N), the earlier glyph scenes in
+// js/loader-classic.js run instead.
 (() => {
   const root = document.getElementById('loader');
   if (!root) return;
   const here = document.currentScript && document.currentScript.src;
-  if (/[?&]loader=(classic|\d+)/.test(location.search) && here) {
+  const classic = () => {
+    if (!here) return;
     const s = document.createElement('script');
     s.src = new URL('loader-classic.js', here).href;
     document.head.appendChild(s);
-    return;
+  };
+  if (/[?&]loader=(classic|\d+)/.test(location.search)) { classic(); return; }
+  const cv = document.createElement('canvas');
+  const gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: true, preserveDrawingBuffer: false, powerPreference: 'low-power' });
+  if (!gl) { classic(); return; }
+
+  // ------------------------------------------------------------ GL programs
+  // (compiled first, so a GPU that can't run them falls back to the classic loader untouched)
+  const VS = `
+attribute vec3 aP, aN; attribute vec4 aC, aI; attribute vec3 aD;
+uniform mat3 uR; uniform vec3 uOff[24]; uniform vec3 uL;
+uniform vec2 uRes, uC, uSrc; uniform vec4 uMote, uKick;
+uniform float uRS, uT, uB, uW, uPx, uDpr, uStill, uPass, uNG;
+varying vec3 vCol; varying float vG;
+const float DZ = 3.4;
+void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; }
+void main() {
+  vec3 p = uR * (aP + uOff[int(aI.x + 0.5)]);
+  float s = DZ / (DZ - p.z);
+  vec2 tgt = uC + p.xy * s * uRS;
+  float seed = aI.z, h1 = fract(seed * 127.1), h2 = fract(seed * 311.7 + 0.37);
+  float called = step(aD.x, uT);
+  float f = called * clamp((uT - aD.x) / aD.z, 0.0, 1.0);
+  bool settled = uStill > 0.5 || f >= 1.0;
+  if ((uPass < 0.5) != settled) { hide(); return; }
+  vec3 n = uR * aN;
+  float dif = max(dot(n, uL), 0.0);
+  float spec = pow(max(dot(reflect(-uL, n), vec3(0.0, 0.0, 1.0)), 0.0), 14.0) * aC.w;
+  float sh = 0.1 + 1.0 * dif;
+  if (n.z < 0.0) sh *= 0.32;                       // faces turned away stay dark
+  sh *= mix(1.0, 0.55, clamp((0.6 - p.z) / 2.0, 0.0, 1.0));   // and the far side dims
+  vec3 lit = aC.rgb * sh + vec3(1.0, 0.93, 0.8) * spec * 0.9;
+  lit = mix(lit, aC.rgb * 1.15, aI.w);
+  if (fract(seed * 913.0 + uT * 0.07) < 0.0025) lit = mix(lit, vec3(1.0, 0.96, 0.86), 0.7);   // a twinkle
+  vec2 pos; float size = uPx * s, depth = clamp(-p.z / 3.0, -0.99, 0.99);
+  if (uStill > 0.5) {
+    pos = tgt;
+    if (called < 0.5) lit = aC.rgb * 0.13;            // reduced motion: the rest waits as a ghost
+    vG = floor(fract(seed * 17.0) * uNG);
+  } else {
+    // the stream: from the lower left, sweeping round into the part
+    float u;
+    if (called > 0.5) { float e = 1.0 - pow(1.0 - f, 3.0); u = mix(aD.y, 1.0, e); }
+    else {
+      u = 1.0 - (aI.y - uB) / uW;
+      if (u <= 0.0) { hide(); return; }
+      u = clamp(u, 0.0, 1.0) * 0.82 + 0.03 * sin(uT * 1.3 + h2 * 25.0);
+      u = clamp(u, 0.0, 1.0);
+    }
+    vec2 p0 = uSrc + vec2(h2 - 0.5, h1 - 0.5) * uRS * vec2(0.6, 0.5);
+    vec2 p1 = p0 + vec2(uRS * 1.3, -uRS * 0.15);
+    vec2 p2 = tgt + vec2(-uRS * 0.7, uRS * 0.55);
+    float v = 1.0 - u;
+    pos = v * v * v * p0 + 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u * u * u * tgt;
+    float spread = v * v * uRS * 0.35;
+    pos += vec2(sin(uT * 1.7 + h1 * 40.0), cos(uT * 1.3 + h2 * 40.0)) * spread * (0.4 + h1);
+    if (!settled) {
+      float a = smoothstep(0.0, 0.18, u);
+      vec3 hot = aC.rgb * (0.7 + 0.6 * h1) + 0.12;
+      lit = mix(hot, lit, f * f) * a;
+      size = mix(uPx * (0.75 + 0.5 * h2), size, f);
+      depth = mix(-0.995, depth, f);
+      vG = mod(floor(fract(seed * 17.0) * uNG) + floor(uT * 9.0 + h1 * 9.0), uNG);
+    } else vG = floor(fract(seed * 17.0) * uNG);
   }
+  // the pixie pushes glyphs aside; a tap scatters them
+  vec2 d = pos - uMote.xy; float l = length(d) + 0.001;
+  pos += d / l * max(0.0, uMote.z - l) * 0.55 * uMote.w;
+  float age = uT - uKick.z;
+  if (age > 0.0 && age < 3.0) {
+    vec2 dk = pos - uKick.xy; float lk = length(dk) + 0.001;
+    pos += dk / lk * uRS * 1.3 * (0.4 + h1) * exp(-lk / uRS) * exp(-age * 1.5) * (1.0 - exp(-age * 25.0));
+  }
+  vCol = min(lit, vec3(1.0));
+  gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, depth, 1.0);
+  gl_PointSize = max(1.0, size * uDpr);
+}`;
+  const FS = `
+precision mediump float;
+uniform sampler2D uA; uniform vec2 uGrid; uniform float uAdd;
+varying vec3 vCol; varying float vG;
+void main() {
+  vec2 cell = vec2(mod(vG, uGrid.x), floor(vG / uGrid.x));
+  float a = texture2D(uA, (cell + gl_PointCoord) / uGrid, -1.2).a;
+  if (a < 0.2) discard;
+  gl_FragColor = vec4(vCol * min(1.0, a * 1.6), 1.0);
+}`;
+  function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+  const prog = gl.createProgram();
+  try {
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  } catch (e) { console.warn('[loader] no GL swarm, the classic loader instead', e); classic(); return; }
 
   const RUNE = root.dataset.world === 'runemere';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = Math.min(innerWidth, innerHeight) < 700 || matchMedia('(pointer: coarse)').matches;
-  const N = Math.min(20000, +(/[?&]glyphs=(\d+)/.exec(location.search) || [])[1] || (small ? 3600 : 7200));   // ?glyphs=N to test
-
-  // palette (css/style.css :root, js/palette.js)
-  const INK = '#07080c';
-  const COLS = [[255, 178, 74], [255, 207, 90], [222, 128, 52], [58, 214, 184], [232, 220, 196]];   // amber, gold, ember, teal, bone
-  const ALV = [0.16, 0.34, 0.62, 1];   // the four brightness levels in the atlas
+  const touch = matchMedia('(hover: none), (pointer: coarse)').matches;
+  const small = Math.min(innerWidth, innerHeight) < 700 || touch;
+  const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
+  // glyph counts per device: a phone takes 16k tiny glyphs at 60 fps, an older
+  // one 9k; a desktop 36k (?glyphs=N to test)
+  const N = Math.max(500, Math.min(80000, +(/[?&]glyphs=(\d+)/.exec(location.search) || [])[1] || (small ? (lowEnd ? 9000 : 16000) : (lowEnd ? 20000 : 36000))));
+  const INK = [7, 8, 12];
   const GLYPHS = RUNE ? '|/\\<>^vXY+*=:;#%01' : '01{}[]()<>=+-*/;:#%';
 
   // ------------------------------------------------------------ the steps
-  // [what main.js says, function, status, code]. Code is a short honest
-  // summary of what that step runs (js/main.js boot(), runemere/js/main.js).
+  // [what main.js says, function, status, first line, code]. Code is a short
+  // honest summary of what that step runs (js/main.js boot(),
+  // runemere/js/main.js). A line ending in ` @X` shows a live value, dimmed,
+  // once typed: P the load's progress, L the step's own, M mobile, G settled
+  // glyphs, B the build, A the assembly.
   const STEPS = RUNE ? {
     file: 'runemere/boot.js',
     at: [0, 0.35, 0.6, 0.85],
     list: [
       ['Raising the hills', 'raise_hills', 'raising the hills', 18, `function raiseHills() {
-  const terrain = new Terrain({ mobile });
+  const terrain = new Terrain({ mobile }); @M
   scene.add(terrain.ground);
   // the ground prints glyphs too
-  surfaceGlyphs(terrain.ground.material, 0.16, 0.55);
+  surfaceGlyphs(terrain.ground.material);
   scene.add(terrain.buildWater());
-  progress(0.3);
+  progress(0.3); @P
 }`],
       ['Filling the Mere', 'fill_mere', 'filling the mere', 41, `function fillMere() {
-  const landmarks = new Landmarks({ scene, terrain });
+  const landmarks = new Landmarks(world);
   landmarks.list.forEach(setupLights);
-  progress(0.4);
-  const player = new Player({ terrain, landmarks });
-  rig.setColliders(landmarks.list.map((s) => s.group));
-  progress(0.5);
+  progress(0.4); @P
+  const player = new Player(world);
+  rig.setColliders(landmarks.groups);
+  progress(0.5); @L
 }`],
       ['Lighting the runes', 'light_runes', 'lighting the runes', 67, `function lightRunes() {
   ascii.collect();
   rig.apply(rig.keyPose('K0'));
-  renderer.setAnimationLoop(frame);   // first frame
-  progress(0.6);
-  // zone 0: the arch, its runes and its lantern
-  landmarks.loadModels('models/', ['A']);
+  renderer.setAnimationLoop(frame);
+  progress(0.6); @P
+  // zone 0: the arch, its runes, its lantern
+  landmarks.loadModels('models/', ['A']); @G
 }`],
       ['Waking the ronin', 'wake_ronin', 'waking the ronin', 92, `async function wakeRonin() {
   await player.load(loader.manager);
   heroGlyphs(player.object, 0.03);
-  progress(0.9);
-  await intro;
+  progress(0.9); @P
+  await intro; @A
   progress(1);
   liftLoader();
 }`],
@@ -86,7 +188,7 @@
     done: ['runemere/render.js', 'render_frame', 'rendering', 12, `function frame(t) {
   const dt = clock.getDelta();
   for (const fn of updates) fn(dt, t);
-  ascii.render(renderer, scene, camera);
+  ascii.render(renderer, scene, camera); @G
 }`],
   } : {
     file: 'valley/boot.js',
@@ -94,47 +196,54 @@
     list: [
       ['Opening the gate', 'fetch_three', 'fetching three.js', 1, `// three.js and the world's modules
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { AsciiPass, surfaceGlyphs } from './ascii.js';
+import { GLTFLoader }
+  from 'three/addons/loaders/GLTFLoader.js';
+import { AsciiPass } from './ascii.js';
 import { buildWorld } from './world.js';
 import { Knight3D } from './knight.js';`],
       ['Painting the sky', 'paint_sky', 'painting the sky', 24, `async function paintSky() {
-  // what the intro's first shots show, fetched side by side
-  const first = ['knight.glb', 'boulder_01.glb',
-    'waystone.lite.glb', 'modular_fort_01.lite.glb'];
-  holdBuildingMats(Promise.all(first.map(fetchGlb)));
-  await loadPremium(renderer, (p) => bar(p * 0.25));
+  // the intro's first shots, fetched at once
+  const first = ['knight.glb',
+    'boulder_01.glb', 'waystone.lite.glb',
+    'modular_fort_01.lite.glb'];
+  holdMats(Promise.all(first.map(fetchGlb)));
+  await loadPremium(renderer,
+    (p) => bar(p * 0.25)); @P
 }`],
       ['Growing the grass', 'grow_grass', 'growing the grass', 46, `async function growGrass() {
-  world = await buildWorld(scene, loader, CONFIG.quality,
-    (p) => bar(0.25 + p * 0.55));
-  addWaystone(scene, loader, world);
+  world = await buildWorld(scene, loader,
+    CONFIG.quality,
+    (p) => bar(0.25 + p * 0.55)); @P
+  addWaystone(scene, loader, world); @G
 }`],
       ['Calling the pixie', 'call_pixie', 'calling the pixie', 61, `function callPixie(p) {
   // past halfway through the world, she wakes
-  if (p > 0.6) step('Calling the pixie');
-  bar(0.25 + p * 0.55);
+  if (p > 0.6) step('Calling the pixie'); @L
+  bar(0.25 + p * 0.55); @P
 }`],
       ['Waking the knight', 'wake_knight', 'waking the knight', 77, `async function wakeKnight() {
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
-  renderer.compile(scene, camera);
+  renderer.compile(scene, camera); @A
   loaderEl.classList.add('done');
 }`],
     ],
     done: ['valley/render.js', 'render_frame', 'rendering', 12, `function frame(dt) {
   update(dt);
-  composer.render(dt);   // the scene, then the glyph pass
-  // every surface printed in IBM Plex Mono
+  composer.render(dt); @G
+  // the scene, then the glyph pass
 }`],
   };
 
   // ------------------------------------------------------------ the shapes
   // Model space: x right, y down, z towards the viewer, the object within
   // about -1..1. Each shape is a list of parts; a part belongs to a stage
-  // (0..3) and samples points with normals (for the light) into the cloud.
+  // (0..3), samples points with normals (for the light) into the cloud, may
+  // shade them (tex: a brightness factor, for stone courses and the like)
+  // and floats off by `off` in the exploded view until it drops into place.
   const R2 = Math.random;
   const TAU = Math.PI * 2;
+  const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
   const MK = document.createElement('canvas'); MK.width = MK.height = 256;
   const mk = MK.getContext('2d', { willReadFrequently: true });
   // a flat outline drawn in 256 px (0..256 maps to -1..1), extruded to depth d
@@ -152,7 +261,7 @@ import { Knight3D } from './knight.js';`],
     }
     const nf = fill.length / 2, ne = edge.length / 4, side = ne * d * 128;
     const area = (opt.oneFace ? 1 : 2) * nf + side;
-    return { stage, pal, area: area / 2800, ord: opt.ord, sample(out) {
+    return { ...opt, stage, pal, area: area / 2800, sample(out) {
       if (!nf) return;
       if (R2() * area < side && ne) {
         const k = (R2() * ne | 0) * 4, l = Math.hypot(edge[k + 2], edge[k + 3]);
@@ -167,7 +276,7 @@ import { Knight3D } from './knight.js';`],
   function lathe(stage, pal, cx, cz, y0, y1, r, opt = {}) {
     let area = 0; for (let i = 0; i < 32; i++) area += r((i + 0.5) / 32);
     area = area / 32 * TAU * Math.abs(y1 - y0) * (opt.arc || 1);
-    return { stage, pal, area: area * 1.1, ord: opt.ord, sample(out) {
+    return { ...opt, stage, pal, area: area * 1.1, sample(out) {
       let s; do { s = R2(); } while (R2() * opt.rmax > r(s));
       const a = (opt.a0 || 0) + R2() * TAU * (opt.arc || 1), rr = r(s);
       if (opt.skip && opt.skip(s, a)) return;
@@ -178,7 +287,7 @@ import { Knight3D } from './knight.js';`],
   }
   // a lumpy ellipsoid, cut flat below y = cut
   function blob(stage, pal, cx, cy, cz, rx, ry, rz, lump, cut = 9, opt = {}) {
-    return { stage, pal, area: (rx * ry + ry * rz + rx * rz) * 4.2, ord: opt.ord, sample(out) {
+    return { ...opt, stage, pal, area: (rx * ry + ry * rz + rx * rz) * 4.2, sample(out) {
       const u = R2() * 2 - 1, a = R2() * TAU, q = Math.sqrt(1 - u * u);
       const dx = q * Math.cos(a), dy = u, dz = q * Math.sin(a);
       const f = 1 + lump * (Math.sin(dx * 5.1 + dz * 2.3) * 0.6 + Math.sin(dy * 7.3 - dx * 3.1) * 0.4 + Math.sin(dz * 9 + dy * 4) * 0.25);
@@ -188,15 +297,29 @@ import { Knight3D } from './knight.js';`],
       out(x, y, z, nx / l, ny / l, nz / l);
     } };
   }
+  // an axis-aligned box's faces (no bottom unless opt.bottom); opt.skip(x, y, z, face) cuts holes
+  function boxs(stage, pal, x0, x1, y0, y1, z0, z1, opt = {}) {
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const F = [[dy * dz, 0], [dy * dz, 1], [dx * dz, 2], [opt.bottom ? dx * dz : 0, 3], [dx * dy, 4], [dx * dy, 5]];
+    const tot = F.reduce((a, f) => a + f[0], 0);
+    return { ...opt, stage, pal, area: tot * 1.1, sample(out) {
+      let r = R2() * tot, f = 0; while (f < 5 && r > F[f][0]) r -= F[f++][0];
+      let x = x0 + R2() * dx, y = y0 + R2() * dy, z = z0 + R2() * dz, n;
+      if (f === 0) { x = x0; n = [-1, 0, 0]; } else if (f === 1) { x = x1; n = [1, 0, 0]; }
+      else if (f === 2) { y = y0; n = [0, -1, 0]; } else if (f === 3) { y = y1; n = [0, 1, 0]; }
+      else if (f === 4) { z = z0; n = [0, 0, -1]; } else { z = z1; n = [0, 0, 1]; }
+      if (opt.skip && opt.skip(x, y, z, f)) return;
+      out(x, y, z, n[0], n[1], n[2]);
+    } };
+  }
   // a tube along a polyline [[x, y, z], ...]
   function tube(stage, pal, path, rad, opt = {}) {
     let len = 0; const segs = [];
     for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); segs.push([a, b, l]); len += l; }
-    return { stage, pal, area: len * rad * TAU * 1.2 + 0.02, ord: opt.ord, sample(out) {
+    return { ...opt, stage, pal, area: len * rad * TAU * 1.2 + 0.02, sample(out) {
       let k = R2() * len, i = 0; while (i < segs.length - 1 && k > segs[i][2]) k -= segs[i++][2];
       const [a, b, l] = segs[i], f = k / l;
       const tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l, tz = (b[2] - a[2]) / l;
-      // two vectors across the tube
       let ux = -ty, uy = tx, uz = 0; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
       if (Math.hypot(tx, ty) < 0.1) { ux = 1; uy = 0; }
       const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
@@ -206,31 +329,42 @@ import { Knight3D } from './knight.js';`],
     } };
   }
   // free points: gen(out) places one
-  const pts = (stage, pal, area, gen, opt = {}) => ({ stage, pal, area, ord: opt.ord, sample: gen });
+  const pts = (stage, pal, area, gen, opt = {}) => ({ ...opt, stage, pal, area, sample: gen });
   // a glint: a four-pointed star of points at (x, y, z)
-  const glint = (stage, pal, x, y, z, s) => pts(stage, pal, 0.25, (out) => {
+  const glint = (stage, pal, x, y, z, s, opt = {}) => pts(stage, pal, 0.25, (out) => {
     const arm = R2() * 4 | 0, t = R2() ** 2.2 * s * (arm < 2 ? 1 : 0.55), w = (R2() - 0.5) * 0.012;
     const dx = arm === 0 ? t : arm === 1 ? -t : w, dy = arm === 2 ? t : arm === 3 ? -t : w;
     out(x + dx, y + dy, z + 0.05, 0, 0, 1);
-  });
+  }, opt);
   const bottomUp = (x, y) => 1 - (y + 1) / 2;
   const leftRight = (x) => (x + 1) / 2;
+  const round = (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU;
   const box = (c, x0, y0, x1, y1) => c.fillRect(x0, y0, x1 - x0, y1 - y0);
   const poly = (c, p) => { c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); c.fill(); };
+  // shading patterns: dressed stone in courses, rough rock, wood grain, weave
+  const courses = (h = 0.075, w = 0.15) => (x, y, z, nx, ny, nz) => {
+    const row = Math.floor(y / h), fy = y / h - row;
+    const u = Math.abs(nx) > 0.7 ? z : x, fu = u / w + row * 0.5, col = Math.floor(fu);
+    if (fy < 0.14 || fu - col < 0.07) return 0.3;
+    return 0.72 + 0.4 * hash(row, col);
+  };
+  const rock = (x, y, z) => 0.55 + 0.35 * hash(Math.floor(x * 14), Math.floor(y * 14) + Math.floor(z * 14) * 7) + 0.2 * Math.sin(x * 9 + y * 13);
+  const grain = (x, y) => 0.75 + 0.25 * Math.sin(y * 60 + Math.sin(x * 40) * 2);
 
   // the Waystone Arch: two piers, the arch and its lintel, then the lantern (valley) or the runes (Runemere)
   function arch(runes) {
-    const D = 0.34;
+    const D = 0.34, cs = courses(0.07, 0.12);
     const parts = [
-      ex(0, 'stone', D, 0, (c) => { poly(c, [36, 238, 98, 238, 94, 92, 42, 92]); box(c, 28, 226, 106, 244); }, { ord: bottomUp }),
-      ex(1, 'stone', D, 0, (c) => { poly(c, [158, 238, 220, 238, 214, 92, 162, 92]); box(c, 150, 226, 228, 244); }, { ord: bottomUp }),
+      ex(0, 'stone', D, 0, (c) => { poly(c, [36, 238, 98, 238, 94, 92, 42, 92]); box(c, 28, 226, 106, 244); }, { ord: bottomUp, tex: cs, off: [-0.42, 0.12, 0.15] }),
+      ex(1, 'stone', D, 0, (c) => { poly(c, [158, 238, 220, 238, 214, 92, 162, 92]); box(c, 150, 226, 228, 244); }, { ord: bottomUp, tex: cs, off: [0.42, 0.12, -0.15] }),
       ex(2, 'stone', D * 1.08, 0, (c) => {
         c.beginPath(); c.arc(128, 96, 90, Math.PI, 0); c.arc(128, 96, 36, 0, Math.PI, true); c.closePath(); c.fill();
         box(c, 22, 2, 234, 24); box(c, 112, 0, 144, 30);
         c.globalCompositeOperation = 'destination-out'; c.lineWidth = 2.2;
         for (let a = 1; a < 9; a++) { const t = Math.PI + a * Math.PI / 9; c.beginPath(); c.moveTo(128 + Math.cos(t) * 36, 96 + Math.sin(t) * 36); c.lineTo(128 + Math.cos(t) * 90, 96 + Math.sin(t) * 90); c.stroke(); }
         c.globalCompositeOperation = 'source-over';
-      }, { ord: leftRight }),
+      }, { ord: leftRight, tex: (x, y) => 0.7 + 0.35 * hash(Math.floor(Math.atan2(y - 0.25, x) * 9), 3), off: [0, -0.5, 0] }),
+      ex(2, 'gold', 0.04, D * 0.58, (c) => { box(c, 22, 20, 234, 26); }, { oneFace: true, ord: leftRight, off: [0, -0.5, 0] }),
     ];
     if (runes) {
       // runes cut into the arch face and the piers, lit teal
@@ -244,126 +378,154 @@ import { Knight3D } from './knight.js';`],
         };
         for (let i = 0; i < 7; i++) { const t = Math.PI + (i + 1) * Math.PI / 8; rune(128 + Math.cos(t) * 63, 96 + Math.sin(t) * 63, i); }
         for (let i = 0; i < 4; i++) { rune(68, 120 + i * 28, i + 2); rune(188, 120 + i * 28, i + 4); }
-      }, { oneFace: true, ord: (x, y) => (Math.atan2(y - 0.25, x) + Math.PI) / TAU }));
-      parts.push(glint(3, 'gold', 0, -0.95, D * 0.6, 0.22));
+      }, { oneFace: true, ord: (x, y) => (Math.atan2(y - 0.25, x) + Math.PI) / TAU, off: [0, -0.1, 0.65] }));
+      parts.push(glint(3, 'gold', 0, -0.95, D * 0.6, 0.22, { off: [0, -0.1, 0.65] }));
     } else {
       // the lantern hanging on the left pier
-      parts.push(ex(3, 'gold', 0.12, D * 0.62, (c) => { box(c, 56, 140, 80, 168); poly(c, [52, 140, 84, 140, 68, 128]); box(c, 66, 118, 70, 128); }, { ord: bottomUp }));
-      parts.push(pts(3, 'gold', 0.3, (out) => { const r = 0.05 + R2() ** 1.6 * 0.3, a = R2() * TAU; out(-0.47 + Math.cos(a) * r, 0.2 + Math.sin(a) * r, D * 0.62 + (R2() - 0.5) * 0.2, 0, 0, 1); }));
+      parts.push(ex(3, 'gold', 0.12, D * 0.62, (c) => { box(c, 56, 140, 80, 168); poly(c, [52, 140, 84, 140, 68, 128]); box(c, 66, 118, 70, 128); }, { ord: bottomUp, off: [-0.2, 0, 0.6] }));
+      parts.push(pts(3, 'flame', 0.3, (out) => { const r = 0.03 + R2() ** 1.8 * 0.22, a = R2() * TAU; out(-0.47 + Math.cos(a) * r, 0.2 + Math.sin(a) * r, D * 0.62 + (R2() - 0.5) * 0.2, 0, 0, 1); }, { off: [-0.2, 0, 0.6] }));
     }
     return { parts, pitch: 0.12 };
   }
 
   const SHAPES = {
     // the sword in the stone: the stone, the blade, the hilt, then the glint
-    stone: () => ({ pitch: 0.2, parts: [
-      blob(0, 'stone', 0, 0.56, 0, 0.8, 0.44, 0.55, 0.12, 0.88, { ord: leftRight }),
-      ex(1, 'blade', 0.05, 0, (c) => poly(c, [120, 70, 136, 70, 135, 196, 128, 212, 121, 196]), { ord: (x, y) => (y + 1) / 2 }),
-      ex(2, 'gold', 0.1, 0, (c) => { box(c, 92, 58, 164, 70); poly(c, [88, 64, 92, 56, 92, 72]); poly(c, [168, 64, 164, 56, 164, 72]); box(c, 123, 22, 133, 58); c.beginPath(); c.arc(128, 16, 9, 0, TAU); c.fill(); }, { ord: bottomUp }),
-      glint(3, 'pale', 0.03, -0.32, 0.04, 0.3),
-      glint(3, 'gold', 0, -0.88, 0.08, 0.16),
-      pts(3, 'gold', 0.25, (out) => { const a = R2() * TAU, r = 0.6 + R2() * 0.45; out(Math.cos(a) * r, 0.25 - R2() * 0.9, Math.sin(a) * r * 0.6, 0, 0, 1); }),   // fireflies
+    stone: () => ({ pitch: 0.16, parts: [
+      blob(0, 'stone', 0, 0.56, 0, 0.8, 0.44, 0.55, 0.12, 0.88, { ord: leftRight, tex: rock, off: [0, 0.38, 0] }),
+      ex(1, 'silver', 0.05, 0, (c) => poly(c, [120, 70, 136, 70, 135, 196, 128, 212, 121, 196]), { ord: (x, y) => (y + 1) / 2, tex: (x) => (Math.abs(x) < 0.012 ? 1.25 : 0.85), off: [0, -0.3, 0] }),
+      ex(2, 'gold', 0.1, 0, (c) => { box(c, 92, 58, 164, 70); poly(c, [88, 64, 92, 56, 92, 72]); poly(c, [168, 64, 164, 56, 164, 72]); box(c, 123, 22, 133, 58); c.beginPath(); c.arc(128, 16, 9, 0, TAU); c.fill(); }, { ord: bottomUp, tex: (x, y) => (y < -0.56 && y > -0.83 ? 0.6 + 0.4 * (Math.sin(y * 120) > 0) : 1), off: [0, -0.62, 0] }),
+      glint(3, 'silver', 0.03, -0.32, 0.04, 0.3, { off: [0, -0.3, 0] }),
+      glint(3, 'gold', 0, -0.88, 0.08, 0.16, { off: [0, -0.62, 0] }),
+      pts(3, 'flame', 0.08, (out) => {   // fireflies: a dozen small clusters round the stone
+        const k = R2() * 14 | 0, a = k * 2.4, r = 0.62 + hash(k, 1) * 0.4, q = R2() ** 2 * 0.03, b = R2() * TAU;
+        out(Math.cos(a) * r + Math.cos(b) * q, 0.3 - hash(k, 2) * 0.9 + Math.sin(b) * q, Math.sin(a) * r * 0.6, 0, 0, 1);
+      }),
     ] }),
     arch: () => arch(false),
     runes: () => arch(true),
     // the ronin's kasa: the crown, the brim, the weave, then the band and knot
-    kasa: () => ({ pitch: 0.32, parts: [
-      lathe(0, 'straw', 0, 0, -0.42, 0.02, (s) => 0.04 + s * 0.74, { rmax: 0.8, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
-      lathe(1, 'straw', 0, 0, 0.02, 0.1, (s) => 0.78 + s * 0.2, { rmax: 1, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
-      pts(2, 'ember', 0.9, (out) => {   // the weave: rings and ribs on the cone
+    kasa: () => ({ pitch: 0.42, parts: [
+      lathe(0, 'straw', 0, 0, -0.42, 0.02, (s) => 0.04 + s * 0.74, { rmax: 0.8, ord: round, tex: (x, y, z) => 0.75 + 0.3 * (Math.sin(Math.atan2(z, x) * 48) > 0.6 ? 0 : 1) * (0.7 + 0.3 * Math.sin(y * 70)), off: [0, -0.5, 0] }),
+      lathe(1, 'straw', 0, 0, 0.02, 0.1, (s) => 0.78 + s * 0.2, { rmax: 1, ord: round, tex: (x, y, z) => 0.6 + 0.4 * (Math.sin(Math.hypot(x, z) * 90) > 0), off: [0, 0.3, 0] }),
+      pts(2, 'brass', 0.9, (out) => {   // the weave: rings and ribs on the cone
         const a = R2() * TAU, ring = R2() < 0.6;
         const s = ring ? (1 + (R2() * 6 | 0)) / 7 : R2();
         const aa = ring ? a : Math.round(a / TAU * 24) / 24 * TAU;
         const r = 0.04 + s * 0.74 + 0.012, y = -0.42 + s * 0.44 - 0.012;
         out(Math.cos(aa) * r, y, Math.sin(aa) * r, Math.cos(aa) * 0.5, -0.86, Math.sin(aa) * 0.5);
-      }, { ord: (x, y, z) => (y + 0.42) / 0.44 }),
-      lathe(3, 'pale', 0, 0, -0.04, 0.0, () => 0.75, { rmax: 0.75, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),   // the band
-      lathe(3, 'gold', 0, 0, -0.5, -0.4, (s) => 0.07 * Math.sin(Math.PI * Math.max(0.05, s)), { rmax: 0.07 }),
+      }, { ord: (x, y) => (y + 0.42) / 0.44, off: [0, -0.8, 0] }),
+      lathe(3, 'silver', 0, 0, -0.04, 0.0, () => 0.75, { rmax: 0.75, ord: round, off: [0, -0.15, 0] }),   // the band
+      lathe(3, 'gold', 0, 0, -0.5, -0.4, (s) => 0.07 * Math.sin(Math.PI * Math.max(0.05, s)), { rmax: 0.07, off: [0, -1.0, 0] }),
     ] }),
     // a gate: the pillars, the tie beam, the lintels, then the rope and plaque
-    torii: () => ({ pitch: 0.15, parts: [
-      lathe(0, 'stone', -0.48, 0, -0.42, 0.92, (s) => 0.075 + s * 0.012, { rmax: 0.09, ord: (x, y) => 1 - (y + 0.42) / 1.34 }),
-      lathe(0, 'stone', 0.48, 0, -0.42, 0.92, (s) => 0.075 + s * 0.012, { rmax: 0.09, ord: (x, y) => 1 - (y + 0.42) / 1.34 }),
-      lathe(0, 'ember', -0.48, 0, 0.82, 0.92, () => 0.12, { rmax: 0.12 }),
-      lathe(0, 'ember', 0.48, 0, 0.82, 0.92, () => 0.12, { rmax: 0.12 }),
-      ex(1, 'stone', 0.12, 0, (c) => { box(c, 30, 104, 226, 118); box(c, 121, 64, 135, 104); }, { ord: leftRight }),
+    torii: () => ({ pitch: 0.12, parts: [
+      lathe(0, 'stone', -0.48, 0, -0.42, 0.92, (s) => 0.075 + s * 0.012, { rmax: 0.09, ord: (x, y) => 1 - (y + 0.42) / 1.34, tex: grain, off: [-0.1, 0.3, 0] }),
+      lathe(0, 'stone', 0.48, 0, -0.42, 0.92, (s) => 0.075 + s * 0.012, { rmax: 0.09, ord: (x, y) => 1 - (y + 0.42) / 1.34, tex: grain, off: [0.1, 0.3, 0] }),
+      lathe(0, 'brass', -0.48, 0, 0.82, 0.92, () => 0.12, { rmax: 0.12, off: [-0.1, 0.3, 0] }),
+      lathe(0, 'brass', 0.48, 0, 0.82, 0.92, () => 0.12, { rmax: 0.12, off: [0.1, 0.3, 0] }),
+      ex(1, 'stone', 0.12, 0, (c) => { box(c, 30, 104, 226, 118); box(c, 121, 64, 135, 104); }, { ord: leftRight, tex: grain, off: [0, -0.05, 0.4] }),
       ex(2, 'gold', 0.18, 0, (c) => {
         c.beginPath(); c.moveTo(4, 30); c.quadraticCurveTo(128, 56, 252, 30); c.lineTo(246, 48); c.quadraticCurveTo(128, 70, 10, 48); c.closePath(); c.fill();
         box(c, 34, 66, 222, 80);
-      }, { ord: leftRight }),
-      tube(3, 'pale', [[-0.42, -0.12, 0.1], [-0.2, -0.04, 0.12], [0, -0.02, 0.12], [0.2, -0.04, 0.12], [0.42, -0.12, 0.1]], 0.03, { ord: leftRight }),
-      pts(3, 'pale', 0.15, (out) => { const k = R2() * 4 | 0, x = -0.3 + k * 0.2; out(x + (R2() - 0.5) * 0.03, -0.02 + R2() * 0.2, 0.12, 0, 0, 1); }),
-      ex(3, 'rune', 0.04, 0.06, (c) => box(c, 116, 70, 140, 100), { oneFace: true }),
+      }, { ord: leftRight, tex: (x, y) => (y < -0.6 && y > -0.66 ? 0.45 : 0.8 + 0.25 * Math.sin(x * 50)), off: [0, -0.5, 0] }),
+      tube(3, 'silver', [[-0.42, -0.12, 0.1], [-0.2, -0.04, 0.12], [0, -0.02, 0.12], [0.2, -0.04, 0.12], [0.42, -0.12, 0.1]], 0.03, { ord: leftRight, tex: (x) => 0.7 + 0.3 * Math.sin(x * 80), off: [0, 0.05, 0.55] }),
+      pts(3, 'silver', 0.15, (out) => { const k = R2() * 4 | 0, x = -0.3 + k * 0.2; out(x + (R2() - 0.5) * 0.03, -0.02 + R2() * 0.2, 0.12, 0, 0, 1); }, { off: [0, 0.05, 0.55] }),
+      ex(3, 'rune', 0.04, 0.06, (c) => box(c, 116, 70, 140, 100), { oneFace: true, off: [0, -0.05, 0.4] }),
     ] }),
     // a koi, swimming: the body, the fins, the tail, then the markings
     koi: () => {
       const sp = (t) => [-0.95 + t * 1.6, 0.06 * Math.sin(t * 5 - 0.6), 0.22 * Math.sin(t * 3.2 - 1.1)];
       const hgt = (t) => 0.4 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.08)), 0.75) * (1 - 0.6 * t);
-      const body = (pal, stage, filter) => pts(stage, pal, 1.6, (out) => {
+      const scales = (x, y, z) => 0.7 + 0.35 * (Math.sin(x * 70 + Math.sin(y * 70) * 1.5) > 0.3 ? 1 : 0.4);
+      const body = (pal, stage, filter, opt) => pts(stage, pal, 1.6, (out) => {
         const t = R2(), a = R2() * TAU, [x, y, z] = sp(t), h = hgt(t), ca = Math.cos(a), sa = Math.sin(a);
         if (filter && !filter(t, a)) return;
         out(x, y + sa * h * 0.55, z + ca * h * 0.38, 0, sa, ca);
-      }, { ord: (x) => (x + 0.95) / 1.6 });
+      }, { ord: (x) => (x + 0.95) / 1.6, tex: scales, ...opt });
       const [tx, ty, tz] = sp(1);
-      return { pitch: 0.2, parts: [
-        body('straw', 0),
-        pts(1, 'pale', 0.5, (out) => {   // pectoral and dorsal fins
+      return { pitch: 0.3, parts: [
+        body('silver', 0),
+        pts(1, 'gold', 0.5, (out) => {   // pectoral and dorsal fins
           const k = R2() < 0.55, f = R2(), g = R2();
           if (k) { const [x, y, z] = sp(0.25); out(x + f * 0.22, y + 0.12 + f * 0.14 + g * 0.06, z + (R2() < 0.5 ? -1 : 1) * (0.1 + f * 0.12), 0, 1, 0); }
           else { const t = 0.3 + f * 0.35, [x, y, z] = sp(t); out(x, y - hgt(t) * 0.55 - g * 0.12 * Math.sin(f * Math.PI), z, 0, -1, 0); }
-        }, { ord: (x) => (x + 0.95) / 1.6 }),
+        }, { ord: (x) => (x + 0.95) / 1.6, tex: (x) => 0.6 + 0.4 * (Math.sin(x * 90) > 0), off: [0, -0.35, 0.2] }),
         pts(2, 'gold', 0.6, (out) => {   // the tail: a forked fan
           const f = R2(), lobe = R2() < 0.5 ? -1 : 1, w = R2();
           const dx = f * 0.4, dy = lobe * f * 0.36 * (0.4 + w * 0.6);
           out(tx + dx, ty + dy, tz + Math.sin(f * 2) * 0.05, 0, 0, 1);
-        }, { ord: (x) => x }),
-        body('rune', 3, (t, a) => Math.sin(a) < -0.35 && (Math.sin(t * 19) > 0.2 || t < 0.12)),   // markings on the back
-        pts(3, 'gold', 0.05, (out) => { const [x, y, z] = sp(0.06); out(x + 0.02, y - 0.04, z + (R2() < 0.5 ? -0.07 : 0.07), 0, 0, 1); }),
+        }, { ord: (x) => x, tex: (x, y) => 0.55 + 0.45 * (Math.sin(Math.atan2(y - ty, x - tx) * 30) > 0), off: [0.4, 0, 0] }),
+        body('brass', 3, (t, a) => Math.sin(a) < -0.35 && (Math.sin(t * 19) > 0.2 || t < 0.12), { off: [0, -0.4, 0] }),   // markings on the back
+        pts(3, 'rune', 0.05, (out) => { const [x, y, z] = sp(0.06); out(x + 0.02, y - 0.04, z + (R2() < 0.5 ? -0.07 : 0.07), 0, 0, 1); }, { off: [-0.25, 0, 0.3] }),
       ] };
     },
-    // Beacon Keep: the hill, the tower, the battlements, then the beacon
+    // Beacon Keep: the rock, the tower with its door and slits, the
+    // battlements and the turret, then the beacon and the lit windows
     keep: () => {
-      const win = (s, a) => { const k = Math.round(a / TAU * 8); return Math.abs(a / TAU * 8 - k) < 0.12 && (Math.abs(s - 0.25) < 0.06 || Math.abs(s - 0.55) < 0.06); };
-      return { pitch: 0.18, parts: [
-        blob(0, 'stone', 0, 0.86, 0, 0.72, 0.2, 0.55, 0.08, 0.96, { ord: leftRight }),
-        lathe(1, 'stone', 0, 0, -0.42, 0.68, (s) => 0.24 + s * 0.05, { rmax: 0.3, skip: win, ord: (x, y) => 1 - (y + 0.42) / 1.1 }),
-        lathe(1, 'stone', 0, 0, -0.06, 0.04, () => 0.3, { rmax: 0.3 }),
-        lathe(2, 'stone', 0, 0, -0.58, -0.42, () => 0.28, { rmax: 0.28, skip: (s, a) => Math.sin(a * 10) < 0 && s < 0.55, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
-        lathe(2, 'ember', 0, 0, -0.44, -0.4, () => 0.32, { rmax: 0.32 }),
-        lathe(3, 'gold', 0, 0, -1, -0.6, (s) => 0.15 * Math.pow(Math.sin(Math.PI * s), 0.8) * (0.5 + s * 0.6), { rmax: 0.16, ord: (x, y) => 1 - (y + 1) / 0.4 }),
-        pts(3, 'gold', 0.3, (out) => { const r = 0.2 + R2() ** 1.5 * 0.35, a = R2() * TAU; out(Math.cos(a) * r, -0.8 + Math.sin(a) * r * 0.7, (R2() - 0.5) * 0.3, 0, 0, 1); }),
+      const T = 0.27, TOP = -0.42, BASE = 0.62;
+      const slit = (x, y, z, f) => {
+        if (f === 2 || f === 3) return false;
+        const u = f < 2 ? z : x;
+        if (Math.abs(u) < 0.03 && ((y > -0.3 && y < -0.16) || (y > 0.02 && y < 0.16))) return true;
+        return f === 5 && Math.abs(x) < 0.075 && y > 0.4 && (y > 0.46 || Math.hypot(x, y - 0.46) < 0.075);
+      };
+      const merlons = [];
+      for (let i = 0; i < 4; i++) {
+        const a = -T + 0.045 + i * (2 * T - 0.09) / 3;
+        merlons.push([a, -T - 0.02], [a, T + 0.02], [-T - 0.02, a], [T + 0.02, a]);
+      }
+      return { pitch: 0.16, parts: [
+        blob(0, 'stone', 0, 0.86, 0, 0.86, 0.24, 0.62, 0.14, 0.96, { ord: leftRight, tex: rock, off: [0, 0.38, 0] }),
+        boxs(1, 'stone', -T, T, TOP, BASE, -T, T, { skip: slit, ord: (x, y) => 1 - (y - TOP) / (BASE - TOP), tex: courses(0.07, 0.14), off: [0, 0.02, 0] }),
+        pts(1, 'brass', 0.06, (out) => { const x = (R2() - 0.5) * 0.15, y = 0.4 + R2() * 0.22; if (y < 0.46 && Math.hypot(x, y - 0.46) > 0.075) return; out(x, y, T - 0.03, 0, 0, 1); }, { tex: (x) => 0.55 + 0.45 * (Math.sin(x * 120) > -0.3), off: [0, 0.02, 0] }),   // the door
+        boxs(2, 'stone', -T - 0.04, T + 0.04, TOP - 0.06, TOP + 0.02, -T - 0.04, T + 0.04, { bottom: true, ord: (x, y, z) => round(x, y, z), tex: (x, y, z) => 0.6 + 0.4 * hash(Math.floor((x + z) * 20), 1), off: [0, -0.42, 0] }),
+        pts(2, 'stone', 0.45, (out) => {   // the merlons
+          const [mx, mz] = merlons[R2() * merlons.length | 0], f = R2() * 5 | 0, h = 0.1, w = 0.045;
+          let x = mx + (R2() - 0.5) * 2 * w, y = TOP - 0.06 - R2() * h, z = mz + (R2() - 0.5) * 2 * w, n = [0, -1, 0];
+          if (f === 0) { y = TOP - 0.06 - h; } else if (f === 1) { x = mx - w; n = [-1, 0, 0]; } else if (f === 2) { x = mx + w; n = [1, 0, 0]; } else if (f === 3) { z = mz - w; n = [0, 0, -1]; } else { z = mz + w; n = [0, 0, 1]; }
+          out(x, y, z, n[0], n[1], n[2]);
+        }, { ord: (x, y, z) => round(x, y, z), tex: rock, off: [0, -0.42, 0] }),
+        lathe(2, 'stone', 0.13, -0.12, -0.78, TOP - 0.06, () => 0.09, { rmax: 0.09, tex: courses(0.05, 0.06), off: [0, -0.62, 0] }),   // the turret
+        lathe(2, 'gold', 0.13, -0.12, -0.98, -0.78, (s) => 0.012 + s * 0.11, { rmax: 0.13, tex: (x, y, z) => 0.6 + 0.45 * (Math.sin(Math.atan2(z + 0.12, x - 0.13) * 14) > 0), off: [0, -0.62, 0] }),
+        lathe(3, 'brass', -0.13, 0.12, -0.6, -0.5, (s) => 0.04 + s * 0.04, { rmax: 0.08, off: [0, -0.85, 0.1] }),   // the brazier
+        pts(3, 'flame', 0.35, (out) => { const h = R2(), r = (1 - h) * 0.08 * (0.4 + R2() * 0.6), a = R2() * TAU; out(-0.13 + Math.cos(a) * r, -0.6 - h * 0.22, 0.12 + Math.sin(a) * r, 0, 0, 1); }, { ord: (x, y) => -y, off: [0, -0.85, 0.1] }),
+        pts(3, 'flame', 0.2, (out) => {   // the lit slits, set back in the wall
+          const f = R2() * 4 | 0, lo = R2() < 0.5, y = lo ? 0.03 + R2() * 0.12 : -0.29 + R2() * 0.12, u = (R2() - 0.5) * 0.05, d = T - 0.03;
+          const p = f === 0 ? [u, y, d, 0, 0, 1] : f === 1 ? [u, y, -d, 0, 0, -1] : f === 2 ? [d, y, u, 1, 0, 0] : [-d, y, u, -1, 0, 0];
+          out(p[0], p[1], p[2], p[3], p[4], p[5]);
+        }, { off: [0, 0.02, 0] }),
       ] };
     },
     // a crescent moon over water: the moon, the water, its reflection, then stars and the far shore
-    moon: () => ({ pitch: 0.28, parts: [
+    moon: () => ({ pitch: 0.3, parts: [
       pts(0, 'moon', 1.2, (out) => {
         const u = R2() * 2 - 1, a = R2() * TAU, q = Math.sqrt(1 - u * u), nx = q * Math.cos(a), ny = u, nz = q * Math.sin(a);
         if (nx * 0.82 - ny * 0.35 + nz * 0.45 < 0.18) return;   // only the sunlit side
         out(0.05 + nx * 0.36, -0.42 + ny * 0.36, nz * 0.36, nx, ny, nz);
-      }, { ord: (x, y) => (Math.atan2(y + 0.42, x - 0.05) + Math.PI) / TAU }),
+      }, { ord: (x, y) => (Math.atan2(y + 0.42, x - 0.05) + Math.PI) / TAU, tex: (x, y) => 0.65 + 0.45 * (Math.sin(x * 23 + Math.sin(y * 17) * 2) * Math.sin(y * 19 - x * 7) > -0.25), off: [0, -0.3, 0] }),
       pts(1, 'water', 1.4, (out) => {
-        const z = -0.9 + R2() * 1.5, x = (R2() * 2 - 1) * 1.05, row = Math.round(z * 18) / 18;
+        const z = -0.9 + R2() * 1.5, x = (R2() * 2 - 1) * 0.9, row = Math.round(z * 18) / 18;
         if (Math.sin(x * 9 + row * 30) < -0.2) return;
         out(x, 0.45, row, 0, -1, 0.2);
-      }, { ord: (x, y, z) => (z + 0.9) / 1.5 }),
+      }, { ord: (x, y, z) => (z + 0.9) / 1.5, tex: (x, y, z) => 0.5 + 0.6 * Math.abs(Math.sin(x * 9 + z * 30)), off: [0, 0.32, 0] }),
       pts(2, 'gold', 0.5, (out) => {
         const z = -0.6 + R2() * 1.1, row = Math.round(z * 18) / 18, w = 0.1 + (row + 0.6) * 0.12;
         out(0.05 + (R2() - 0.5) * w * 2, 0.44, row, 0, -1, 0.6);
-      }, { ord: (x, y, z) => 1 - (z + 0.6) / 1.1 }),
-      pts(3, 'pale', 0.3, (out) => {
-        if (R2() < 0.5) { const x = (R2() * 2 - 1) * 1.05; out(x, 0.38 - 0.06 * Math.abs(Math.sin(x * 4 + 1)) - 0.04 * Math.sin(x * 11), -0.9, 0, 0, 1); }
-        else out((R2() * 2 - 1) * 1.1, -1 + R2() * 1.1, -1, 0, 0, 1);
-      }),
+      }, { ord: (x, y, z) => 1 - (z + 0.6) / 1.1, off: [0, 0.5, 0.2] }),
+      pts(3, 'silver', 0.3, (out) => {   // the far shore, then stars thinning out away from the moon
+        if (R2() < 0.75) { const x = (R2() * 2 - 1) * 0.9; out(x, 0.38 - 0.06 * Math.abs(Math.sin(x * 4 + 1)) - 0.04 * Math.sin(x * 11), -0.9, 0, 0, 1); }
+        else { const k = R2() * 60 | 0, a = hash(k, 3) * TAU, r = 0.5 + hash(k, 4) ** 0.7 * 0.55, q = R2() * 0.012; out(0.05 + Math.cos(a) * r * 1.4 + q, -0.42 + Math.sin(a) * r * 0.8 + q, -1, 0, 0, 1); }
+      }, { off: [0, 0, -0.35] }),
     ] }),
     // the ronin: the hakama, the robe, the kasa, then the katana
     ronin: () => ({ pitch: 0.1, parts: [
-      ex(0, 'stone', 0.3, 0, (c) => { poly(c, [88, 168, 168, 168, 184, 248, 72, 248]); c.globalCompositeOperation = 'destination-out'; poly(c, [128, 208, 122, 250, 134, 250]); c.globalCompositeOperation = 'source-over'; }, { ord: bottomUp }),
-      ex(1, 'straw', 0.34, 0, (c) => { poly(c, [100, 92, 156, 92, 170, 168, 86, 168]); poly(c, [100, 94, 84, 104, 78, 160, 90, 160, 98, 116]); poly(c, [156, 94, 172, 104, 178, 160, 166, 160, 158, 116]); box(c, 116, 74, 140, 94); }, { ord: bottomUp }),
-      ex(1, 'ember', 0.36, 0, (c) => box(c, 88, 146, 168, 156), { oneFace: true }),
-      lathe(2, 'straw', 0, 0, -0.84, -0.42, (s) => 0.03 + s * 0.6, { rmax: 0.63, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
-      tube(3, 'pale', [[0.22, 0.18, 0.2], [0.82, -0.08, -0.1]], 0.022, { ord: leftRight }),
-      tube(3, 'gold', [[0.08, 0.24, 0.24], [0.22, 0.18, 0.2]], 0.03),
-      glint(3, 'pale', 0.6, 0.02, -0.02, 0.18),
+      ex(0, 'stone', 0.3, 0, (c) => { poly(c, [88, 168, 168, 168, 184, 248, 72, 248]); c.globalCompositeOperation = 'destination-out'; poly(c, [128, 208, 122, 250, 134, 250]); c.globalCompositeOperation = 'source-over'; }, { ord: bottomUp, tex: (x) => 0.6 + 0.4 * (Math.sin(x * 60) > -0.2), off: [0, 0.35, 0] }),
+      ex(1, 'straw', 0.34, 0, (c) => { poly(c, [100, 92, 156, 92, 170, 168, 86, 168]); poly(c, [100, 94, 84, 104, 78, 160, 90, 160, 98, 116]); poly(c, [156, 94, 172, 104, 178, 160, 166, 160, 158, 116]); box(c, 116, 74, 140, 94); }, { ord: bottomUp, tex: (x, y) => (Math.abs(x + (y + 0.2) * 0.4) < 0.02 ? 0.35 : 0.75 + 0.3 * Math.sin(y * 40)) }),
+      ex(1, 'brass', 0.36, 0, (c) => box(c, 88, 146, 168, 156), { oneFace: true }),
+      lathe(2, 'straw', 0, 0, -0.84, -0.42, (s) => 0.03 + s * 0.6, { rmax: 0.63, ord: round, tex: (x, y, z) => 0.6 + 0.45 * (Math.sin(Math.atan2(z, x) * 40) > 0.5 ? 0.4 : 1) * (0.7 + 0.3 * Math.sin(y * 70)), off: [0, -0.4, 0] }),
+      tube(3, 'silver', [[0.22, 0.18, 0.2], [0.82, -0.08, -0.1]], 0.022, { ord: leftRight, off: [0.35, 0, 0.35] }),
+      tube(3, 'gold', [[0.08, 0.24, 0.24], [0.22, 0.18, 0.2]], 0.03, { tex: (x) => 0.55 + 0.45 * (Math.sin(x * 200) > 0), off: [0.35, 0, 0.35] }),
+      glint(3, 'silver', 0.6, 0.02, -0.02, 0.18, { off: [0.35, 0, 0.35] }),
     ] }),
   };
   const NAMES = RUNE ? ['runes', 'keep', 'moon', 'ronin'] : ['stone', 'arch', 'kasa', 'torii', 'koi'];
@@ -380,109 +542,123 @@ import { Knight3D } from './knight.js';`],
   }
   root.dataset.shape = name;
   const shape = SHAPES[name]();
+  const parts = shape.parts.slice(0, 24);
+
+  // ------------------------------------------------------------ materials
+  // two clear metals, gold and silver-white, with stone, straw and brass
+  // between them; [rgb, specular, share]. Runes, flame: lit from within.
+  const MAT = {
+    gold: [[[1, 0.72, 0.28], 0.9, 0.8], [[1, 0.84, 0.48], 0.9, 0.2]],
+    brass: [[[0.84, 0.46, 0.17], 0.55, 1]],
+    straw: [[[0.93, 0.68, 0.33], 0.3, 0.85], [[0.72, 0.47, 0.2], 0.2, 0.15]],
+    stone: [[[0.8, 0.79, 0.76], 0.3, 0.78], [[0.6, 0.63, 0.68], 0.25, 0.17], [[0.95, 0.72, 0.36], 0.5, 0.05]],
+    silver: [[[0.9, 0.91, 0.93], 1, 0.9], [[1, 0.94, 0.82], 1, 0.1]],
+    water: [[[0.28, 0.58, 0.66], 0.7, 0.8], [[0.72, 0.84, 0.9], 0.9, 0.2]],
+    moon: [[[0.94, 0.93, 0.89], 0.35, 1]],
+    rune: [[[0.23, 0.84, 0.72], 0, 1]],
+    flame: [[[1, 0.7, 0.3], 0, 0.7], [[1, 0.88, 0.6], 0, 0.3]],
+  };
+  const EMIT = { rune: 1, flame: 1 };
 
   // ------------------------------------------------------------ the cloud
-  // per particle: its target in model space with a normal, a colour, a glyph,
-  // the build value at which it is called, its screen position and velocity
-  const TX = new Float32Array(N), TY = new Float32Array(N), TZ = new Float32Array(N);
-  const NX = new Float32Array(N), NY = new Float32Array(N), NZ = new Float32Array(N);
-  const CALL = new Float32Array(N), ORB = new Float32Array(N), SPD = new Float32Array(N);
-  const X = new Float32Array(N), Y = new Float32Array(N), VX = new Float32Array(N), VY = new Float32Array(N);
-  const SX = new Float32Array(N), SY = new Float32Array(N), SS = new Float32Array(N);
-  const OX = new Float32Array(N), OY = new Float32Array(N);   // once called: the offset from the target, so a turning object drags no lag
-  const COL = new Uint8Array(N), GLY = new Uint8Array(N), LV = new Uint8Array(N), ON = new Uint8Array(N);
-  // colour mixes: amber, gold, ember, teal, bone
-  const PAL = {
-    stone: [0.5, 0.2, 0.18, 0.05, 0.07], straw: [0.45, 0.33, 0.12, 0.03, 0.07], ember: [0.4, 0.15, 0.45, 0, 0],
-    gold: [0.2, 0.7, 0.05, 0, 0.05], blade: [0.1, 0.15, 0, 0.3, 0.45], pale: [0.05, 0.25, 0, 0.15, 0.55],
-    rune: [0.05, 0.1, 0, 0.7, 0.15], water: [0.15, 0.05, 0, 0.6, 0.2], moon: [0.25, 0.4, 0, 0.05, 0.3],
-  };
-  const pickCol = (mix) => { let r = R2(); for (let i = 0; i < 5; i++) { r -= mix[i]; if (r <= 0) return i; } return 0; };
+  // one interleaved static buffer, sorted by the build value at which each
+  // glyph is called: target xyz, normal xyz, colour rgb + specular, then
+  // part, call, seed, emission. A small dynamic buffer holds, per glyph, the
+  // time it was called (1e6 until then), where it was on its stream then,
+  // and how long its flight takes.
+  const ST = 14;
+  const SB = new Float32Array(N * ST), DY = new Float32Array(N * 3), CS = new Float32Array(N);
   {
-    const parts = shape.parts, S = 4;
-    // share the points among the parts by surface, each stage at least an eighth
+    const S = 4, tmp = new Float32Array(N * ST), call = new Float32Array(N);
     const stageArea = [0, 0, 0, 0];
     for (const p of parts) stageArea[p.stage] += p.area;
     const tot = stageArea.reduce((a, b) => a + b, 0);
-    const stageShare = stageArea.map((a) => (a ? Math.max(0.125, a / tot) : 0));
+    const stageShare = stageArea.map((a) => (a ? Math.max(0.06, a / tot) : 0));
     const shareSum = stageShare.reduce((a, b) => a + b, 0);
-    let i = 0;
     const counts = parts.map((p) => Math.round(N * stageShare[p.stage] / shareSum * p.area / stageArea[p.stage]));
-    let extra = N - counts.reduce((a, b) => a + b, 0); counts[0] += extra;
+    counts[0] += N - counts.reduce((a, b) => a + b, 0);
+    let i = 0;
     parts.forEach((p, k) => {
-      const mix = PAL[p.pal] || PAL.stone, start = i;
+      const mat = MAT[p.pal] || MAT.stone, emit = EMIT[p.pal] || 0, start = i;
       let tries = 0;
       while (i < start + counts[k] && i < N && tries++ < counts[k] * 40) {
         p.sample((x, y, z, nx, ny, nz) => {
           if (i >= start + counts[k] || i >= N) return;
-          TX[i] = x; TY[i] = y; TZ[i] = z; NX[i] = nx; NY[i] = ny; NZ[i] = nz;
-          COL[i] = pickCol(mix);
-          const o = p.ord ? Math.min(1, Math.max(0, p.ord(x, y, z))) : R2();
-          CALL[i] = (p.stage + Math.min(0.97, 0.82 * o + 0.15 * R2())) / S;
+          let r = R2(), m = mat[0]; for (const mm of mat) { r -= mm[2]; if (r <= 0) { m = mm; break; } }
+          const b = (p.tex ? p.tex(x, y, z, nx, ny, nz) : 1) * (0.85 + 0.3 * R2());
+          const o = i * ST;
+          tmp[o] = x; tmp[o + 1] = y; tmp[o + 2] = z; tmp[o + 3] = nx; tmp[o + 4] = ny; tmp[o + 5] = nz;
+          tmp[o + 6] = m[0][0] * b; tmp[o + 7] = m[0][1] * b; tmp[o + 8] = m[0][2] * b; tmp[o + 9] = m[1];
+          const ord = p.ord ? Math.min(1, Math.max(0, p.ord(x, y, z))) : R2();
+          tmp[o + 10] = k; tmp[o + 11] = call[i] = (p.stage + Math.min(0.97, 0.82 * ord + 0.15 * R2())) / S;
+          tmp[o + 12] = R2(); tmp[o + 13] = emit;
           i++;
         });
       }
     });
-    for (; i < N; i++) { const j = R2() * i | 0; TX[i] = TX[j]; TY[i] = TY[j]; TZ[i] = TZ[j]; NX[i] = NX[j]; NY[i] = NY[j]; NZ[i] = NZ[j]; COL[i] = COL[j]; CALL[i] = CALL[j]; }
-    for (let k = 0; k < N; k++) { ORB[k] = 0.6 + R2() * R2() * 0.75; SPD[k] = 0.6 + R2() * 0.8; GLY[k] = R2() * GLYPHS.length | 0; }
+    for (; i < N; i++) { const j = R2() * i | 0; tmp.copyWithin(i * ST, j * ST, j * ST + ST); tmp[i * ST + 12] = R2(); call[i] = call[j]; }
+    // a counting sort on the call value
+    const B = 4096, cnt = new Uint32Array(B + 1);
+    const bk = (c) => Math.min(B - 1, c * B | 0);
+    for (let k = 0; k < N; k++) cnt[bk(call[k]) + 1]++;
+    for (let k = 0; k < B; k++) cnt[k + 1] += cnt[k];
+    for (let k = 0; k < N; k++) { const d = cnt[bk(call[k])]++; SB.set(tmp.subarray(k * ST, k * ST + ST), d * ST); }
+    for (let k = 0; k < N; k++) { CS[k] = SB[k * ST + 11]; DY[k * 3] = 1e6; }
   }
 
   // ------------------------------------------------------------ the page
   const css = document.createElement('style');
   css.textContent = `
-#loader.sw { display: block; padding: 0; background: ${INK}; }
+#loader.sw { display: block; padding: 0; background: rgb(${INK}); z-index: 42; }
+.ld-skip { z-index: 43; }
 #loader.sw.done { transition: opacity 0.6s ease 0.8s; }   /* the finished shape holds a beat, then fades */
 #loader.sw > .msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#loader.sw #loader-art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.sw-mote { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: none; border-radius: 50%; background: radial-gradient(circle, rgb(255 236 190) 0 2.5px, rgb(255 207 90 / 0.7) 3.5px, rgb(255 178 74 / 0.22) 9px, rgb(255 178 74 / 0) 22px); will-change: transform; }
 .sw-col { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; display: flex; flex-direction: column; align-items: center; }
 .sw-panel { width: 100%; box-sizing: border-box; background: rgb(9 10 13 / 0.94); border-top: 1px solid rgb(232 220 196 / 0.1); font: 400 11.5px/1 var(--mono, ui-monospace, Menlo, Consolas, monospace); color: rgb(232 220 196 / 0.85); padding-bottom: env(safe-area-inset-bottom, 0px); text-align: left; }
-@media (max-width: 420px) { .sw-panel { font-size: 10.5px; } .sw-head { gap: 0.45em; } }
+@media (max-width: 420px) { .sw-panel { font-size: 10px; } .sw-head { gap: 0.45em; } }
 @media (min-width: 600px) { .sw-panel { border: 1px solid rgb(232 220 196 / 0.1); border-bottom: 0; } }
 .sw-head { display: flex; align-items: center; gap: 0.6em; padding: 12px 14px 11px; border-bottom: 1px solid rgb(232 220 196 / 0.07); white-space: nowrap; }
 .sw-head .p { color: rgb(232 220 196 / 0.85); } .sw-head .s { color: rgb(232 220 196 / 0.4); } .sw-head .f { color: #8fe6d6; }
-.sw-st { margin-left: auto; display: flex; align-items: center; gap: 7px; color: #3ad6b8; overflow: hidden; text-overflow: ellipsis; }
-.sw-st i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3ad6b8; box-shadow: 0 0 6px #3ad6b8; }
+.sw-st { margin-left: auto; display: flex; align-items: center; gap: 7px; color: #3ad6b8; overflow: hidden; text-overflow: ellipsis; transition: color 0.4s; }
+.sw-st i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3ad6b8; box-shadow: 0 0 6px #3ad6b8; transition: background 0.4s, box-shadow 0.4s; }
+.sw-st.idle { color: rgb(143 230 214 / 0.55); }
+.sw-st.idle i { background: rgb(232 220 196 / 0.28); box-shadow: none; }
 .sw-code { padding: 6px 0; overflow: hidden; }
 .sw-ln { position: relative; display: flex; height: var(--lh, 16px); line-height: var(--lh, 16px); white-space: pre; color: rgb(232 220 196 / 0.86); }
-.sw-ln .n { flex: none; width: 4ch; padding-right: 2ch; text-align: right; color: rgb(232 220 196 / 0.26); }
-.sw-ln .c { overflow: hidden; text-overflow: clip; }
+.sw-ln .n { flex: none; box-sizing: content-box; width: 4ch; padding-right: 2ch; text-align: right; color: rgb(232 220 196 / 0.26); }
+.sw-ln .c { min-width: 0; overflow: hidden; text-overflow: clip; }
 .sw-ln.cur { background: rgb(58 214 184 / 0.09); }
 .sw-ln.cur .n { color: rgb(143 230 214 / 0.9); }
 .sw-ln.cur::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: #3ad6b8; }
 .sw-ln .k { color: #c9a0ff; } .sw-ln .q { color: #ffcf5a; } .sw-ln .m { color: rgb(232 220 196 / 0.38); } .sw-ln .u { color: #8fe6d6; }
+.sw-ln .v { color: rgb(143 230 214 / 0.42); }
 .sw-cur { display: inline-block; width: 0.62em; height: 1.1em; vertical-align: -0.2em; background: #3ad6b8; animation: sw-blink 1.06s steps(1) infinite; }
 .sw-foot { display: flex; align-items: center; gap: 12px; padding: 11px 14px 13px; border-top: 1px solid rgb(232 220 196 / 0.07); color: rgb(232 220 196 / 0.62); white-space: pre; }
 .sw-foot .t { flex: 1; min-width: 0; overflow: hidden; color: rgb(232 220 196 / 0.3); text-align: center; }
 .sw-foot .t b { font-weight: 400; color: rgb(232 220 196 / 0.75); }
-.sw-col .hint-pixie { margin: 0 0 10px; }
-.sw-col #loader-simple { margin: 0 0 14px; }
+.sw-col .hint-pixie { margin: 0 0 10px; padding: 0 16px; max-width: 100%; box-sizing: border-box; text-align: center; }
+.sw-col #loader-simple { margin: 0 0 12px; }
 @keyframes sw-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sw-cur { animation: none; } #loader.sw.done { transition-delay: 0s; } }
 `;
   document.head.appendChild(css);
   root.classList.add('sw');
-  // (the gate pass and flavour line of the classic loader are not built here; their CSS stays for ?loader=classic)
-  const cv = document.createElement('canvas');
   cv.id = 'loader-art'; cv.setAttribute('aria-hidden', 'true');
   root.prepend(cv);
-  const g = cv.getContext('2d');
-  // a canvas takes about 3,600 glyphs a frame before Chrome starts flushing
-  // it mid-frame and slows sharply, so past that a second canvas, screened
-  // over the first, draws the other half
-  const LAYER = 3600;
-  let cv2 = null, g2 = null;
-  if (N > LAYER) {
-    cv2 = document.createElement('canvas'); cv2.setAttribute('aria-hidden', 'true');
-    cv2.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:-1;mix-blend-mode:screen;pointer-events:none';
-    cv.after(cv2); g2 = cv2.getContext('2d');
-  }
-  const split = cv2 ? N >> 1 : N;
+  const moteEl = document.createElement('div'); moteEl.className = 'sw-mote'; moteEl.setAttribute('aria-hidden', 'true');
+  if (still) moteEl.hidden = true;
+  cv.after(moteEl);
   const col = document.createElement('div'); col.className = 'sw-col';
   const panel = document.createElement('div'); panel.className = 'sw-panel'; panel.setAttribute('aria-hidden', 'true');
   panel.innerHTML = '<div class="sw-head"><span class="p"></span><span class="s">&gt;</span><span class="f"></span><span class="sw-st"><i></i><span></span></span></div><div class="sw-code"></div><div class="sw-foot"><span class="fr"></span><span class="t"></span><span class="gc"></span></div>';
+  const hint = root.querySelector('.hint-pixie');
+  if (hint && touch) hint.textContent = 'psst, she follows your finger \u00b7 tap to scatter the glyphs';
   for (const el of root.querySelectorAll('.hint-pixie, #loader-simple')) col.appendChild(el);
   col.appendChild(panel);
   root.appendChild(col);
-  const elP = panel.querySelector('.p'), elF = panel.querySelector('.f'), elSt = panel.querySelector('.sw-st span');
+  const elP = panel.querySelector('.p'), elF = panel.querySelector('.f'), elStBox = panel.querySelector('.sw-st'), elSt = panel.querySelector('.sw-st span');
   const elCode = panel.querySelector('.sw-code'), elFr = panel.querySelector('.fr'), elT = panel.querySelector('.t'), elGc = panel.querySelector('.gc');
   const msgEl = root.querySelector('.msg');
 
@@ -501,30 +677,52 @@ import { Knight3D } from './knight.js';`],
     out += esc(code.slice(last));
     return out + (com ? `<span class="m">${esc(com)}</span>` : '');
   }
+  // the snippets without their live-value marks, and the marks by line
+  const prep = (st) => {
+    if (st.lines) return st;
+    st.lines = []; st.vals = [];
+    for (const l of st[4].split('\n')) { const m = / @([A-Z])$/.exec(l); st.lines.push(m ? l.slice(0, m.index) : l); st.vals.push(m ? m[1] : ''); }
+    st.total = st.lines.reduce((a, l) => a + l.length + 1, -1);
+    return st;
+  };
+
+  // ------------------------------------------------------------ GL
+  gl.useProgram(prog);
+  const U = {};
+  for (const n of ['uR', 'uOff', 'uL', 'uRes', 'uC', 'uSrc', 'uMote', 'uKick', 'uRS', 'uT', 'uB', 'uW', 'uPx', 'uDpr', 'uStill', 'uPass', 'uAdd', 'uNG', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
+  const sbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sbuf); gl.bufferData(gl.ARRAY_BUFFER, SB, gl.STATIC_DRAW);
+  const attr = (n, size, stride, off) => { const l = gl.getAttribLocation(prog, n); if (l < 0) return; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride, off); };
+  attr('aP', 3, ST * 4, 0); attr('aN', 3, ST * 4, 12); attr('aC', 4, ST * 4, 24); attr('aI', 4, ST * 4, 40);
+  const dbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, dbuf); gl.bufferData(gl.ARRAY_BUFFER, DY, gl.DYNAMIC_DRAW);
+  attr('aD', 3, 12, 0);
+  // the glyph atlas: 8 x 4 cells of 32 px, white glyphs, mipmapped
+  const AG = [8, 4], AC = 32, atlas = document.createElement('canvas');
+  atlas.width = AG[0] * AC; atlas.height = AG[1] * AC;
+  const tex = gl.createTexture();
+  function buildAtlas() {
+    const a = atlas.getContext('2d');
+    a.clearRect(0, 0, atlas.width, atlas.height);
+    const fam = getComputedStyle(root).getPropertyValue('--mono').trim() || 'ui-monospace, Menlo, Consolas, monospace';
+    a.font = `700 30px ${fam}`; a.textAlign = 'center'; a.textBaseline = 'middle'; a.fillStyle = '#fff';
+    for (let i = 0; i < GLYPHS.length; i++) a.fillText(GLYPHS[i], (i % AG[0] + 0.5) * AC, ((i / AG[0] | 0) + 0.5) * AC + 1);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    drawn = -1;
+  }
+  gl.uniform1i(U.uA, 0); gl.uniform2f(U.uGrid, AG[0], AG[1]); gl.uniform1f(U.uNG, GLYPHS.length);
+  gl.uniform1f(U.uStill, still ? 1 : 0); gl.uniform1f(U.uW, 0.07);
+  { const L = [-0.45, -0.55, 0.7], l = Math.hypot(...L); gl.uniform3f(U.uL, L[0] / l, L[1] / l, L[2] / l); }
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  gl.clearColor(INK[0] / 255, INK[1] / 255, INK[2] / 255, 1);
+  let lost = false;
+  cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
 
   let drawn = -2;   // reduced motion: what was last drawn
-  let W = 0, H = 0, dpr = 1, ROWS = 13, LH = 16, cxS = 0, cyS = 0, RS = 100, sq = 1, regionB = 0;
-  const atlas = document.createElement('canvas');
-  let cs = 24, SPR = 12;
-  function buildAtlas() {
-    SPR = small ? 11 : 12;
-    cs = Math.ceil(SPR * dpr);
-    atlas.width = GLYPHS.length * cs; atlas.height = COLS.length * ALV.length * cs;
-    const a = atlas.getContext('2d');
-    const fam = getComputedStyle(root).getPropertyValue('--mono').trim() || 'ui-monospace, Menlo, Consolas, monospace';
-    a.font = `600 ${Math.round((small ? 7.5 : 8) * dpr)}px ${fam}`;
-    a.textAlign = 'center'; a.textBaseline = 'middle';
-    for (let ci = 0; ci < COLS.length; ci++) for (let li = 0; li < ALV.length; li++) {
-      const [r, gg, b] = COLS[ci], al = ALV[li], y = (ci * ALV.length + li) * cs + cs / 2;
-      for (let gi = 0; gi < GLYPHS.length; gi++) {
-        const x = gi * cs + cs / 2;
-        const halo = a.createRadialGradient(x, y, 0, x, y, cs / 2);
-        halo.addColorStop(0, `rgba(${r},${gg},${b},${(0.2 * al).toFixed(3)})`); halo.addColorStop(1, `rgba(${r},${gg},${b},0)`);
-        a.fillStyle = halo; a.fillRect(x - cs / 2, y - cs / 2, cs, cs);
-        a.fillStyle = `rgba(${r},${gg},${b},${al})`; a.fillText(GLYPHS[gi], x, y + 0.5);
-      }
-    }
-  }
+  let W = 0, H = 0, dpr = 1, ROWS = 13, LH = 16, cxS = 0, cyS = 0, RS = 100, regionB = 0;
   function size() {
     dpr = Math.min(2, devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
@@ -532,36 +730,44 @@ import { Knight3D } from './knight.js';`],
     ROWS = Math.max(5, Math.min(13, Math.floor((H * (W > H ? 0.36 : 0.33) - 84) / LH)));
     elCode.style.setProperty('--lh', LH + 'px');
     renderCode(true);
-    for (const [c, x] of [[cv, g], [cv2, g2]]) if (c) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    gl.viewport(0, 0, cv.width, cv.height);
     regionB = col.getBoundingClientRect().top || H * 0.66;
-    cxS = W / 2; cyS = regionB * 0.53;
-    RS = Math.min(W * 0.4, regionB * 0.4, 320);
-    sq = Math.min(1, regionB * 0.48 / (RS * 1.5));
-    buildAtlas();
-    if (still) drawn = -1;
+    cxS = W / 2; cyS = regionB * 0.5;
+    RS = Math.min(W * 0.38, regionB * 0.36, 330);
+    gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uDpr, dpr);
+    // the glyph's cell: about 5 px on phones, 7 on desktop (the glyph itself is two thirds of that)
+    gl.uniform1f(U.uPx, Math.max(4.6, Math.min(7, RS / 38)) * Math.min(1, Math.sqrt(24000 / N)) ** 0.5);
+    drawn = -1;
   }
 
   // ------------------------------------------------------------ the panel
   let stepIdx = 0, stepT0 = performance.now(), doneAt = 0, typed = -1, codeKey = '';
-  const curStep = () => (doneAt ? STEPS.done : STEPS.list[stepIdx]);
+  let shownB = 0, shownP = 0, A = still ? 1 : 0, settled = 0;
+  const curStep = () => prep(doneAt ? STEPS.done : STEPS.list[stepIdx]);
+  const val = (k) => k === 'P' ? (window.__loadP || 0).toFixed(3) : k === 'L' ? Math.max(0, Math.min(1, typed)).toFixed(3)
+    : k === 'M' ? String(small) : k === 'G' ? `[${settled}]` : k === 'B' ? shownB.toFixed(3) : k === 'A' ? A.toFixed(3) : '';
   function renderCode(force) {
-    const st = curStep(), lines = st[4].split('\n'), total = st[4].length;
-    const nType = Math.round(Math.min(1, Math.max(0, typed)) * total);
-    const key = st[1] + ':' + nType + ':' + ROWS;
-    if (!force && key === codeKey) return;
-    codeKey = key;
-    // which line the typing is on
+    const st = curStep(), lines = st.lines;
+    // the step's first line is always there, so the code is never empty
+    const nType = Math.max(lines[0].length + 1, Math.round(Math.min(1, Math.max(0, typed)) * st.total));
     let left = nType, cur = 0;
     while (cur < lines.length - 1 && left > lines[cur].length) { left -= lines[cur].length + 1; cur++; }
+    left = Math.min(left, lines[cur].length);
+    const vals = st.vals.map((k, i) => (k && (i < cur || (i === cur && left >= lines[i].length)) ? val(k) : '')).join('|');
+    const key = st[1] + ':' + nType + ':' + ROWS + ':' + vals;
+    if (!force && key === codeKey) return;
+    codeKey = key;
     const first = st[3], curNo = first + cur;
-    const top = Math.max(first - 2, curNo - Math.floor(ROWS * 0.6));
+    const top = Math.max(1, first - 2, curNo - Math.floor(ROWS * 0.6));
+    const vs = vals.split('|');
     let html = '';
     for (let r = 0; r < ROWS; r++) {
       const no = top + r, li = no - first;
       let txt = '';
       if (li >= 0 && li < lines.length && li <= cur) {
         const s = li < cur ? lines[li] : lines[li].slice(0, left);
-        txt = hl(s) + (li === cur ? '<span class="sw-cur"></span>' : '');
+        txt = hl(s) + (vs[li] ? `<span class="v">  &gt; ${esc(vs[li])}</span>` : '') + (li === cur ? '<span class="sw-cur"></span>' : '');
       } else if (no === curNo) txt = '<span class="sw-cur"></span>';
       html += `<div class="sw-ln${no === curNo ? ' cur' : ''}"><span class="n">${no}</span><span class="c">${txt}</span></div>`;
     }
@@ -574,21 +780,17 @@ import { Knight3D } from './knight.js';`],
     elSt.textContent = st[2];
   }
   size(); addEventListener('resize', size);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { buildAtlas(); if (still) drawn = -1; }).catch(() => {});
+  buildAtlas();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(buildAtlas).catch(() => {});
   renderHead();
 
   // pointer: the pixie, a bright mote that pushes the glyphs aside
   const pt = { x: 0, y: 0, seen: 0 };
   const mote = { x: W * 0.5, y: H * 0.3, vx: 0, vy: 0 };
-  let kick = null;
+  let kick = [-1e4, -1e4, -10];
+  const t0 = performance.now();
   root.addEventListener('pointermove', (e) => { pt.x = e.clientX; pt.y = e.clientY; pt.seen = 3; });
-  root.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; pt.x = e.clientX; pt.y = e.clientY; pt.seen = 3; kick = { x: e.clientX, y: e.clientY }; });
-
-  // where everything starts: scattered on the vortex
-  for (let i = 0; i < N; i++) {
-    const a = R2() * TAU, r = RS * ORB[i] * (0.7 + R2() * 0.6);
-    X[i] = cxS + Math.cos(a) * r; Y[i] = cyS + Math.sin(a) * r * sq;
-  }
+  root.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; pt.x = e.clientX; pt.y = e.clientY; pt.seen = 3; kick = [e.clientX, e.clientY, (performance.now() - t0) / 1000]; });
 
   new MutationObserver(() => { if (root.classList.contains('done') && !doneAt) { doneAt = performance.now(); typed = 1; renderHead(); renderCode(true); } })
     .observe(root, { attributes: true, attributeFilter: ['class'] });
@@ -610,15 +812,23 @@ import { Knight3D } from './knight.js';`],
   }
 
   // ------------------------------------------------------------ the frame
-  let t0 = performance.now(), prev = t0, lastDraw = 0, shownB = 0, shownP = 0, frameNo = 0;
-  let lastMsg = '', lastFr = '', lastGc = '';
-  const L = [-0.45, -0.55, 0.7];   // the light, from the upper left in front
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const OFF = new Float32Array(24 * 3);
+  let prev = t0, lastPanel = 0, frameNo = 0, called = 0, ahead = 0;
+  let lastMsg = '', lastFr = '', lastGc = '', lastIdle = null;
+  window.__swarm = { glyphs: N, ms: 0 };
   function frame(now) {
-    if (!document.body.contains(root)) return;          // main.js removed the loader
+    if (!document.body.contains(root)) {                  // main.js removed the loader: free the GPU
+      const ext = gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext();
+      return;
+    }
     if (still) setTimeout(() => requestAnimationFrame(frame), 250); else requestAnimationFrame(frame);
-    if (!still && now - lastDraw < 31) return;          // about 30 fps
-    lastDraw = now; frameNo++;
-    const dt = Math.max(0, Math.min(0.05, (now - prev) / 1000)); prev = now;
+    if (lost) return;
+    const c0 = performance.now();
+    frameNo++;
+    // easing runs on real elapsed time, so a busy main thread (one frame a
+    // second while the world compiles) still shows the build where it is
+    const rdt = Math.max(0, (now - prev) / 1000), dt = Math.min(0.05, rdt); prev = now;
     const t = (now - t0) / 1000;
 
     // the step, from main.js
@@ -627,116 +837,89 @@ import { Knight3D } from './knight.js';`],
       lastMsg = m;
       if (msgEl) msgEl.textContent = m;
       const n = STEPS.list.findIndex((s) => s[0] === m);
-      if (n >= 0 && n !== stepIdx) { stepIdx = n; stepT0 = now; renderHead(); }
+      if (n >= 0 && n !== stepIdx) { stepIdx = n; stepT0 = now; typed = 0; renderHead(); renderCode(true); }
     }
     const P = Math.min(1, doneAt ? 1 : window.__loadP || 0);
     const B = buildValue(P, now);
+    const prevB = shownB;
     if (still) { shownB = Math.floor(B * 8 + 1e-6) / 8; shownP = Math.floor(P * 8 + 1e-6) / 8; if (doneAt) shownB = shownP = 1; }
-    else { shownB += (B - shownB) * Math.min(1, dt * (doneAt ? 10 : 2.5)); shownP += (P - shownP) * Math.min(1, dt * 3); }
-    renderCode(false);
-
-    // the object's pose: a slow turn, in perspective
-    const yaw = still ? -0.4 : -0.35 + 0.55 * Math.sin(t * 0.28), pitch = shape.pitch || 0.15;
-    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), DZ = 3.4;
-    // project every target, with its light
-    for (let i = 0; i < N; i++) {
-      const x = TX[i], y = TY[i], z = TZ[i];
-      const x1 = x * cyw + z * syw, z1 = -x * syw + z * cyw;
-      const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
-      const s = DZ / (DZ - z2);
-      SX[i] = cxS + x1 * s * RS; SY[i] = cyS + y2 * s * RS; SS[i] = s;
-      const nx = NX[i], ny = NY[i], nz = NZ[i];
-      const nx1 = nx * cyw + nz * syw, nz1 = -nx * syw + nz * cyw;
-      const ny2 = ny * cp - nz1 * sp, nz2 = ny * sp + nz1 * cp;
-      let b = 0.22 + 0.78 * Math.max(0, nx1 * L[0] + ny2 * L[1] + nz2 * L[2]);
-      if (nz2 < 0) b *= 0.55;
-      LV[i] = b > 0.72 ? 3 : b > 0.48 ? 2 : b > 0.3 ? 1 : 0;
+    else {
+      shownB = Math.max(shownB, shownB + (B - shownB) * (1 - Math.exp(-rdt * (doneAt ? 6 : 2.2))));
+      if (doneAt && 1 - shownB < 0.002) shownB = 1;
+      shownP += (P - shownP) * (1 - Math.exp(-rdt * 3));
+      // the parts drop into place over the last stretch of the build, all at once when the world is in
+      const At = doneAt ? 1 : smooth(0.74, 0.985, shownB);
+      A += (At - A) * (1 - Math.exp(-rdt * (doneAt ? 5 : 1.6)));
     }
+
+    // glyphs called this frame: they leave the stream for their place
+    const c1 = called;
+    const fin = doneAt ? 0.45 : 1;
+    while (called < N && CS[called] < shownB) {
+      const o = called * 3, u = still ? 1 : Math.min(1, Math.max(0, 1 - (CS[called] - prevB) / 0.07)) * 0.82;
+      DY[o] = t; DY[o + 1] = u; DY[o + 2] = still ? 0.001 : (0.45 + (1 - u / 0.82) * 0.9) * (0.75 + 0.5 * R2()) * fin;
+      called++;
+    }
+    if (called > c1) { gl.bindBuffer(gl.ARRAY_BUFFER, dbuf); gl.bufferSubData(gl.ARRAY_BUFFER, c1 * 12, DY.subarray(c1 * 3, called * 3)); }
+    while (settled < called && DY[settled * 3] + DY[settled * 3 + 2] <= t) settled++;
+    while (ahead < N && CS[ahead] < shownB + 0.07) ahead++;
+
+    // the view: three-quarter from above while the parts float, swinging front-on as they land
+    const v = still ? 1 : 0.3 * smooth(0, 0.75, shownB) + 0.7 * A;
+    const yaw = still ? -0.32 : -0.85 + 0.68 * v + 0.07 * (1 - 0.6 * v) * Math.sin(t * 0.33);
+    const pitch = (shape.pitch || 0.15) + 0.5 * (1 - v);
+    const c = Math.cos(yaw), s = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    gl.uniformMatrix3fv(U.uR, false, [c, -sp * s, -cp * s, 0, cp, -sp, s, sp * c, cp * c]);
+    parts.forEach((p, k) => {
+      const o = p.off || [0, 0, 0], kk = 1 - smooth(p.stage * 0.16, p.stage * 0.16 + 0.52, A);
+      OFF[k * 3] = o[0] * kk; OFF[k * 3 + 1] = o[1] * kk; OFF[k * 3 + 2] = o[2] * kk;
+    });
+    gl.uniform3fv(U.uOff, OFF);
+    const rs = RS * (0.74 + 0.26 * A);
+    gl.uniform1f(U.uRS, rs); gl.uniform2f(U.uC, cxS, cyS);
+    gl.uniform2f(U.uSrc, Math.max(-W * 0.04, cxS - rs * 2.6), Math.min(regionB - rs * 0.3, cyS + rs * 1.05));
+    gl.uniform1f(U.uT, t); gl.uniform1f(U.uB, shownB);
 
     // the pixie: follows the pointer, or wanders round the object
     pt.seen -= dt;
-    const tx = pt.seen > 0 ? pt.x : cxS + RS * 0.9 * Math.sin(t * 0.4), ty = pt.seen > 0 ? pt.y - 8 : cyS + RS * 0.5 * Math.sin(t * 0.8);
+    const tx = pt.seen > 0 ? pt.x : cxS + rs * 1.05 * Math.sin(t * 0.4), ty = pt.seen > 0 ? pt.y - 8 : cyS + rs * 0.55 * Math.sin(t * 0.8);
     mote.vx += ((tx - mote.x) * 9 - mote.vx * 4.5) * dt; mote.vy += ((ty - mote.y) * 9 - mote.vy * 4.5) * dt;
     mote.x += mote.vx * dt; mote.y += mote.vy * dt;
+    const my = mote.y + Math.sin(t * 2.6) * 3;
+    if (!still) moteEl.style.transform = `translate(${mote.x.toFixed(1)}px,${my.toFixed(1)}px)`;
+    gl.uniform4f(U.uMote, mote.x, my, 24, still ? 0 : 1);
+    gl.uniform4f(U.uKick, kick[0], kick[1], kick[2], 0);
 
-    let settled = 0;
-    if (still) {
-      for (let i = 0; i < N; i++) { X[i] = SX[i]; Y[i] = SY[i]; if (CALL[i] < shownB) settled++; }
-    } else {
-      const F = 1 / (RS * 0.45), CA = RS * 0.4, fin = !!doneAt, MR = 70, MR2 = MR * MR;
-      const head = (shownB * 4 % 1) * TAU - Math.PI / 2;
-      for (let i = 0; i < N; i++) {
-        let x = X[i], y = Y[i], vx = VX[i], vy = VY[i], ax, ay;
-        const a1 = x * F + t * 0.31, b1 = y * F - t * 0.23, c1 = (x + y) * F * 0.7 + t * 0.47;
-        const cc = Math.cos(c1);
-        const cvx = (-Math.sin(a1) * Math.sin(b1) + 0.5 * cc) * CA, cvy = -(Math.cos(a1) * Math.cos(b1) + 0.5 * cc) * CA;
-        const called = CALL[i] < shownB;
-        if (called && !ON[i]) { ON[i] = 1; OX[i] = x - SX[i]; OY[i] = y - SY[i]; }
-        else if (!called && ON[i]) ON[i] = 0;
-        if (called) {
-          const ox = OX[i], oy = OY[i], d = Math.hypot(ox, oy);
-          const k = fin ? 40 : 9, damp = fin ? 11 : 4.2, sw = 2.2 * Math.min(1, d / RS), fade = Math.min(1, d / (RS * 0.25));
-          ax = -ox * k - vx * damp + oy * sw + cvx * fade * 1.5;
-          ay = -oy * k - vy * damp - ox * sw + cvy * fade * 1.5;
-          if (d < 1.5) settled++;
-        } else {
-          const dx = x - cxS, dy = (y - cyS) / sq, r = Math.hypot(dx, dy) + 1e-3;
-          let near = ((Math.atan2(dy, dx) - head) % TAU + TAU) % TAU;
-          near = Math.exp(-near * 1.1);
-          // slower and tighter just ahead of the build head, so the swarm bunches up and brightens there, thinning out behind
-          const rr = RS * (1 + (ORB[i] - 1) * (1 - 0.7 * near)) * (1 - 0.15 * near), v = SPD[i] * RS * (1.25 - 0.95 * near);
-          const dvx = -dy / r * v + dx / r * (rr - r) * 1.4 + cvx;
-          const dvy = (dx / r * v + dy / r * (rr - r) * 1.4) * sq + cvy;
-          ax = (dvx - vx) * 1.8; ay = (dvy - vy) * 1.8;
-          LV[i] = near > 0.6 ? 3 : near > 0.3 ? 2 : (i & 3) === 0 ? 1 : 0;
-        }
-        vx += ax * dt; vy += ay * dt;
-        if (called) { OX[i] += vx * dt; OY[i] += vy * dt; x = SX[i] + OX[i]; y = SY[i] + OY[i]; } else { x += vx * dt; y += vy * dt; }
-        X[i] = x; Y[i] = y; VX[i] = vx; VY[i] = vy;
+    // the panel, about ten times a second
+    if (now - lastPanel > 100 || doneAt) {
+      lastPanel = now;
+      renderCode(false);
+      const idle = !doneAt && typed >= 0.999;   // the step's code is all typed: waiting on the next
+      if (idle !== lastIdle) { lastIdle = idle; elStBox.classList.toggle('idle', idle); }
+      const fr = `frame ${String(1 + Math.floor(shownP * 449)).padStart(3, '0')}/450`;
+      if (fr !== lastFr) {
+        lastFr = fr; elFr.textContent = fr;
+        const n = W < 420 ? 12 : W < 600 ? 18 : 24, k = Math.round(shownP * n);
+        elT.innerHTML = `[<b>${'#'.repeat(k)}</b>${'-'.repeat(n - k)}]`;
       }
-      kick = null;
+      const gc = `${(still ? called : settled).toLocaleString('en-US')} / ${N.toLocaleString('en-US')} glyphs`;
+      if (gc !== lastGc) { lastGc = gc; elGc.textContent = gc; }
     }
-
-    // the panel's footer: frame N/450 from the progress, the track, settled / total
-    const fr = `frame ${String(1 + Math.floor(shownP * 449)).padStart(3, '0')}/450`;
-    if (fr !== lastFr) {
-      lastFr = fr; elFr.textContent = fr;
-      const n = W < 420 ? 12 : W < 600 ? 18 : 24, k = Math.round(shownP * n);
-      elT.innerHTML = `[<b>${'#'.repeat(k)}</b>${'-'.repeat(n - k)}]`;
-    }
-    const gc = `${settled.toLocaleString('en-US')} / ${N.toLocaleString('en-US')} glyphs`;
-    if (gc !== lastGc) { lastGc = gc; elGc.textContent = gc; }
 
     // draw: in reduced motion only when something changed
     if (still) { const key = shownB * 1000 + (doneAt ? 1 : 0); if (key === drawn) return; drawn = key; }
-    g.globalCompositeOperation = 'source-over';
-    g.fillStyle = INK; g.fillRect(0, 0, W, H);
-    g.globalCompositeOperation = 'lighter';
-    if (g2) { g2.globalCompositeOperation = 'source-over'; g2.clearRect(0, 0, W, H); g2.globalCompositeOperation = 'lighter'; }
-    const nG = GLYPHS.length;
-    let ctx = g;
-    for (let i = 0; i < N; i++) {
-      if (i === split) ctx = g2;
-      const called = CALL[i] < shownB;
-      let lv = LV[i], gi = GLY[i], sz = SPR;
-      if (called) {
-        if (!still && OX[i] * OX[i] + OY[i] * OY[i] > 30) { lv = 3; gi = (gi + (frameNo >> 2)) % nG; }
-        else if (!still && ((frameNo + i * 7) % 151) < 2) lv = 3;   // a twinkle
-        sz = SPR * SS[i];
-      } else if (still) { lv = 0; sz = SPR * SS[i] * 0.8; } else sz = SPR * (0.6 + 0.3 * ORB[i] / 1.45);
-      const x = X[i], y = Y[i];
-      if (y < -10 || y > H + 10 || x < -10 || x > W + 10) continue;
-      ctx.drawImage(atlas, gi * cs, (COL[i] * 4 + lv) * cs, cs, cs, x - sz / 2, y - sz / 2, sz, sz);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    // settled glyphs: opaque, depth-tested, so the near side hides the far
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.uniform1f(U.uPass, 0); gl.uniform1f(U.uAdd, 0);
+    const n1 = still ? N : called;
+    if (n1 > 0) gl.drawArrays(gl.POINTS, 0, n1);
+    // the stream and glyphs in flight: added light, over everything
+    if (!still && ahead > settled) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.uniform1f(U.uPass, 1); gl.uniform1f(U.uAdd, 1);
+      gl.drawArrays(gl.POINTS, settled, ahead - settled);
     }
-    // the pixie
-    if (!still) {
-      g.globalCompositeOperation = 'lighter';
-      const mx = mote.x, my = mote.y + Math.sin(t * 2.6) * 3;
-      const glow = g.createRadialGradient(mx, my, 0, mx, my, 22);
-      glow.addColorStop(0, 'rgba(255,207,90,0.7)'); glow.addColorStop(0.35, 'rgba(255,178,74,0.25)'); glow.addColorStop(1, 'rgba(255,178,74,0)');
-      g.fillStyle = glow; g.fillRect(mx - 22, my - 22, 44, 44);
-      g.drawImage(atlas, (GLYPHS.indexOf('*') >= 0 ? GLYPHS.indexOf('*') : 0) * cs, (4 * 4 + 3) * cs, cs, cs, mx - 7, my - 7, 14, 14);
-    }
+    window.__swarm.ms = performance.now() - c0;
   }
   requestAnimationFrame(frame);
 })();
