@@ -17,7 +17,7 @@ import { Player } from './player.js';
 import { CameraRig, SHOTS } from './camera.js';
 import { RIM } from '../../js/knight.js';
 import { GlyphBursts } from '../../js/sparks.js';
-import { Sky } from './sky.js';
+import { Sky, TIMES } from './sky.js';
 import { makeGrass } from './grass.js';
 import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
 import { UI } from './ui.js';
@@ -90,7 +90,7 @@ for (const k of ['base', 'lift', 'fill', 'inkBr', 'ink']) if (params.has('sg' + 
 for (const [k, u] of Object.entries({ black: 'uBlack', edget: 'uEdgeT', sky: 'uSky', gain: 'uGain' })) if (params.has(k)) ascii.mat.uniforms[u].value = +params.get(k);
 composer.addPass(ascii);
 const mist = params.get('mist') !== '0' ? new MistPass(camera, ascii.maskRT.depthTexture) : null;
-if (mist) { mist.uniforms.uFall.value = 0.14; mist.uniforms.uDen.value = 0.014; composer.addPass(mist); }
+if (mist) { mist.uniforms.uFall.value = 0.14; mist.uniforms.uDen.value = 0.014; mist.uniforms.uSkyOff.value = 1; composer.addPass(mist); }
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), mobile ? 0.6 : 0.9, 0.55, 1.0);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -110,11 +110,13 @@ const grade = new ShaderPass({
 });
 composer.addPass(grade);
 
+const onResize = [];   // (the sky's glyph cells, once it exists)
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   grade.uniforms.uRes.value.set(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  onResize.forEach((f) => f());
 };
 addEventListener('resize', resize);
 GU.uCamPx.value = 9 * DPR;
@@ -160,8 +162,12 @@ const landmarks = new Landmarks({
 terrain.landmarks = landmarks;
 
 const sky = new Sky(scene, { mobile });
-const T0 = params.has('t') ? +params.get('t') : 0;
-sky.apply(T0); sky.to = T0;
+// the arrival opens at golden hour (t 0); ?t=0..1 or ?time=dusk|sunset|night|predawn|day picks another
+const tq = (params.get('time') || '').toLowerCase();
+const T0 = params.has('t') ? +params.get('t') : tq in TIMES ? TIMES[tq] : isFinite(parseFloat(tq)) ? +tq : 0;
+sky.apply(T0); sky.to = T0; sky.from = T0;
+const skyCell = () => sky.setCell((mobile ? 8.5 : 9) * DPR, innerHeight * DPR, portrait());
+skyCell(); onResize.push(skyCell);
 
 // each landmark's warm light (§1.3): an ember until the landmark is read
 const lightRoot = new THREE.Group(); lightRoot.name = 'landmark-lights'; scene.add(lightRoot);
@@ -198,8 +204,9 @@ if (params.get('grass') !== '0') {
   tb = performance.now();
   const field = grassField = terrain.fieldTexture(blockers);
   window.__boot.grassField = Math.round(performance.now() - tb);
-  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 14000 : 42000)), tile: GRASS_TILE });
+  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 19000 : 56000)), tile: GRASS_TILE });
   ascii.fxScene.add(grass.mesh);
+  grass.uniforms.uBase = sky.look.grass; grass.uniforms.uTip = sky.look.tip;   // the time of day's grass (sky.js)
 }
 // what fills the valley between the stops: far ranges, groves, stones,
 // lanterns, mist, tufts, contours (scenery/, docs/plans/runemere-landscape.md)
@@ -270,7 +277,7 @@ const RM = {
   intro: { running: false, skip: () => skipIntro() },
   addUpdate: (fn) => { updates.add(fn); return () => updates.delete(fn); },
   on, off, emit,
-  scenery,
+  scenery, sky,
   glyph: { surfaceGlyphs, SG, get atlas() { return glyphAtlas(); }, index: gIndex, rawMaterial, sceneDepth: rawUniforms.tSceneDepth, apply: glyphs },
   ui: { toast: (t) => ui.toast(t), speak: (t, ms) => ui.speak(t, ms) },
 };
@@ -580,6 +587,7 @@ function frame() {
   for (const fn of updates) { try { fn(dt, RM); } catch (e) { console.error('[runemere] update', e); updates.delete(fn); } }
   for (const m of modules) if (m.update) { try { m.update(dt, RM); } catch (e) { console.error('[runemere] module update', e); m.update = null; } }
   emit('frame', dt);
+  sky.render(renderer);
   composer.render(dt);
   frames++;
   if (frames === 2) window.__firstFrameMs = performance.now() - t0;

@@ -27,7 +27,7 @@ const RUNES = {
 const STROKES = { '│': [[[0.5, 0.0], [0.5, 1.0]]], '╱': [[[0.08, 0.96], [0.92, 0.04]]], '╲': [[[0.08, 0.04], [0.92, 0.96]]] };
 
 export const CHARS = '0123456789' + Object.keys(RUNES).join('') + '│╱╲' +
-  "|/\\!iı',`.·:;*^vY¥oO@#8sc=+x-~¶§✠%&" + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + 'aenrtu';
+  "|/\\!iı',`.·:;*^vY¥oO@#8sc=+x-~¶§✠%&" + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + 'aenrtu' + '()?{}';   // (the curls last: the glyph clouds, sky.js)
 export const COLS = 16, ROWS = Math.ceil([...CHARS].length / COLS);
 const LIST = [...CHARS];
 export const index = (ch) => LIST.indexOf(ch);
