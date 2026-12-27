@@ -49,22 +49,20 @@
 .rm-skiplink:focus { top: 16px; }
 
 /* ---------- hero card (name and role, always available after shot 3) ---------- */
-.rm-hero { position: fixed; left: 24px; top: 20px; z-index: 20; pointer-events: none; text-shadow: 0 1px 12px #000; isolation: isolate; }
-/* the sky now fills the top of the frame, blossom and lit cloud included: a
-   soft ink pool behind the name keeps both lines readable over any of it */
-.rm-hero::before {
-  content: ''; position: absolute; z-index: -1; inset: -28px -56px -26px -40px; pointer-events: none;
-  background: radial-gradient(closest-side, rgb(var(--ink-rgb) / 0.62), rgb(var(--ink-rgb) / 0.38) 55%, rgb(var(--ink-rgb) / 0));
-}
+.rm-hero { position: fixed; left: 24px; top: 20px; z-index: 20; pointer-events: none; text-shadow: 0 0 2px #000, 0 1px 4px rgb(0 0 0 / 0.9), 0 2px 14px rgb(0 0 0 / 0.75); }
+/* the sky fills the top of the frame (lit cloud, sun, blossom): the name is
+   kept readable by its text shadow alone; a translucent ink pool behind it
+   read as a pale grey smear over the purple sky */
 .rm-hero-name { margin: 0; font: 500 clamp(22px, 2.6vw, 30px)/1.1 var(--rm-display); letter-spacing: 0.12em; color: var(--rm-bone); }
-.rm-hero-role { margin: 4px 0 0; font: 15px/1.3 var(--rm-body); color: rgb(var(--bone-rgb) / 0.82); letter-spacing: 0.02em; text-shadow: 0 0 2px #000, 0 1px 8px #000; }
+.rm-hero-role { margin: 4px 0 0; font: 15px/1.3 var(--rm-body); color: rgb(var(--bone-rgb) / 0.88); letter-spacing: 0.02em; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 8px #000; }
 
 /* ---------- nav strip (§2.4) ---------- */
-.rm-nav { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; }
-.rm-nav ul { display: flex; align-items: center; gap: 4px; margin: 0; padding: 4px 8px; list-style: none;
-  background: rgb(var(--ink-rgb) / 0.55); border: 1px solid rgb(var(--haze-rgb) / 0.6); border-radius: 2px; }
+.rm-nav { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 30; }
+/* compact and see-through: the camera keeps his feet above this strip (camera.js feetMax) */
+.rm-nav ul { display: flex; align-items: center; gap: 2px; margin: 0; padding: 2px 6px; list-style: none;
+  background: rgb(var(--ink-rgb) / 0.38); border: 1px solid rgb(var(--haze-rgb) / 0.45); border-radius: 2px; }
 .rm-nav a, .rm-nav button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 9px; text-shadow: 0 0 2px #000, 0 1px 6px #000;
   font: 500 13px/1 var(--rm-display); letter-spacing: 0.12em; text-transform: none;
   color: var(--rm-bone); opacity: 0.6; text-decoration: none; background: none; border: 0; cursor: pointer;
   transition: opacity 160ms var(--rm-ease), color 160ms var(--rm-ease);
@@ -262,7 +260,7 @@
 @keyframes rm-pulse { 50% { box-shadow: 0 0 0 6px rgb(var(--amber-rgb) / 0.12); } }
 
 .rm-hint {
-  position: fixed; left: 24px; bottom: 76px; z-index: 22; max-width: min(46ch, 80vw); margin: 0; padding: 8px 12px;
+  position: fixed; left: 24px; bottom: 64px; z-index: 22; max-width: min(46ch, 80vw); margin: 0; padding: 8px 12px;
   font: 500 14px/1.4 var(--rm-display); letter-spacing: 0.1em; color: rgb(var(--bone-rgb) / 0.9);
   background: rgb(var(--ink-rgb) / 0.66); border: 1px solid rgb(var(--haze-rgb) / 0.6); border-radius: 2px; text-shadow: 0 1px 2px #000;
   opacity: 0; transform: translateY(4px); transition: opacity 500ms var(--rm-ease), transform 500ms var(--rm-ease); pointer-events: none;
@@ -270,7 +268,7 @@
 .rm-hint.rm-in { opacity: 1; transform: none; }
 .rm-panel-open .rm-hint { opacity: 0; }
 @media (max-width: 720px) {   /* (after the rule above, so it wins) in the sky under the name: the bottom of a phone is his */
-  .rm-hint { left: 16px; right: 16px; top: 74px; bottom: auto; max-width: none; font-size: 15px; letter-spacing: 0.06em; }
+  .rm-hint { left: 16px; right: auto; top: 72px; bottom: auto; max-width: min(36ch, calc(100vw - 32px)); padding: 6px 10px; font-size: 14px; letter-spacing: 0.05em; }
 }
 
 .rm-toast {
@@ -349,7 +347,13 @@ kbd { font: 13px var(--rm-mono); color: var(--rm-gold); }
 .rm-intro-out.rm-intro-dom { background: radial-gradient(circle at 50% 50%, transparent, var(--rm-void) 70%); }
 .rm-intro-skip { position: absolute; top: 18px; right: 20px; display: flex; gap: 16px; align-items: center; pointer-events: auto; opacity: 0; transition: opacity 300ms; }
 .rm-intro-skip-in .rm-intro-skip, .rm-intro-skip:focus-within { opacity: 1; }
-.rm-skip, .rm-plain { padding: 8px 4px; font: 500 15px/1 var(--rm-display); letter-spacing: 0.14em; color: var(--rm-bone); background: none; border: 0; text-decoration: none; cursor: pointer; opacity: 0.8; }
+.rm-skip, .rm-plain { padding: 8px 4px; font: 500 15px/1 var(--rm-display); letter-spacing: 0.14em; color: var(--rm-bone); background: none; border: 0; text-decoration: none; cursor: pointer; opacity: 0.85; text-shadow: 0 0 2px #000, 0 1px 6px #000; white-space: nowrap; }
+/* a phone: the name card has the top left and he has the middle, so the two
+   controls sit in the bottom corners, inside the screen */
+@media (max-width: 720px) {
+  .rm-intro-skip { top: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; flex-direction: row-reverse; justify-content: space-between; gap: 8px; }
+  .rm-skip, .rm-plain { min-height: 44px; padding: 12px 8px; font-size: 14px; letter-spacing: 0.1em; }
+}
 .rm-skip:hover, .rm-plain:hover { opacity: 1; color: var(--rm-gold); }
 
 .rm-intro-stage { position: absolute; inset: 0; overflow: hidden; }

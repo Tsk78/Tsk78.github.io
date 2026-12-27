@@ -142,7 +142,7 @@ export function surfaceGlyphs(mat, cell = 0.05, density = 1, mesh = null) {
 ` + sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
       if (uSgOn > 0.5) {
         bool v3 = uSgV > 2.5;
-        vec3 outgoingLight = gl_FragColor.rgb;
+        vec3 outgoingLight = max(gl_FragColor.rgb, 0.0);   // a lit colour below zero made hue blow up (bloom white-out)
         vec3 an = abs(vSgN);
         float plane = an.x > an.y && an.x > an.z ? 0.0 : an.z > an.y ? 1.0 : 2.0;
         bool useUv = v3 && uSgMpu > 0.0;

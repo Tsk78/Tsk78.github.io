@@ -3,11 +3,11 @@
 // modules.
 //
 // The follow camera frames him as the owner's reference does
-// (docs/plans/runemere-dusk-look/reference.jpg): a low camera just over his
-// kasa (11 degrees down from his waist on a desktop, 17 on a phone), aimed so
-// the view runs almost level, the horizon sits a little above the middle and
-// the sky (clouds, sun, moon, ranges) fills the top half, while he stands
-// large at the bottom centre, about a third of the frame height. Each landmark
+// (docs/plans/runemere-dusk-look/reference.jpg): a camera about 2.3 m over his
+// feet, a little over his kasa, aimed a few degrees up, so the horizon sits
+// below the middle (0.58 on a desktop, 0.6 on a phone) and sky, cloud, sun
+// and ranges fill the top half or more, while he stands in the bottom third,
+// his feet clear of the nav strip. Each landmark
 // has an authored shot (SHOTS below) that eases in while he stands at it, and
 // dollies in while its panel is open. A 'slash' event (the draw-and-cut)
 // punches the lens; a quarter-degree handheld drift keeps it alive. Solid
@@ -31,15 +31,20 @@ const angleTo = (from, to) => { let d = to - from; d -= Math.round(d / (Math.PI 
 // across when walking sideways), yawRate (how lazily the camera swings in
 // behind his walk), drift (handheld sway, degrees / Hz), shotS (seconds to
 // ease into a shot), dolly (distance factor while a panel is open). *P: portrait.
-// On flat ground: desktop camera 2.6 m up, horizon at 0.45 of the height
-// from the top, kasa top 0.53, feet 0.88 (he is 35% of the frame); phone
-// camera 2.9 m up, horizon 0.45, kasa 0.59, feet 0.94 (34%). The old framing
-// (dist 10.4 / 7.4, pitch 24 / 28, screen y 0.62 / 0.63) put the horizon at
-// 0.03 / 0.09: three quarters of the frame was ground and no sky showed.
+// feetMax: the lowest his feet may sit on screen (above the nav strip) when
+// the camera is brought in (see followPose).
+// On flat ground: desktop camera 2.3 m over his feet, 10.3 m back, looking 3
+// degrees up: horizon 0.58 of the height from the top, kasa top 0.62, feet
+// 0.89 (he is 27% of the frame); phone 2.4 m, 7.5 m back, 5 degrees up:
+// horizon 0.6, kasa 0.66, feet 0.96 (30%). The framing before (dist 8.2 /
+// 6.5, pitch 11 / 17, screen y 0.71 / 0.77) looked 2-3 degrees down: horizon
+// 0.45, and the ranges and crowns over it left almost no sky. Before that,
+// pitch 24 / 28 put the horizon at 0.03 / 0.09.
 export const FRAMING = {
-  fov: 40, fovP: 50, dist: 8.2, distP: 6.5, pitch: 11, pitchP: 17, lookY: 1.0,
-  screen: [0.44, 0.71], screenP: [0.5, 0.77], lead: 0.12, yawRate: 0.8,
+  fov: 40, fovP: 50, dist: 10.4, distP: 7.6, pitch: 7.1, pitchP: 10.7, lookY: 1.0,
+  screen: [0.44, 0.753], screenP: [0.5, 0.807], lead: 0.12, yawRate: 0.8,
   drift: 0.25, driftHz: 0.4, shotS: 1.2, dolly: 0.86, panelShift: 0.06,
+  feetMax: 0.9, feetMaxP: 0.97,
 };
 
 // Authored shots, one per landmark stop (plan coordinates). face: the point
@@ -82,7 +87,42 @@ function isCollider(o) {
 
 const _v = new THREE.Vector3(), _hn = new THREE.Vector3(), _to = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _ad = new THREE.Vector3(), _ar = new THREE.Vector3(), _au = new THREE.Vector3();
-const _q = new THREE.Vector3(), _M = new THREE.Matrix4(), _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3();
+const _ft = new THREE.Vector3(), _q = new THREE.Vector3(), _M = new THREE.Matrix4(), _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3();
+
+// The cherry crowns (scenery/cherries.js), each as a disc round its trunk a
+// little inside its blossom cards' reach, from the crown's underside to its
+// top: [x, z, radius, bottom, top] each.
+export function crownDiscs(meshes) {
+  const out = [];
+  for (const m of meshes || []) {
+    if (!m.isInstancedMesh || !/crown/.test(m.name)) continue;
+    const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const r = Math.max(h.x, h.z) * 0.85;
+    for (let i = 0; i < m.count; i++) {
+      m.getMatrixAt(i, _M); _M.premultiply(m.matrixWorld); _M.decompose(_cp, _cq, _cs);
+      _q.copy(c).applyMatrix4(_M);
+      out.push(_q.x, _q.z, r * Math.max(_cs.x, _cs.z), _q.y - h.y * 0.9 * _cs.y, _q.y + h.y * _cs.y);
+    }
+  }
+  return new Float32Array(out);
+}
+// Move v sideways out of any crown whose blossom band (from 1 m under it to
+// 1 m over it) it is in, to `margin` metres past the rim; true if it moved.
+// (The story's intro shots use it, so a re-planted avenue never puts the lens
+// inside a tree.)
+export function outOfCrowns(v, C, margin = 1) {
+  let moved = false;
+  for (let i = 0; C && i < C.length; i += 5) {
+    if (v.y < C[i + 3] - 1 || v.y > C[i + 4] + 1) continue;
+    const dx = v.x - C[i], dz = v.z - C[i + 1], d = Math.hypot(dx, dz), r = C[i + 2] + margin;
+    if (d >= r) continue;
+    const k = d > 1e-3 ? r / d : 0;
+    if (k) { v.x = C[i] + dx * k; v.z = C[i + 1] + dz * k; } else v.x = C[i] + r;
+    moved = true;
+  }
+  return moved;
+}
 
 // where a pose looks, as angles and a distance
 function lookOf(o) { _v.subVectors(o.at, o.p); const r = _v.length() || 1; return { yaw: Math.atan2(_v.x, _v.z), el: Math.asin(THREE.MathUtils.clamp(_v.y / r, -1, 1)), r }; }
@@ -142,7 +182,7 @@ export class CameraRig {
     // the settled follow pose, so the first frame he is seen in is the right
     // one, not a glide down out of the trees over the top of his hat.
     const f = this.flight;
-    if (this.mode === 'key' && f && f.dur <= 0.01 && !this.overridden) {
+    if (this.reducedMotion || (this.mode === 'key' && f && f.dur <= 0.01 && !this.overridden)) {   // (reduced motion: always a cut)
       this.blendBack = null; this.snapNext = true;
     } else {
       // ease back into the follow camera from wherever we are
@@ -151,7 +191,14 @@ export class CameraRig {
     this.mode = 'follow'; this.flight = null; this.heldKey = null; this.followInit = false;
   }
   setOverride(fn) { this.override = fn; if (fn) this.overridden = true; if (!fn && this.mode === 'override') this.mode = 'follow'; }
-  pose() { return { p: this.camera.position.clone(), at: this.look.clone(), fov: this.camera.fov }; }
+  // where the camera is and looks now: the look point is read off the lens
+  // itself (a story camera (the intro) turns it without telling the rig, and
+  // a blend that started from the rig's stale look point began by staring
+  // down at his hat from 11 m up)
+  pose() {
+    const p = this.camera.position.clone(), d = this.camera.getWorldDirection(new THREE.Vector3());
+    return { p, at: p.clone().addScaledVector(d, Math.max(2, p.distanceTo(this.look))), fov: this.camera.fov };
+  }
   apply(pose) {
     this.camera.position.copy(pose.p); this.look.copy(pose.at); this.camera.lookAt(pose.at);
     if (Math.abs(this.camera.fov - pose.fov) > 0.01) { this.camera.fov = pose.fov; this.camera.updateProjectionMatrix(); }
@@ -239,7 +286,7 @@ export class CameraRig {
     const scr = P ? F.screenP : F.screen;
     const dolly = 1 - (1 - F.dolly) * ease(c.dollyT);
     c.R = mix(P ? F.distP : F.dist, s && s.dist) * dolly * this.zoomK;
-    c.pitch = THREE.MathUtils.clamp(D2R(mix(P ? F.pitchP : F.pitch, s && s.pitch)) + this.pitchUser, D2R(2), D2R(62));
+    c.pitch = THREE.MathUtils.clamp(D2R(mix(P ? F.pitchP : F.pitch, s && s.pitch)) + this.pitchUser, D2R(-6), D2R(62));
     c.fov = mix(P ? F.fovP : F.fov, s && s.fov);
     c.sx = THREE.MathUtils.clamp(mix(scr[0], s && s.screen[0]) - F.lead * c.lead * (1 - w), 0.25, 0.75);
     c.sy = mix(scr[1], s && s.screen[1]);
@@ -322,25 +369,11 @@ export class CameraRig {
     this.clampLift += THREE.MathUtils.clamp(lift - this.clampLift, -dt * 8, dt * 8);
     pos.y += this.clampLift;
   }
-  // The cherry crowns (scenery/cherries.js), each as a disc round its trunk
-  // a little inside its blossom cards' reach, from the crown's underside to
-  // its top: [x, z, radius, bottom, top]. Read from the world once it exists.
+  // The cherry crowns as discs (crownDiscs below), read from the world once it exists.
   collectCrowns() {
     const RM = globalThis.Runemere;
     if (!RM) return;
-    const out = [];
-    for (const m of RM.scenery?.parts?.cherries?.meshes || []) {
-      if (!m.isInstancedMesh || !/crown/.test(m.name)) continue;
-      const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox();
-      const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), h = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-      const r = Math.max(h.x, h.z) * 0.85;
-      for (let i = 0; i < m.count; i++) {
-        m.getMatrixAt(i, _M); _M.premultiply(m.matrixWorld); _M.decompose(_cp, _cq, _cs);
-        _q.copy(c).applyMatrix4(_M);
-        out.push(_q.x, _q.z, r * Math.max(_cs.x, _cs.z), _q.y - h.y * 0.9 * _cs.y, _q.y + h.y * _cs.y);
-      }
-    }
-    this.crowns = new Float32Array(out);
+    this.crowns = crownDiscs(RM.scenery?.parts?.cherries?.meshes);
   }
   // Keep the lens out from under the blossom: a camera under a crown's edge,
   // or behind it, looks up into a wall of petals (the desktop spawn showed
@@ -356,7 +389,7 @@ export class CameraRig {
     if (C && C.length && len > 1.5) {
       const dx = pos.x - head.x, dz = pos.z - head.z, a = dx * dx + dz * dz;
       for (let i = 0; i < C.length && a > 1e-6; i += 5) {
-        const r = C[i + 2] + 0.8, ox = head.x - C[i], oz = head.z - C[i + 1];   // (cards at the rim reach past it)
+        const r = C[i + 2] + 0.3, ox = head.x - C[i], oz = head.z - C[i + 1];   // (the disc is already a little inside the cards' reach: a line that only grazes the rim leaves the crown at the side of the frame, which is the look; the old 0.8 m pulled the spawn camera in to the very next crown's rim)
         const c = ox * ox + oz * oz - r * r;
         if (c <= 0) continue;                                  // he is under it
         const b = ox * dx + oz * dz;
@@ -400,7 +433,24 @@ export class CameraRig {
     this.keepOutOfCrowns(p, _hn, dt);
     p.y = Math.max(p.y, this.groundAt(p.x, p.z) + 0.8);
     const at = this.aimAt(p, this.rig.look, c.sx, c.sy, c.fov, new THREE.Vector3());
+    // Brought in (a wall, a crown behind him), the lens nears him and his feet
+    // sink down the frame, under the nav strip on a desktop: then aim so his
+    // feet sit on that line instead (the view tips down only as far as that).
+    const vw = this.camera.view;
+    if (!(vw && vw.enabled)) {
+      const lim = this.portrait() ? FRAMING.feetMaxP : FRAMING.feetMax;
+      _ft.copy(this.rig.look); _ft.y -= c.lookY;
+      if (this.screenY(p, at, _ft, c.fov) > lim) this.aimAt(p, _ft, c.sx, lim, c.fov, at);
+    }
     return { p, at, fov: c.fov };
+  }
+  // where `q` lands down the screen (0 top, 1 bottom) seen from cp looking at `at`
+  screenY(cp, at, q, fov) {
+    _ad.subVectors(at, cp).normalize();
+    _ar.crossVectors(_ad, this.camera.up).normalize(); _au.crossVectors(_ar, _ad);
+    _v.subVectors(q, cp);
+    const z = _v.dot(_ad);
+    return z > 0.01 ? 0.5 - _v.dot(_au) / z / (2 * Math.tan(D2R(fov) / 2)) : 0;
   }
 
   update(dt, focus, focusYaw, moving) {
@@ -429,6 +479,7 @@ export class CameraRig {
       }
       b.t = Math.min(1, b.t + dt / b.dur);
       pose = this.lerpPose(b.from, pose, b.t * b.t * (3 - 2 * b.t), b.via);
+      if (this.crowns) outOfCrowns(pose.p, this.crowns, 0.6);   // (the way in never runs through the blossom)
       if (b.t >= 1) this.blendBack = null;
     }
     pose.fov += this.punchNow(dt);

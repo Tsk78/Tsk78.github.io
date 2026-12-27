@@ -91,7 +91,27 @@ for (const [k, u] of Object.entries({ black: 'uBlack', edget: 'uEdgeT', sky: 'uS
 composer.addPass(ascii);
 const mist = params.get('mist') !== '0' ? new MistPass(camera, ascii.maskRT.depthTexture) : null;
 if (mist) { mist.uniforms.uFall.value = 0.14; mist.uniforms.uDen.value = 0.014; mist.uniforms.uSkyOff.value = 1; composer.addPass(mist); }
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), mobile ? 0.6 : 0.9, 0.55, 1.0);
+// a guard before the bloom: no pixel goes in below 0, above 6 or not a
+// number. A few ground pixels by day come out of the scene pass at +-1e4 or
+// more (the ground's lit colour dips below zero there and the surface-glyph
+// hue, colour / max channel, blows it up); one such pixel was enough for the
+// bloom's blur to spread a white fog over a quarter of the screen.
+const bloomGuard = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uMax: { value: 6 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */`uniform sampler2D tDiffuse; uniform float uMax; varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, uMax), c.a);
+    }`,
+});
+composer.addPass(bloomGuard);
+// the bloom: soft at dusk and night (the sun's rim, the moon, lanterns), all
+// but off by day so the day stays crisp and saturated; strength and
+// threshold follow the sun's height (frame loop)
+const BLOOM = mobile ? 0.6 : 0.9;
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), BLOOM * 0.85, 0.55, 1.2);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // vignette 0.35 and film grain 0.04 (§1.3); no chromatic aberration
@@ -209,7 +229,7 @@ if (params.get('grass') !== '0') {
   tb = performance.now();
   const field = grassField = terrain.fieldTexture(blockers);
   window.__boot.grassField = Math.round(performance.now() - tb);
-  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 20000 : 62000)), tile: GRASS_TILE });
+  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 30000 : 110000)), tile: GRASS_TILE });
   ascii.fxScene.add(grass.mesh);
   grass.uniforms.uBase = sky.look.grass; grass.uniforms.uTip = sky.look.tip;   // the time of day's grass (sky.js)
 }
@@ -577,7 +597,10 @@ function frame() {
   sky.update(dt, focusV);
   if (grass) { grass.update(focusV); grass.uniforms.uBright.value = 0.55 + sky.hemi.intensity * 0.45; }
   if (scenery.update) scenery.update(focusV, 0.55 + sky.hemi.intensity * 0.45);
-  if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = 0.5; mist.uniforms.uAmt.value = sky.mist; }
+  // day: 0 at dusk and night, 1 with the sun high (sun elevation ~24-49 deg)
+  const dayK = THREE.MathUtils.smoothstep(sky.sunDir.y, 0.4, 0.75);
+  bloom.strength = BLOOM * (0.85 - 0.6 * dayK); bloom.threshold = 1.2 + 0.2 * dayK;
+  if (mist) { mist.uniforms.uCol.value.copy(sky.fog.color).multiplyScalar(1.4); mist.uniforms.uBase.value = 0.5; mist.uniforms.uAmt.value = sky.mist * (1 - 0.6 * dayK); }
   // landmark lights: embers until read, then lit (ignite over 1.2 s, flicker)
   for (const s of landmarks.list) for (const L of s.lights) {
     const lit = !L.ember || s.lit;

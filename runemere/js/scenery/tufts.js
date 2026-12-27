@@ -33,8 +33,10 @@ export function makeTufts({ placer, field, mobile, tile, look }) {
     const x = 2 + r() * (WORLD.w - 4), y = 2 + r() * (WORLD.h - 4);
     const dv = dens ? dens(x, y) : (placer.ok(x, y, { path: 1, slope: 0.3, landmark: 0 }) ? 0.8 : 0);
     if (r() > dv) continue;
+    // never on the path or a landmark's threshold (the field's 2 m texels blur that edge)
+    if (field && field.paths && field.paths.bareGap(x, y) < 0.8) continue;
     const fl = r() < 0.14;
-    A.set([x, placer.height(x, y) - 0.04, -y, (0.45 + r() * 0.5) * (fl ? 0.7 : 1)], n * 4);
+    A.set([x, placer.height(x, y) - 0.04, -y, (0.32 + r() * 0.36) * (fl ? 0.7 : 1)], n * 4);
     Bv.set([fl ? flower : strokes[Math.floor(r() * strokes.length)], r(), fl ? 1 : 0, 0], n * 4);
     n++;
   }
@@ -65,7 +67,7 @@ export function makeTufts({ placer, field, mobile, tile, look }) {
         float px = 2.0 * d0 / (projectionMatrix[1][1] * uScreen.y);
         h = max(h, 3.0 * px);
         float sway = sin(base.x * 0.11 + base.z * 0.07 + uTime * 1.3) * 0.08 * position.y;
-        vec3 p = base + right * (position.x * h * 0.62 + sway * h) + vec3(0.0, position.y * h, 0.0);
+        vec3 p = base + right * (position.x * h * 0.45 + sway * h) + vec3(0.0, position.y * h, 0.0);
         vUv = uv; vGi = iB.x; vH = position.y; vFl = iB.z; vR = iB.y;
         vec4 mv = viewMatrix * vec4(p, 1.0); vDepth = -mv.z;
         gl_Position = projectionMatrix * mv;

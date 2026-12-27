@@ -5,11 +5,36 @@
 import { createStory } from './story.js';
 import { sleep } from './util.js';
 import { registerServiceWorker, swMessage } from './offline.js';
+import { crownDiscs, outOfCrowns } from '../camera.js';
 
 // Camera key per stop (§7.6). A uses K1, the end frame of the intro.
 const STOP_KEY = { A: 'K1', B: 'K2', C: 'K3', D: 'K5', E: 'K6', F: 'K7' };
 const SECTION = { arrival: null, home: null, about: 'about', projects: 'works', works: 'works', chronicle: 'chronicle', skills: 'skills', contact: 'contact' };
 const FLY_SPEED = 14; // m/s (§7.4), flights capped at 12 s
+
+// The intro's camera, shot by shot (by name; intro.js keeps the beats and
+// their timing). Plan x, y; pos heights are metres over the ground there, look
+// heights absolute. He waits at the start (57, 45) facing the arch (70, 60),
+// at the head of the cherry avenue, which runs back south-west behind him: the
+// shots stay on the avenue's centre line or above the crowns, and end a few
+// metres ahead of him, high, looking the way he faces, so the follow camera
+// takes over with a short pull back and down behind him (it used to end 33 m
+// up the Pilgrim's Way, past the arch, and fly back through it).
+//   void:    low on the avenue, 11 m behind him: he stands small in the lower
+//            third, the arch and the sky above (the owner's reference framing)
+//   lantern: the Waystone lantern beside him (54.3, 46.1); *P: portrait
+//   crane:   rise up the avenue to 7 m, the arch's lintel runes centred
+//   reveal:  climb over him to 11 m, the arch below and the Mere behind it
+//   folio:   ease in, turning to the plinth (72, 63) Folio hops onto
+//   settle:  (none: the follow camera eases in behind him over the shot)
+const INTRO_CAM = {
+  void: { pos: [49.8, 36.7, 3.6], look: [70.1, 60.1, 13.4], fov: [50, 64] },
+  lantern: { pos: [53.6, 41.1, 1.7], look: [55.7, 45.9, 11.0], lookP: [54.3, 46.1, 11.2], fov: [50, 64] },   // (wide: he stands in it too; tall: the lantern alone)
+  crane: { pos: [49.8, 36.7, 3.6], to: [49.8, 36.7, 7], look: [70.1, 60.1, 13.4], lookTo: [70.1, 60.1, 14.5], fov: [50, 64] },
+  reveal: { pos: [49.8, 36.7, 7], to: [54.7, 50.7, 11], look: [70.1, 60.1, 14.5], lookTo: [250, 170, 0], fov: [50, 64], fovTo: [45, 60] },
+  folio: { pos: [54.7, 50.7, 11], to: [55.3, 50.2, 10], look: [250, 170, 0], lookTo: [72, 63, 12.5], fov: [45, 60] },
+  'title-card': { pos: [54.7, 50.7, 11], look: [250, 170, 0], fov: [45, 60] },   // reduced motion: the arch and the Mere, held
+};
 
 export default async function init(RM) {
   const { THREE } = RM;
@@ -76,34 +101,44 @@ export default async function init(RM) {
     stopTravel() { RM.cameraRig?.release?.(); },
     introBeat(shot, info) {
       RM.emit?.('story:introBeat', { shot, info });
-      const c = shot.camera;
       if (info.skipped || info.cut) {
-        ownCamera(null);
-        RM.cameraRig?.goToKey?.('K1', { duration: 0 });
+        // straight to the follow camera from wherever the intro was (it used
+        // to cut to K1, 33 m up the Pilgrim's Way, and fly back from there)
+        world._shot = null; ownCamera(null);
+        RM.cameraRig?.release?.(1.2);
         return;
       }
-      // camera heights are metres above the ground there, as in the rig's
-      // camera keys (geo.js CAM_KEYS); read as absolute heights, K0's "z 2"
-      // started the opening shot under the hillside. Look-at heights stay absolute.
-      const overGround = (q) => { const w = toWorld([q[0], q[1]]); w.y = (RM.terrain?.heightAt?.(w.x, w.z) ?? 0) + Math.max(1.8, q[2] ?? 2); return w; };
+      const c = INTRO_CAM[shot.name];
+      if (!c) {   // settle: the follow camera eases in behind him over the shot
+        world._shot = null; ownCamera(null);
+        RM.cameraRig?.release?.(Math.max(1.2, info.duration || 2.5));
+        return;
+      }
+      const P = innerHeight > innerWidth ? 1 : 0;
+      const overGround = (q) => { const w = toWorld([q[0], q[1]]); w.y = (RM.terrain?.heightAt?.(w.x, w.z) ?? 0) + q[2]; return w; };
       const from = overGround(c.pos), to = overGround(c.to || c.pos);
-      const l0 = toWorld(c.look), l1 = toWorld(c.lookTo || c.look);
-      const fov0 = c.fov, fov1 = c.fovTo || c.fov;
+      const l0 = toWorld((P && c.lookP) || c.look), l1 = toWorld(c.lookTo || (P && c.lookP) || c.look);
+      const fov0 = c.fov[P], fov1 = (c.fovTo || c.fov)[P];
+      if (!world._crowns) world._crowns = crownDiscs(RM.scenery?.parts?.cherries?.meshes);
       world._shot = { from, to, l0, l1, fov0, fov1, local: 0 };
+      const look = new THREE.Vector3();
       ownCamera((dt, cam) => {
         const s = world._shot;
         if (!s) return false;
         const k = s.local < 0.5 ? 4 * s.local ** 3 : 1 - (-2 * s.local + 2) ** 3 / 2;
         cam.position.lerpVectors(s.from, s.to, k);
+        outOfCrowns(cam.position, world._crowns, 1);   // (never inside the blossom, wherever the trees stand)
         const g = RM.terrain?.heightAt?.(cam.position.x, cam.position.z);
         if (g !== undefined && cam.position.y < g + 1) cam.position.y = g + 1;   // (never under the ground mid-move)
-        cam.lookAt(new THREE.Vector3().lerpVectors(s.l0, s.l1, k));
-        cam.fov = fov0 + (fov1 - fov0) * k; cam.updateProjectionMatrix();
+        cam.lookAt(look.lerpVectors(s.l0, s.l1, k));
+        const f = s.fov0 + (s.fov1 - s.fov0) * k;
+        if (Math.abs(cam.fov - f) > 1e-3) { cam.fov = f; cam.updateProjectionMatrix(); }
         return true;
       });
     },
     introFrame(shot, local) { if (world._shot) world._shot.local = local; },
-    introDone() { world._shot = null; ownCamera(null); RM.cameraRig?.goToKey?.('K1', { duration: 0 }); },
+    // the follow camera takes over from the last shot (main.js eases it in)
+    introDone() { world._shot = null; ownCamera(null); },
     setPanelInset({ right = 0, bottom = 0 }) {
       const cam = RM.camera, w = innerWidth, h = innerHeight;
       if (right) cam.setViewOffset(w, h, right / 2, 0, w, h);
