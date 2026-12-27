@@ -1,628 +1,742 @@
-// Loading screen, in the world's own glyph language: monospace characters on
-// ink, in the palette's colours (bone, teal, vermilion, amber, gold, moss).
-// Each visit picks one of several small scenes at random, never the one shown
-// last time (remembered in localStorage); ?loader=N forces scene N:
-//   0 the falls: a teal waterfall, the ronin on a rock, a stone lantern
-//   1 the bridge: the ronin crossing an arched bridge over glyph water, koi below
-//   2 the gate: a vermilion torii under the moon, maple leaves falling past it
-//   3 the market: a lantern-lit stall in the rain, the ronin waiting beside it
-//   4 the pond: a heron on one leg in the pool under a small waterfall
-//   5 the stone: the sword in the stone at dusk, fireflies over the grass
-// In every scene a small amber mote (the pixie) follows the pointer, or
-// wanders when left alone, and tapping throws a spray of sparks. Loading
-// progress is a line of glyphs (# = -) under the message. Plain 2D canvas, no
-// three.js, so it runs before anything else has arrived; it stops by itself
-// once #loader is gone. main.js reports progress through window.__loadP (0..1)
-// and the current step through window.__loadMsg.
+// Loading screen: a swarm of glyphs builds one of the world's own objects in
+// 3D while a small editor panel underneath says what the load is really doing.
+//
+// The top of the screen is a point cloud of a few thousand monospace glyphs
+// (fewer on phones) that swirl on a curl field and settle, stage by stage, into
+// an object that turns slowly in perspective. Each stage is tied to a real
+// load step, so the object is finished when the world is. Each visit picks an
+// object at random, never last visit's (localStorage); ?shape=NAME forces one.
+//   main valley: stone (the sword in the stone), arch (the Waystone Arch),
+//                kasa (the ronin's hat), torii (a gate), koi
+//   Runemere:    runes (the Waystone Arch, runes lit), keep (Beacon Keep),
+//                moon (a crescent over the Mere), ronin
+// The panel shows the step as a function in a boot file, a short snippet of
+// what that step runs (typed as the step's progress advances), a status dot,
+// frame N/450 from the progress and the count of settled glyphs.
+//
+// main.js reports progress through window.__loadP (0..1) and the step through
+// window.__loadMsg; #loader stays a live region whose .msg says the step in
+// plain words. With reduced motion nothing swirls: the glyphs sit in place and
+// the object fills in steps. Plain 2D canvas with a pre-rendered glyph atlas,
+// no three.js, so it runs before anything else has arrived; it stops by itself
+// once #loader is removed. ?loader=classic (or ?loader=N) loads the earlier
+// glyph scenes from js/loader-classic.js instead.
 (() => {
   const root = document.getElementById('loader');
   if (!root) return;
+  const here = document.currentScript && document.currentScript.src;
+  if (/[?&]loader=(classic|\d+)/.test(location.search) && here) {
+    const s = document.createElement('script');
+    s.src = new URL('loader-classic.js', here).href;
+    document.head.appendChild(s);
+    return;
+  }
+
+  const RUNE = root.dataset.world === 'runemere';
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const small = Math.min(innerWidth, innerHeight) < 700 || matchMedia('(pointer: coarse)').matches;
+  const N = Math.min(20000, +(/[?&]glyphs=(\d+)/.exec(location.search) || [])[1] || (small ? 3600 : 7200));   // ?glyphs=N to test
+
+  // palette (css/style.css :root, js/palette.js)
+  const INK = '#07080c';
+  const COLS = [[255, 178, 74], [255, 207, 90], [222, 128, 52], [58, 214, 184], [232, 220, 196]];   // amber, gold, ember, teal, bone
+  const ALV = [0.16, 0.34, 0.62, 1];   // the four brightness levels in the atlas
+  const GLYPHS = RUNE ? '|/\\<>^vXY+*=:;#%01' : '01{}[]()<>=+-*/;:#%';
+
+  // ------------------------------------------------------------ the steps
+  // [what main.js says, function, status, code]. Code is a short honest
+  // summary of what that step runs (js/main.js boot(), runemere/js/main.js).
+  const STEPS = RUNE ? {
+    file: 'runemere/boot.js',
+    at: [0, 0.35, 0.6, 0.85],
+    list: [
+      ['Raising the hills', 'raise_hills', 'raising the hills', 18, `function raiseHills() {
+  const terrain = new Terrain({ mobile });
+  scene.add(terrain.ground);
+  // the ground prints glyphs too
+  surfaceGlyphs(terrain.ground.material, 0.16, 0.55);
+  scene.add(terrain.buildWater());
+  progress(0.3);
+}`],
+      ['Filling the Mere', 'fill_mere', 'filling the mere', 41, `function fillMere() {
+  const landmarks = new Landmarks({ scene, terrain });
+  landmarks.list.forEach(setupLights);
+  progress(0.4);
+  const player = new Player({ terrain, landmarks });
+  rig.setColliders(landmarks.list.map((s) => s.group));
+  progress(0.5);
+}`],
+      ['Lighting the runes', 'light_runes', 'lighting the runes', 67, `function lightRunes() {
+  ascii.collect();
+  rig.apply(rig.keyPose('K0'));
+  renderer.setAnimationLoop(frame);   // first frame
+  progress(0.6);
+  // zone 0: the arch, its runes and its lantern
+  landmarks.loadModels('models/', ['A']);
+}`],
+      ['Waking the ronin', 'wake_ronin', 'waking the ronin', 92, `async function wakeRonin() {
+  await player.load(loader.manager);
+  heroGlyphs(player.object, 0.03);
+  progress(0.9);
+  await intro;
+  progress(1);
+  liftLoader();
+}`],
+    ],
+    done: ['runemere/render.js', 'render_frame', 'rendering', 12, `function frame(t) {
+  const dt = clock.getDelta();
+  for (const fn of updates) fn(dt, t);
+  ascii.render(renderer, scene, camera);
+}`],
+  } : {
+    file: 'valley/boot.js',
+    at: [0, 0, 0.25, 0.58, 0.8],
+    list: [
+      ['Opening the gate', 'fetch_three', 'fetching three.js', 1, `// three.js and the world's modules
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { AsciiPass, surfaceGlyphs } from './ascii.js';
+import { buildWorld } from './world.js';
+import { Knight3D } from './knight.js';`],
+      ['Painting the sky', 'paint_sky', 'painting the sky', 24, `async function paintSky() {
+  // what the intro's first shots show, fetched side by side
+  const first = ['knight.glb', 'boulder_01.glb',
+    'waystone.lite.glb', 'modular_fort_01.lite.glb'];
+  holdBuildingMats(Promise.all(first.map(fetchGlb)));
+  await loadPremium(renderer, (p) => bar(p * 0.25));
+}`],
+      ['Growing the grass', 'grow_grass', 'growing the grass', 46, `async function growGrass() {
+  world = await buildWorld(scene, loader, CONFIG.quality,
+    (p) => bar(0.25 + p * 0.55));
+  addWaystone(scene, loader, world);
+}`],
+      ['Calling the pixie', 'call_pixie', 'calling the pixie', 61, `function callPixie(p) {
+  // past halfway through the world, she wakes
+  if (p > 0.6) step('Calling the pixie');
+  bar(0.25 + p * 0.55);
+}`],
+      ['Waking the knight', 'wake_knight', 'waking the knight', 77, `async function wakeKnight() {
+  knight = await new Knight3D().load(loader);
+  scene.add(knight.group, knight.extras);
+  renderer.compile(scene, camera);
+  loaderEl.classList.add('done');
+}`],
+    ],
+    done: ['valley/render.js', 'render_frame', 'rendering', 12, `function frame(dt) {
+  update(dt);
+  composer.render(dt);   // the scene, then the glyph pass
+  // every surface printed in IBM Plex Mono
+}`],
+  };
+
+  // ------------------------------------------------------------ the shapes
+  // Model space: x right, y down, z towards the viewer, the object within
+  // about -1..1. Each shape is a list of parts; a part belongs to a stage
+  // (0..3) and samples points with normals (for the light) into the cloud.
+  const R2 = Math.random;
+  const TAU = Math.PI * 2;
+  const MK = document.createElement('canvas'); MK.width = MK.height = 256;
+  const mk = MK.getContext('2d', { willReadFrequently: true });
+  // a flat outline drawn in 256 px (0..256 maps to -1..1), extruded to depth d
+  function ex(stage, pal, d, z, draw, opt = {}) {
+    mk.setTransform(1, 0, 0, 1, 0, 0); mk.clearRect(0, 0, 256, 256);
+    mk.fillStyle = '#fff'; mk.strokeStyle = '#fff';
+    draw(mk);
+    const px = mk.getImageData(0, 0, 256, 256).data, fill = [], edge = [];
+    const on = (x, y) => x >= 0 && y >= 0 && x < 256 && y < 256 && px[(y * 256 + x) * 4 + 3] > 127;
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      if (!on(x, y)) continue;
+      fill.push(x, y);
+      const gx = on(x - 1, y) - on(x + 1, y), gy = on(x, y - 1) - on(x, y + 1);
+      if (gx || gy) edge.push(x, y, gx, gy);
+    }
+    const nf = fill.length / 2, ne = edge.length / 4, side = ne * d * 128;
+    const area = (opt.oneFace ? 1 : 2) * nf + side;
+    return { stage, pal, area: area / 2800, ord: opt.ord, sample(out) {
+      if (!nf) return;
+      if (R2() * area < side && ne) {
+        const k = (R2() * ne | 0) * 4, l = Math.hypot(edge[k + 2], edge[k + 3]);
+        out(edge[k] / 128 - 1, edge[k + 1] / 128 - 1, z + (R2() - 0.5) * d, edge[k + 2] / l, edge[k + 3] / l, 0);
+      } else {
+        const k = (R2() * nf | 0) * 2, front = opt.oneFace || R2() < 0.5;
+        out((fill[k] + R2()) / 128 - 1, (fill[k + 1] + R2()) / 128 - 1, z + (front ? d : -d) / 2, 0, 0, front ? 1 : -1);
+      }
+    } };
+  }
+  // a surface of revolution about a vertical axis through (cx, cz): radius r(s) for y = y0..y1
+  function lathe(stage, pal, cx, cz, y0, y1, r, opt = {}) {
+    let area = 0; for (let i = 0; i < 32; i++) area += r((i + 0.5) / 32);
+    area = area / 32 * TAU * Math.abs(y1 - y0) * (opt.arc || 1);
+    return { stage, pal, area: area * 1.1, ord: opt.ord, sample(out) {
+      let s; do { s = R2(); } while (R2() * opt.rmax > r(s));
+      const a = (opt.a0 || 0) + R2() * TAU * (opt.arc || 1), rr = r(s);
+      if (opt.skip && opt.skip(s, a)) return;
+      const dr = (r(Math.min(1, s + 0.01)) - r(Math.max(0, s - 0.01))) / 0.02 / (y1 - y0);
+      const ca = Math.cos(a), sa = Math.sin(a), l = Math.hypot(1, dr);
+      out(cx + ca * rr, y0 + (y1 - y0) * s, cz + sa * rr, ca / l, -dr / l, sa / l);
+    } };
+  }
+  // a lumpy ellipsoid, cut flat below y = cut
+  function blob(stage, pal, cx, cy, cz, rx, ry, rz, lump, cut = 9, opt = {}) {
+    return { stage, pal, area: (rx * ry + ry * rz + rx * rz) * 4.2, ord: opt.ord, sample(out) {
+      const u = R2() * 2 - 1, a = R2() * TAU, q = Math.sqrt(1 - u * u);
+      const dx = q * Math.cos(a), dy = u, dz = q * Math.sin(a);
+      const f = 1 + lump * (Math.sin(dx * 5.1 + dz * 2.3) * 0.6 + Math.sin(dy * 7.3 - dx * 3.1) * 0.4 + Math.sin(dz * 9 + dy * 4) * 0.25);
+      let x = cx + dx * rx * f, y = cy + dy * ry * f, z = cz + dz * rz * f;
+      if (y > cut) { y = cut; out(x * 0.98, y, z, 0, 1, 0); return; }
+      const nx = dx / rx, ny = dy / ry, nz = dz / rz, l = Math.hypot(nx, ny, nz);
+      out(x, y, z, nx / l, ny / l, nz / l);
+    } };
+  }
+  // a tube along a polyline [[x, y, z], ...]
+  function tube(stage, pal, path, rad, opt = {}) {
+    let len = 0; const segs = [];
+    for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); segs.push([a, b, l]); len += l; }
+    return { stage, pal, area: len * rad * TAU * 1.2 + 0.02, ord: opt.ord, sample(out) {
+      let k = R2() * len, i = 0; while (i < segs.length - 1 && k > segs[i][2]) k -= segs[i++][2];
+      const [a, b, l] = segs[i], f = k / l;
+      const tx = (b[0] - a[0]) / l, ty = (b[1] - a[1]) / l, tz = (b[2] - a[2]) / l;
+      // two vectors across the tube
+      let ux = -ty, uy = tx, uz = 0; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+      if (Math.hypot(tx, ty) < 0.1) { ux = 1; uy = 0; }
+      const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+      const an = R2() * TAU, c = Math.cos(an), s = Math.sin(an);
+      const nx = ux * c + vx * s, ny = uy * c + vy * s, nz = uz * c + vz * s;
+      out(a[0] + (b[0] - a[0]) * f + nx * rad, a[1] + (b[1] - a[1]) * f + ny * rad, a[2] + (b[2] - a[2]) * f + nz * rad, nx, ny, nz);
+    } };
+  }
+  // free points: gen(out) places one
+  const pts = (stage, pal, area, gen, opt = {}) => ({ stage, pal, area, ord: opt.ord, sample: gen });
+  // a glint: a four-pointed star of points at (x, y, z)
+  const glint = (stage, pal, x, y, z, s) => pts(stage, pal, 0.25, (out) => {
+    const arm = R2() * 4 | 0, t = R2() ** 2.2 * s * (arm < 2 ? 1 : 0.55), w = (R2() - 0.5) * 0.012;
+    const dx = arm === 0 ? t : arm === 1 ? -t : w, dy = arm === 2 ? t : arm === 3 ? -t : w;
+    out(x + dx, y + dy, z + 0.05, 0, 0, 1);
+  });
+  const bottomUp = (x, y) => 1 - (y + 1) / 2;
+  const leftRight = (x) => (x + 1) / 2;
+  const box = (c, x0, y0, x1, y1) => c.fillRect(x0, y0, x1 - x0, y1 - y0);
+  const poly = (c, p) => { c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); c.fill(); };
+
+  // the Waystone Arch: two piers, the arch and its lintel, then the lantern (valley) or the runes (Runemere)
+  function arch(runes) {
+    const D = 0.34;
+    const parts = [
+      ex(0, 'stone', D, 0, (c) => { poly(c, [36, 238, 98, 238, 94, 92, 42, 92]); box(c, 28, 226, 106, 244); }, { ord: bottomUp }),
+      ex(1, 'stone', D, 0, (c) => { poly(c, [158, 238, 220, 238, 214, 92, 162, 92]); box(c, 150, 226, 228, 244); }, { ord: bottomUp }),
+      ex(2, 'stone', D * 1.08, 0, (c) => {
+        c.beginPath(); c.arc(128, 96, 90, Math.PI, 0); c.arc(128, 96, 36, 0, Math.PI, true); c.closePath(); c.fill();
+        box(c, 22, 2, 234, 24); box(c, 112, 0, 144, 30);
+        c.globalCompositeOperation = 'destination-out'; c.lineWidth = 2.2;
+        for (let a = 1; a < 9; a++) { const t = Math.PI + a * Math.PI / 9; c.beginPath(); c.moveTo(128 + Math.cos(t) * 36, 96 + Math.sin(t) * 36); c.lineTo(128 + Math.cos(t) * 90, 96 + Math.sin(t) * 90); c.stroke(); }
+        c.globalCompositeOperation = 'source-over';
+      }, { ord: leftRight }),
+    ];
+    if (runes) {
+      // runes cut into the arch face and the piers, lit teal
+      parts.push(ex(3, 'rune', 0.02, D * 0.56, (c) => {
+        c.lineWidth = 3.2; c.lineCap = 'round';
+        const rune = (x, y, k) => {
+          c.beginPath();
+          const s = [[0, -8, 0, 8, 0, -8, 6, -3, 0, 0, 6, -3], [0, -8, 0, 8, -5, -4, 5, 4], [-4, -8, -4, 8, -4, -8, 4, 0, 4, 0, -4, 0], [0, -8, 0, 8, 0, -2, 6, -8, 0, -2, -6, -8], [-5, -8, 5, 8, 5, -8, -5, 8], [0, -8, 0, 8, 0, 0, 6, 6]][k % 6];
+          for (let i = 0; i < s.length; i += 4) { c.moveTo(x + s[i], y + s[i + 1]); c.lineTo(x + s[i + 2], y + s[i + 3]); }
+          c.stroke();
+        };
+        for (let i = 0; i < 7; i++) { const t = Math.PI + (i + 1) * Math.PI / 8; rune(128 + Math.cos(t) * 63, 96 + Math.sin(t) * 63, i); }
+        for (let i = 0; i < 4; i++) { rune(68, 120 + i * 28, i + 2); rune(188, 120 + i * 28, i + 4); }
+      }, { oneFace: true, ord: (x, y) => (Math.atan2(y - 0.25, x) + Math.PI) / TAU }));
+      parts.push(glint(3, 'gold', 0, -0.95, D * 0.6, 0.22));
+    } else {
+      // the lantern hanging on the left pier
+      parts.push(ex(3, 'gold', 0.12, D * 0.62, (c) => { box(c, 56, 140, 80, 168); poly(c, [52, 140, 84, 140, 68, 128]); box(c, 66, 118, 70, 128); }, { ord: bottomUp }));
+      parts.push(pts(3, 'gold', 0.3, (out) => { const r = 0.05 + R2() ** 1.6 * 0.3, a = R2() * TAU; out(-0.47 + Math.cos(a) * r, 0.2 + Math.sin(a) * r, D * 0.62 + (R2() - 0.5) * 0.2, 0, 0, 1); }));
+    }
+    return { parts, pitch: 0.12 };
+  }
+
+  const SHAPES = {
+    // the sword in the stone: the stone, the blade, the hilt, then the glint
+    stone: () => ({ pitch: 0.2, parts: [
+      blob(0, 'stone', 0, 0.56, 0, 0.8, 0.44, 0.55, 0.12, 0.88, { ord: leftRight }),
+      ex(1, 'blade', 0.05, 0, (c) => poly(c, [120, 70, 136, 70, 135, 196, 128, 212, 121, 196]), { ord: (x, y) => (y + 1) / 2 }),
+      ex(2, 'gold', 0.1, 0, (c) => { box(c, 92, 58, 164, 70); poly(c, [88, 64, 92, 56, 92, 72]); poly(c, [168, 64, 164, 56, 164, 72]); box(c, 123, 22, 133, 58); c.beginPath(); c.arc(128, 16, 9, 0, TAU); c.fill(); }, { ord: bottomUp }),
+      glint(3, 'pale', 0.03, -0.32, 0.04, 0.3),
+      glint(3, 'gold', 0, -0.88, 0.08, 0.16),
+      pts(3, 'gold', 0.25, (out) => { const a = R2() * TAU, r = 0.6 + R2() * 0.45; out(Math.cos(a) * r, 0.25 - R2() * 0.9, Math.sin(a) * r * 0.6, 0, 0, 1); }),   // fireflies
+    ] }),
+    arch: () => arch(false),
+    runes: () => arch(true),
+    // the ronin's kasa: the crown, the brim, the weave, then the band and knot
+    kasa: () => ({ pitch: 0.32, parts: [
+      lathe(0, 'straw', 0, 0, -0.42, 0.02, (s) => 0.04 + s * 0.74, { rmax: 0.8, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
+      lathe(1, 'straw', 0, 0, 0.02, 0.1, (s) => 0.78 + s * 0.2, { rmax: 1, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
+      pts(2, 'ember', 0.9, (out) => {   // the weave: rings and ribs on the cone
+        const a = R2() * TAU, ring = R2() < 0.6;
+        const s = ring ? (1 + (R2() * 6 | 0)) / 7 : R2();
+        const aa = ring ? a : Math.round(a / TAU * 24) / 24 * TAU;
+        const r = 0.04 + s * 0.74 + 0.012, y = -0.42 + s * 0.44 - 0.012;
+        out(Math.cos(aa) * r, y, Math.sin(aa) * r, Math.cos(aa) * 0.5, -0.86, Math.sin(aa) * 0.5);
+      }, { ord: (x, y, z) => (y + 0.42) / 0.44 }),
+      lathe(3, 'pale', 0, 0, -0.04, 0.0, () => 0.75, { rmax: 0.75, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),   // the band
+      lathe(3, 'gold', 0, 0, -0.5, -0.4, (s) => 0.07 * Math.sin(Math.PI * Math.max(0.05, s)), { rmax: 0.07 }),
+    ] }),
+    // a gate: the pillars, the tie beam, the lintels, then the rope and plaque
+    torii: () => ({ pitch: 0.15, parts: [
+      lathe(0, 'stone', -0.48, 0, -0.42, 0.92, (s) => 0.075 + s * 0.012, { rmax: 0.09, ord: (x, y) => 1 - (y + 0.42) / 1.34 }),
+      lathe(0, 'stone', 0.48, 0, -0.42, 0.92, (s) => 0.075 + s * 0.012, { rmax: 0.09, ord: (x, y) => 1 - (y + 0.42) / 1.34 }),
+      lathe(0, 'ember', -0.48, 0, 0.82, 0.92, () => 0.12, { rmax: 0.12 }),
+      lathe(0, 'ember', 0.48, 0, 0.82, 0.92, () => 0.12, { rmax: 0.12 }),
+      ex(1, 'stone', 0.12, 0, (c) => { box(c, 30, 104, 226, 118); box(c, 121, 64, 135, 104); }, { ord: leftRight }),
+      ex(2, 'gold', 0.18, 0, (c) => {
+        c.beginPath(); c.moveTo(4, 30); c.quadraticCurveTo(128, 56, 252, 30); c.lineTo(246, 48); c.quadraticCurveTo(128, 70, 10, 48); c.closePath(); c.fill();
+        box(c, 34, 66, 222, 80);
+      }, { ord: leftRight }),
+      tube(3, 'pale', [[-0.42, -0.12, 0.1], [-0.2, -0.04, 0.12], [0, -0.02, 0.12], [0.2, -0.04, 0.12], [0.42, -0.12, 0.1]], 0.03, { ord: leftRight }),
+      pts(3, 'pale', 0.15, (out) => { const k = R2() * 4 | 0, x = -0.3 + k * 0.2; out(x + (R2() - 0.5) * 0.03, -0.02 + R2() * 0.2, 0.12, 0, 0, 1); }),
+      ex(3, 'rune', 0.04, 0.06, (c) => box(c, 116, 70, 140, 100), { oneFace: true }),
+    ] }),
+    // a koi, swimming: the body, the fins, the tail, then the markings
+    koi: () => {
+      const sp = (t) => [-0.95 + t * 1.6, 0.06 * Math.sin(t * 5 - 0.6), 0.22 * Math.sin(t * 3.2 - 1.1)];
+      const hgt = (t) => 0.4 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.08)), 0.75) * (1 - 0.6 * t);
+      const body = (pal, stage, filter) => pts(stage, pal, 1.6, (out) => {
+        const t = R2(), a = R2() * TAU, [x, y, z] = sp(t), h = hgt(t), ca = Math.cos(a), sa = Math.sin(a);
+        if (filter && !filter(t, a)) return;
+        out(x, y + sa * h * 0.55, z + ca * h * 0.38, 0, sa, ca);
+      }, { ord: (x) => (x + 0.95) / 1.6 });
+      const [tx, ty, tz] = sp(1);
+      return { pitch: 0.2, parts: [
+        body('straw', 0),
+        pts(1, 'pale', 0.5, (out) => {   // pectoral and dorsal fins
+          const k = R2() < 0.55, f = R2(), g = R2();
+          if (k) { const [x, y, z] = sp(0.25); out(x + f * 0.22, y + 0.12 + f * 0.14 + g * 0.06, z + (R2() < 0.5 ? -1 : 1) * (0.1 + f * 0.12), 0, 1, 0); }
+          else { const t = 0.3 + f * 0.35, [x, y, z] = sp(t); out(x, y - hgt(t) * 0.55 - g * 0.12 * Math.sin(f * Math.PI), z, 0, -1, 0); }
+        }, { ord: (x) => (x + 0.95) / 1.6 }),
+        pts(2, 'gold', 0.6, (out) => {   // the tail: a forked fan
+          const f = R2(), lobe = R2() < 0.5 ? -1 : 1, w = R2();
+          const dx = f * 0.4, dy = lobe * f * 0.36 * (0.4 + w * 0.6);
+          out(tx + dx, ty + dy, tz + Math.sin(f * 2) * 0.05, 0, 0, 1);
+        }, { ord: (x) => x }),
+        body('rune', 3, (t, a) => Math.sin(a) < -0.35 && (Math.sin(t * 19) > 0.2 || t < 0.12)),   // markings on the back
+        pts(3, 'gold', 0.05, (out) => { const [x, y, z] = sp(0.06); out(x + 0.02, y - 0.04, z + (R2() < 0.5 ? -0.07 : 0.07), 0, 0, 1); }),
+      ] };
+    },
+    // Beacon Keep: the hill, the tower, the battlements, then the beacon
+    keep: () => {
+      const win = (s, a) => { const k = Math.round(a / TAU * 8); return Math.abs(a / TAU * 8 - k) < 0.12 && (Math.abs(s - 0.25) < 0.06 || Math.abs(s - 0.55) < 0.06); };
+      return { pitch: 0.18, parts: [
+        blob(0, 'stone', 0, 0.86, 0, 0.72, 0.2, 0.55, 0.08, 0.96, { ord: leftRight }),
+        lathe(1, 'stone', 0, 0, -0.42, 0.68, (s) => 0.24 + s * 0.05, { rmax: 0.3, skip: win, ord: (x, y) => 1 - (y + 0.42) / 1.1 }),
+        lathe(1, 'stone', 0, 0, -0.06, 0.04, () => 0.3, { rmax: 0.3 }),
+        lathe(2, 'stone', 0, 0, -0.58, -0.42, () => 0.28, { rmax: 0.28, skip: (s, a) => Math.sin(a * 10) < 0 && s < 0.55, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
+        lathe(2, 'ember', 0, 0, -0.44, -0.4, () => 0.32, { rmax: 0.32 }),
+        lathe(3, 'gold', 0, 0, -1, -0.6, (s) => 0.15 * Math.pow(Math.sin(Math.PI * s), 0.8) * (0.5 + s * 0.6), { rmax: 0.16, ord: (x, y) => 1 - (y + 1) / 0.4 }),
+        pts(3, 'gold', 0.3, (out) => { const r = 0.2 + R2() ** 1.5 * 0.35, a = R2() * TAU; out(Math.cos(a) * r, -0.8 + Math.sin(a) * r * 0.7, (R2() - 0.5) * 0.3, 0, 0, 1); }),
+      ] };
+    },
+    // a crescent moon over water: the moon, the water, its reflection, then stars and the far shore
+    moon: () => ({ pitch: 0.28, parts: [
+      pts(0, 'moon', 1.2, (out) => {
+        const u = R2() * 2 - 1, a = R2() * TAU, q = Math.sqrt(1 - u * u), nx = q * Math.cos(a), ny = u, nz = q * Math.sin(a);
+        if (nx * 0.82 - ny * 0.35 + nz * 0.45 < 0.18) return;   // only the sunlit side
+        out(0.05 + nx * 0.36, -0.42 + ny * 0.36, nz * 0.36, nx, ny, nz);
+      }, { ord: (x, y) => (Math.atan2(y + 0.42, x - 0.05) + Math.PI) / TAU }),
+      pts(1, 'water', 1.4, (out) => {
+        const z = -0.9 + R2() * 1.5, x = (R2() * 2 - 1) * 1.05, row = Math.round(z * 18) / 18;
+        if (Math.sin(x * 9 + row * 30) < -0.2) return;
+        out(x, 0.45, row, 0, -1, 0.2);
+      }, { ord: (x, y, z) => (z + 0.9) / 1.5 }),
+      pts(2, 'gold', 0.5, (out) => {
+        const z = -0.6 + R2() * 1.1, row = Math.round(z * 18) / 18, w = 0.1 + (row + 0.6) * 0.12;
+        out(0.05 + (R2() - 0.5) * w * 2, 0.44, row, 0, -1, 0.6);
+      }, { ord: (x, y, z) => 1 - (z + 0.6) / 1.1 }),
+      pts(3, 'pale', 0.3, (out) => {
+        if (R2() < 0.5) { const x = (R2() * 2 - 1) * 1.05; out(x, 0.38 - 0.06 * Math.abs(Math.sin(x * 4 + 1)) - 0.04 * Math.sin(x * 11), -0.9, 0, 0, 1); }
+        else out((R2() * 2 - 1) * 1.1, -1 + R2() * 1.1, -1, 0, 0, 1);
+      }),
+    ] }),
+    // the ronin: the hakama, the robe, the kasa, then the katana
+    ronin: () => ({ pitch: 0.1, parts: [
+      ex(0, 'stone', 0.3, 0, (c) => { poly(c, [88, 168, 168, 168, 184, 248, 72, 248]); c.globalCompositeOperation = 'destination-out'; poly(c, [128, 208, 122, 250, 134, 250]); c.globalCompositeOperation = 'source-over'; }, { ord: bottomUp }),
+      ex(1, 'straw', 0.34, 0, (c) => { poly(c, [100, 92, 156, 92, 170, 168, 86, 168]); poly(c, [100, 94, 84, 104, 78, 160, 90, 160, 98, 116]); poly(c, [156, 94, 172, 104, 178, 160, 166, 160, 158, 116]); box(c, 116, 74, 140, 94); }, { ord: bottomUp }),
+      ex(1, 'ember', 0.36, 0, (c) => box(c, 88, 146, 168, 156), { oneFace: true }),
+      lathe(2, 'straw', 0, 0, -0.84, -0.42, (s) => 0.03 + s * 0.6, { rmax: 0.63, ord: (x, y, z) => (Math.atan2(z, x) + Math.PI) / TAU }),
+      tube(3, 'pale', [[0.22, 0.18, 0.2], [0.82, -0.08, -0.1]], 0.022, { ord: leftRight }),
+      tube(3, 'gold', [[0.08, 0.24, 0.24], [0.22, 0.18, 0.2]], 0.03),
+      glint(3, 'pale', 0.6, 0.02, -0.02, 0.18),
+    ] }),
+  };
+  const NAMES = RUNE ? ['runes', 'keep', 'moon', 'ronin'] : ['stone', 'arch', 'kasa', 'torii', 'koi'];
+  // which: ?shape=NAME, else random but not last visit's
+  const KEY = RUNE ? 'swarmShape-runemere' : 'swarmShape';
+  const forced = (/[?&]shape=(\w+)/.exec(location.search) || [])[1];
+  let name = NAMES.includes(forced) ? forced : null;
+  if (!name) {
+    let last = null;
+    try { last = localStorage.getItem(KEY); } catch (e) { /* storage off */ }
+    const pool = NAMES.filter((n) => n !== last);
+    name = pool[Math.random() * pool.length | 0];
+    try { localStorage.setItem(KEY, name); } catch (e) { /* storage off */ }
+  }
+  root.dataset.shape = name;
+  const shape = SHAPES[name]();
+
+  // ------------------------------------------------------------ the cloud
+  // per particle: its target in model space with a normal, a colour, a glyph,
+  // the build value at which it is called, its screen position and velocity
+  const TX = new Float32Array(N), TY = new Float32Array(N), TZ = new Float32Array(N);
+  const NX = new Float32Array(N), NY = new Float32Array(N), NZ = new Float32Array(N);
+  const CALL = new Float32Array(N), ORB = new Float32Array(N), SPD = new Float32Array(N);
+  const X = new Float32Array(N), Y = new Float32Array(N), VX = new Float32Array(N), VY = new Float32Array(N);
+  const SX = new Float32Array(N), SY = new Float32Array(N), SS = new Float32Array(N);
+  const OX = new Float32Array(N), OY = new Float32Array(N);   // once called: the offset from the target, so a turning object drags no lag
+  const COL = new Uint8Array(N), GLY = new Uint8Array(N), LV = new Uint8Array(N), ON = new Uint8Array(N);
+  // colour mixes: amber, gold, ember, teal, bone
+  const PAL = {
+    stone: [0.5, 0.2, 0.18, 0.05, 0.07], straw: [0.45, 0.33, 0.12, 0.03, 0.07], ember: [0.4, 0.15, 0.45, 0, 0],
+    gold: [0.2, 0.7, 0.05, 0, 0.05], blade: [0.1, 0.15, 0, 0.3, 0.45], pale: [0.05, 0.25, 0, 0.15, 0.55],
+    rune: [0.05, 0.1, 0, 0.7, 0.15], water: [0.15, 0.05, 0, 0.6, 0.2], moon: [0.25, 0.4, 0, 0.05, 0.3],
+  };
+  const pickCol = (mix) => { let r = R2(); for (let i = 0; i < 5; i++) { r -= mix[i]; if (r <= 0) return i; } return 0; };
+  {
+    const parts = shape.parts, S = 4;
+    // share the points among the parts by surface, each stage at least an eighth
+    const stageArea = [0, 0, 0, 0];
+    for (const p of parts) stageArea[p.stage] += p.area;
+    const tot = stageArea.reduce((a, b) => a + b, 0);
+    const stageShare = stageArea.map((a) => (a ? Math.max(0.125, a / tot) : 0));
+    const shareSum = stageShare.reduce((a, b) => a + b, 0);
+    let i = 0;
+    const counts = parts.map((p) => Math.round(N * stageShare[p.stage] / shareSum * p.area / stageArea[p.stage]));
+    let extra = N - counts.reduce((a, b) => a + b, 0); counts[0] += extra;
+    parts.forEach((p, k) => {
+      const mix = PAL[p.pal] || PAL.stone, start = i;
+      let tries = 0;
+      while (i < start + counts[k] && i < N && tries++ < counts[k] * 40) {
+        p.sample((x, y, z, nx, ny, nz) => {
+          if (i >= start + counts[k] || i >= N) return;
+          TX[i] = x; TY[i] = y; TZ[i] = z; NX[i] = nx; NY[i] = ny; NZ[i] = nz;
+          COL[i] = pickCol(mix);
+          const o = p.ord ? Math.min(1, Math.max(0, p.ord(x, y, z))) : R2();
+          CALL[i] = (p.stage + Math.min(0.97, 0.82 * o + 0.15 * R2())) / S;
+          i++;
+        });
+      }
+    });
+    for (; i < N; i++) { const j = R2() * i | 0; TX[i] = TX[j]; TY[i] = TY[j]; TZ[i] = TZ[j]; NX[i] = NX[j]; NY[i] = NY[j]; NZ[i] = NZ[j]; COL[i] = COL[j]; CALL[i] = CALL[j]; }
+    for (let k = 0; k < N; k++) { ORB[k] = 0.6 + R2() * R2() * 0.75; SPD[k] = 0.6 + R2() * 0.8; GLY[k] = R2() * GLYPHS.length | 0; }
+  }
+
+  // ------------------------------------------------------------ the page
+  const css = document.createElement('style');
+  css.textContent = `
+#loader.sw { display: block; padding: 0; background: ${INK}; }
+#loader.sw.done { transition: opacity 0.6s ease 0.28s; }
+#loader.sw > .msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sw-col { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; display: flex; flex-direction: column; align-items: center; }
+.sw-panel { width: 100%; box-sizing: border-box; background: rgb(9 10 13 / 0.94); border-top: 1px solid rgb(232 220 196 / 0.1); font: 400 11.5px/1 var(--mono, ui-monospace, Menlo, Consolas, monospace); color: rgb(232 220 196 / 0.85); padding-bottom: env(safe-area-inset-bottom, 0px); text-align: left; }
+@media (max-width: 420px) { .sw-panel { font-size: 10.5px; } .sw-head { gap: 0.45em; } }
+@media (min-width: 600px) { .sw-panel { border: 1px solid rgb(232 220 196 / 0.1); border-bottom: 0; } }
+.sw-head { display: flex; align-items: center; gap: 0.6em; padding: 12px 14px 11px; border-bottom: 1px solid rgb(232 220 196 / 0.07); white-space: nowrap; }
+.sw-head .p { color: rgb(232 220 196 / 0.85); } .sw-head .s { color: rgb(232 220 196 / 0.4); } .sw-head .f { color: #8fe6d6; }
+.sw-st { margin-left: auto; display: flex; align-items: center; gap: 7px; color: #3ad6b8; overflow: hidden; text-overflow: ellipsis; }
+.sw-st i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #3ad6b8; box-shadow: 0 0 6px #3ad6b8; }
+.sw-code { padding: 6px 0; overflow: hidden; }
+.sw-ln { position: relative; display: flex; height: var(--lh, 16px); line-height: var(--lh, 16px); white-space: pre; color: rgb(232 220 196 / 0.86); }
+.sw-ln .n { flex: none; width: 4ch; padding-right: 2ch; text-align: right; color: rgb(232 220 196 / 0.26); }
+.sw-ln .c { overflow: hidden; text-overflow: clip; }
+.sw-ln.cur { background: rgb(58 214 184 / 0.09); }
+.sw-ln.cur .n { color: rgb(143 230 214 / 0.9); }
+.sw-ln.cur::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: #3ad6b8; }
+.sw-ln .k { color: #c9a0ff; } .sw-ln .q { color: #ffcf5a; } .sw-ln .m { color: rgb(232 220 196 / 0.38); } .sw-ln .u { color: #8fe6d6; }
+.sw-cur { display: inline-block; width: 0.62em; height: 1.1em; vertical-align: -0.2em; background: #3ad6b8; animation: sw-blink 1.06s steps(1) infinite; }
+.sw-foot { display: flex; align-items: center; gap: 12px; padding: 11px 14px 13px; border-top: 1px solid rgb(232 220 196 / 0.07); color: rgb(232 220 196 / 0.62); white-space: pre; }
+.sw-foot .t { flex: 1; min-width: 0; overflow: hidden; color: rgb(232 220 196 / 0.3); text-align: center; }
+.sw-foot .t b { font-weight: 400; color: rgb(232 220 196 / 0.75); }
+.sw-col .hint-pixie { margin: 0 0 10px; }
+.sw-col #loader-simple { margin: 0 0 14px; }
+@keyframes sw-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sw-cur { animation: none; } #loader.sw.done { transition-delay: 0s; } }
+`;
+  document.head.appendChild(css);
+  root.classList.add('sw');
+  // (the gate pass and flavour line of the classic loader are not built here; their CSS stays for ?loader=classic)
   const cv = document.createElement('canvas');
   cv.id = 'loader-art'; cv.setAttribute('aria-hidden', 'true');
   root.prepend(cv);
   const g = cv.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // palette (css/style.css :root, js/palette.js)
-  const INK = '#07080c', BONE = [232, 220, 196], TEAL = [58, 214, 184], AMBER = [255, 178, 74], ASH = [163, 154, 136];
-  const VERM = [224, 57, 28], GOLD = [255, 207, 90], MOSS = [79, 106, 58], MOON = [169, 182, 214], DUSK = [200, 100, 58], BLOSSOM = [230, 171, 145], HAZE = [42, 51, 66];
-  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
-
-  // Runemere (#loader data-world="runemere") always shows its own scene: the
-  // Mere at night, the Waystone Arch's runes and the keep on the ridge
-  const RUNE = root.dataset.world === 'runemere';
-  // which scene: ?loader=N, else random but not last visit's
-  const SCENES = 6;
-  let pick = -1;
-  const forced = /[?&]loader=(\d+)/.exec(location.search);
-  if (RUNE) pick = 6;
-  else if (forced) pick = Math.min(SCENES - 1, +forced[1]);
-  else {
-    let last = -1;
-    try { last = +(localStorage.getItem('loaderScene') ?? -1); } catch (e) { /* storage off */ }
-    pick = Math.floor(Math.random() * (SCENES - (last >= 0 && last < SCENES ? 1 : 0)));
-    if (last >= 0 && last < SCENES && pick >= last) pick++;
-    try { localStorage.setItem('loaderScene', String(pick)); } catch (e) { /* storage off */ }
+  // a canvas takes about 3,600 glyphs a frame before Chrome starts flushing
+  // it mid-frame and slows sharply, so past that a second canvas, screened
+  // over the first, draws the other half
+  const LAYER = 3600;
+  let cv2 = null, g2 = null;
+  if (N > LAYER) {
+    cv2 = document.createElement('canvas'); cv2.setAttribute('aria-hidden', 'true');
+    cv2.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:-1;mix-blend-mode:screen;pointer-events:none';
+    cv.after(cv2); g2 = cv2.getContext('2d');
   }
-  root.dataset.scene = String(pick);
+  const split = cv2 ? N >> 1 : N;
+  const col = document.createElement('div'); col.className = 'sw-col';
+  const panel = document.createElement('div'); panel.className = 'sw-panel'; panel.setAttribute('aria-hidden', 'true');
+  panel.innerHTML = '<div class="sw-head"><span class="p"></span><span class="s">&gt;</span><span class="f"></span><span class="sw-st"><i></i><span></span></span></div><div class="sw-code"></div><div class="sw-foot"><span class="fr"></span><span class="t"></span><span class="gc"></span></div>';
+  for (const el of root.querySelectorAll('.hint-pixie, #loader-simple')) col.appendChild(el);
+  col.appendChild(panel);
+  root.appendChild(col);
+  const elP = panel.querySelector('.p'), elF = panel.querySelector('.f'), elSt = panel.querySelector('.sw-st span');
+  const elCode = panel.querySelector('.sw-code'), elFr = panel.querySelector('.fr'), elT = panel.querySelector('.t'), elGc = panel.querySelector('.gc');
+  const msgEl = root.querySelector('.msg');
 
-  // the progress line, as text under the message (the old bar stays for main.js)
-  const track = root.querySelector('.track');
-  const line = document.createElement('div');
-  line.className = 'gline'; line.setAttribute('aria-hidden', 'true');
-  if (track) track.after(line);
-  const N_LINE = 32;
-  const FLAVOUR = [
-    'the falls never stop for anyone',
-    'the koi know the way across',
-    'leaves fall past the gate',
-    'the market stays open in the rain',
-    'the heron is patient; so is the road',
-    'fireflies keep watch over the stone',
-    'the runes remember every name',
-  ];
-  const flav = document.createElement('p');
-  flav.className = 'flavour'; flav.setAttribute('aria-hidden', 'true');
-  flav.textContent = FLAVOUR[pick];
-  line.after(flav);
+  // a little colour for the code: keywords, strings, comments, numbers
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function hl(s) {
+    const ci = s.indexOf('//');
+    const code = ci >= 0 ? s.slice(0, ci) : s, com = ci >= 0 ? s.slice(ci) : '';
+    const re = /('[^']*'?)|\b(async|await|function|const|let|for|of|if|return|new|import|from)\b|(\b\d+(?:\.\d+)?\b)/g;
+    let out = '', last = 0, mm;
+    while ((mm = re.exec(code))) {
+      out += esc(code.slice(last, mm.index));
+      out += mm[1] ? `<span class="q">${esc(mm[1])}</span>` : mm[2] ? `<span class="k">${mm[2]}</span>` : `<span class="u">${mm[3]}</span>`;
+      last = re.lastIndex;
+    }
+    out += esc(code.slice(last));
+    return out + (com ? `<span class="m">${esc(com)}</span>` : '');
+  }
 
-  // the gate pass: each real step of the load writes itself down, and the pass
-  // is stamped as the world opens. It only reports. #loader is a live region,
-  // so .msg keeps saying the current step and the drawn list is hidden from it.
-  const STEPS = RUNE ? ['Raising the hills', 'Filling the Mere', 'Lighting the runes', 'Waking the ronin']
-    : ['Painting the sky', 'Growing the grass', 'Calling the pixie', 'Waking the knight'];
-  let read = 0, been = false;
-  if (RUNE) { try { been = localStorage.getItem('rm-been') === '1'; localStorage.setItem('rm-been', '1'); } catch (e) { /* storage off */ } }
-  else try { read = JSON.parse(localStorage.getItem('tsk78-visited') || '[]').length; been = read > 0 || localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage off */ }
-  const pass = document.createElement('div');
-  pass.className = 'gate'; pass.setAttribute('aria-hidden', 'true');
-  pass.innerHTML = `<p>${RUNE ? (been ? 'back across the arch' : 'a second valley, a new load') : been ? (read ? `welcome back, ${read} of 6 read` : 'welcome back') : 'first visit'}</p>${STEPS.map((s) => `<div><span>${s}</span><i></i></div>`).join('')}<pre class="stamp">.---.\n|   |\n|   |</pre>`;
-  if (track) { track.before(pass); root.classList.add('has-gate'); }
-  const rows4 = [...pass.querySelectorAll('div')];
-  function writeStep(n) { rows4.forEach((r, i) => { r.className = i < n ? 'ok' : i === n ? 'now' : ''; r.lastChild.textContent = i < n ? 'done' : i === n ? '...' : ''; }); }
-
-  new MutationObserver(() => { if (root.classList.contains('done')) writeStep(STEPS.length); }).observe(root, { attributes: true, attributeFilter: ['class'] });   // (before the next paint, however busy the page is)
-
-  let W = 0, H = 0, CW = 10, CH = 16, cols = 0, rows = 0, dpr = 1;
+  let drawn = -2;   // reduced motion: what was last drawn
+  let W = 0, H = 0, dpr = 1, ROWS = 13, LH = 16, cxS = 0, cyS = 0, RS = 100, sq = 1, regionB = 0;
+  const atlas = document.createElement('canvas');
+  let cs = 24, SPR = 12;
+  function buildAtlas() {
+    SPR = small ? 11 : 12;
+    cs = Math.ceil(SPR * dpr);
+    atlas.width = GLYPHS.length * cs; atlas.height = COLS.length * ALV.length * cs;
+    const a = atlas.getContext('2d');
+    const fam = getComputedStyle(root).getPropertyValue('--mono').trim() || 'ui-monospace, Menlo, Consolas, monospace';
+    a.font = `600 ${Math.round((small ? 7.5 : 8) * dpr)}px ${fam}`;
+    a.textAlign = 'center'; a.textBaseline = 'middle';
+    for (let ci = 0; ci < COLS.length; ci++) for (let li = 0; li < ALV.length; li++) {
+      const [r, gg, b] = COLS[ci], al = ALV[li], y = (ci * ALV.length + li) * cs + cs / 2;
+      for (let gi = 0; gi < GLYPHS.length; gi++) {
+        const x = gi * cs + cs / 2;
+        const halo = a.createRadialGradient(x, y, 0, x, y, cs / 2);
+        halo.addColorStop(0, `rgba(${r},${gg},${b},${(0.2 * al).toFixed(3)})`); halo.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+        a.fillStyle = halo; a.fillRect(x - cs / 2, y - cs / 2, cs, cs);
+        a.fillStyle = `rgba(${r},${gg},${b},${al})`; a.fillText(GLYPHS[gi], x, y + 0.5);
+      }
+    }
+  }
   function size() {
     dpr = Math.min(2, devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
-    CW = W < 700 ? 8 : 10; CH = Math.round(CW * 1.6);
-    cols = Math.ceil(W / CW); rows = Math.ceil(H / CH);
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.font = `500 ${Math.round(CH * 0.82)}px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
+    LH = H < 640 ? 14 : 16;
+    ROWS = Math.max(5, Math.min(13, Math.floor((H * (W > H ? 0.36 : 0.33) - 84) / LH)));
+    elCode.style.setProperty('--lh', LH + 'px');
+    renderCode(true);
+    for (const [c, x] of [[cv, g], [cv2, g2]]) if (c) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    regionB = col.getBoundingClientRect().top || H * 0.66;
+    cxS = W / 2; cyS = regionB * 0.53;
+    RS = Math.min(W * 0.4, regionB * 0.4, 320);
+    sq = Math.min(1, regionB * 0.48 / (RS * 1.5));
+    buildAtlas();
+    if (still) drawn = -1;
+  }
+
+  // ------------------------------------------------------------ the panel
+  let stepIdx = 0, stepT0 = performance.now(), doneAt = 0, typed = -1, codeKey = '';
+  const curStep = () => (doneAt ? STEPS.done : STEPS.list[stepIdx]);
+  function renderCode(force) {
+    const st = curStep(), lines = st[4].split('\n'), total = st[4].length;
+    const nType = Math.round(Math.min(1, Math.max(0, typed)) * total);
+    const key = st[1] + ':' + nType + ':' + ROWS;
+    if (!force && key === codeKey) return;
+    codeKey = key;
+    // which line the typing is on
+    let left = nType, cur = 0;
+    while (cur < lines.length - 1 && left > lines[cur].length) { left -= lines[cur].length + 1; cur++; }
+    const first = st[3], curNo = first + cur;
+    const top = Math.max(first - 2, curNo - Math.floor(ROWS * 0.6));
+    let html = '';
+    for (let r = 0; r < ROWS; r++) {
+      const no = top + r, li = no - first;
+      let txt = '';
+      if (li >= 0 && li < lines.length && li <= cur) {
+        const s = li < cur ? lines[li] : lines[li].slice(0, left);
+        txt = hl(s) + (li === cur ? '<span class="sw-cur"></span>' : '');
+      } else if (no === curNo) txt = '<span class="sw-cur"></span>';
+      html += `<div class="sw-ln${no === curNo ? ' cur' : ''}"><span class="n">${no}</span><span class="c">${txt}</span></div>`;
+    }
+    elCode.innerHTML = html;
+  }
+  function renderHead() {
+    const st = curStep();
+    elP.textContent = doneAt ? st[0] : STEPS.file;
+    elF.textContent = st[1] + '()';
+    elSt.textContent = st[2];
   }
   size(); addEventListener('resize', size);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(size).catch(() => {});
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { buildAtlas(); if (still) drawn = -1; }).catch(() => {});
+  renderHead();
 
-  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
-  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const fract = (x) => x - Math.floor(x);
+  // pointer: the pixie, a bright mote that pushes the glyphs aside
+  const pt = { x: 0, y: 0, seen: 0 };
+  const mote = { x: W * 0.5, y: H * 0.3, vx: 0, vy: 0 };
+  let kick = null;
+  root.addEventListener('pointermove', (e) => { pt.x = e.clientX; pt.y = e.clientY; pt.seen = 3; });
+  root.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; pt.x = e.clientX; pt.y = e.clientY; pt.seen = 3; kick = { x: e.clientX, y: e.clientY }; });
 
-  // pointer / pixie
-  const pt = { x: 0.5, y: 0.45, seen: 0 };
-  const mote = { x: 0.45, y: 0.4, vx: 0, vy: 0 };
-  root.addEventListener('pointermove', (e) => { pt.x = e.clientX / innerWidth; pt.y = e.clientY / innerHeight; pt.seen = 3; });
-  const sparks = [];
-  root.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return;
-    const x = e.clientX / innerWidth, y = e.clientY / innerHeight;
-    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 0.05 + Math.random() * 0.22; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.08, life: 1, ch: '*+.'[i % 3] }); }
-  });
-
-  // per-frame state shared by the scenes
-  let t = 0, ar = 1;
-  const O = { ch: '', col: null, a: 0 };   // the cell being drawn
-  const put = (ch, col, a) => { O.ch = ch; O.col = col; O.a = a; };
-
-  // the ronin's silhouette in his own units (height 1 = kasa top to feet)
-  function ronin(dx, dy) {   // dx, dy in units of his height, 0,0 at the feet, dy up
-    if (dy > 0.78 && dy < 0.98) {   // kasa: a wide shallow cone
-      const half = 0.36 * (1 - (dy - 0.78) / 0.2);
-      if (Math.abs(dx) < half) return dy < 0.81 ? 'rim' : 'kasa';
-    }
-    if (dy > 0.7 && dy <= 0.78 && Math.abs(dx) < 0.07) return 'body';                        // head under the hat
-    if (dy > 0.38 && dy <= 0.7 && Math.abs(dx + (dy - 0.38) * 0.05) < 0.11 + (0.7 - dy) * 0.15) return dy > 0.46 && dy < 0.5 ? 'sash' : 'body';
-    if (dy > 0 && dy <= 0.38 && Math.abs(dx) < 0.13 + dy * 0.05) return 'body';               // hakama
-    if (dy > 0.45 && dy < 0.62 && dx > 0.12 && dx < 0.42 && Math.abs(dy - (0.5 + (dx - 0.12) * 0.35)) < 0.018) return 'blade';   // sheathed katana
-    return null;
-  }
-  // draw him if this cell is part of him; lit is the side the light comes from (-1 left, 1 right)
-  function drawRonin(u, v, h, ru, rv, rh, lit, dim = 1) {
-    const rx = (u - ru) * ar / rh, ry = (rv - v) / rh;
-    if (ry < -0.02 || ry > 1.0 || Math.abs(rx) > 0.5) return false;
-    const part = ronin(rx, ry);
-    if (!part) return false;
-    if (part === 'rim') put('=', BONE, 0.95 * dim);
-    else if (part === 'kasa') put(rx < -0.05 ? '/' : rx > 0.05 ? '\\' : '^', BONE, 0.8 * dim);
-    else if (part === 'sash') put('=', AMBER, 0.7 * dim);
-    else if (part === 'blade') put('-', BONE, 0.75 * dim);
-    else put(h > 0.55 ? '#' : h > 0.25 ? '%' : '&', ASH, (0.42 + 0.25 * Math.max(0, rx * lit * 3)) * dim);
-    return true;
-  }
-  const stars = (h, a0 = 0.25) => { if (h > 0.985) put(h > 0.996 ? '+' : '.', BONE, a0 + 0.3 * Math.sin(t * 2 + h * 50) ** 2); };
-  // a moon disc at (mu, mv), radius R in screen heights
-  function moon(u, v, h, mu, mv, R) {
-    const d = Math.hypot((u - mu) * ar, v - mv);
-    if (d > R * 1.7) return false;
-    if (d > R) { if (h > 0.9 - (1.7 - d / R) * 0.25) { put('.', MOON, 0.18 * (1.7 - d / R)); return true; } return false; }
-    if (d > R * 0.88) { put('o', BONE, 0.7); return true; }
-    const n = Math.sin((u * ar - mu * ar) * 31 / R * 0.1 + v * 17) + Math.sin(v * 43 / R * 0.1 + u * ar * 23);
-    put(n > 1.1 ? '%' : h > 0.5 ? ':' : '.', n > 1.1 ? MOON : BONE, 0.35 + 0.2 * h);
-    return true;
-  }
-  // animated off-grid particles: pure functions of time so reduced motion is a still frame
-  function particle(i, sp, sx) {
-    const y = fract(hash(i, 2) + t * sp * (0.6 + 0.8 * hash(i, 3)));
-    const x = fract(hash(i, 1) + t * sx * hash(i, 4)) + 0.03 * Math.sin(t * 1.3 + i * 2.1);
-    return [x, y];
+  // where everything starts: scattered on the vortex
+  for (let i = 0; i < N; i++) {
+    const a = R2() * TAU, r = RS * ORB[i] * (0.7 + R2() * 0.6);
+    X[i] = cxS + Math.cos(a) * r; Y[i] = cyS + Math.sin(a) * r * sq;
   }
 
-  // ---------------------------------------------------------------- 0 the falls
-  const FALL = { u: 0.64, w: 0.05, top: 0.1, foot: 0.64 };
-  const POOL = 0.66;
-  const cliffTop = (u) => 0.1 + 0.05 * Math.sin(u * 7.1 + 0.6) + 0.035 * Math.sin(u * 17.3) + (u < 0.15 ? (0.15 - u) * 0.6 : 0);
-  const falls = {
-    home: [0.44, 0.46],
-    cell(u, v, c, r, h) {
-      const top = cliffTop(u), fx = (u - FALL.u) / FALL.w;
-      if (v < top) stars(h);
-      else if (Math.abs(fx) < 1 && v < FALL.foot + 0.02) {
-        const speed = 0.55 + 0.25 * hash(c, 7), q = Math.floor((v - t * speed) * rows * 0.5 + hash(c, 3) * 50);
-        const hq = hash(c, q);
-        put(hq < 0.25 ? '|' : hq < 0.45 ? ':' : hq < 0.6 ? "'" : hq < 0.7 ? '!' : hq < 0.78 ? '.' : '', TEAL, (1 - fx * fx) * (0.55 + 0.45 * hash(q, c)) * smooth(top, top + 0.06, v));
-        if (Math.abs(fx) > 0.82 && h > 0.5) put('|', BONE, O.a * 0.6);   // lit edges
-      } else if (v < POOL) {
-        const edge = Math.abs(v - top) * rows < 0.9;
-        if (edge) { const s = cliffTop(u + 0.01) - cliffTop(u - 0.01); put(s > 0.004 ? '\\' : s < -0.004 ? '/' : '_', ASH, 0.5); }
-        else if (Math.abs(fx) < 1.6 && h > 0.4) put(h > 0.8 ? '|' : ':', TEAL, 0.18);
-        else if (h > 0.72) put(h > 0.93 ? ';' : h > 0.85 ? ':' : '.', ASH, 0.13 + 0.1 * (1 - v));
-      } else {
-        const dv = v - POOL;
-        if (Math.abs(fx) < 1.6 && dv < 0.05) { const hq = hash(c + Math.floor(t * 8), r); put(hq < 0.3 ? 'o' : hq < 0.5 ? 'O' : hq < 0.7 ? '~' : hq < 0.8 ? '*' : '', hq < 0.5 ? BONE : TEAL, 0.75 - dv * 8); }
-        else {
-          const wv = Math.sin(u * 40 + t * 1.3 + Math.sin(v * 30)) + Math.sin(u * 13 - t * 0.7 + v * 50);
-          const refl = Math.abs(fx) < 1 ? 0.5 * Math.exp(-dv * 6) : 0;
-          if (wv > 1.1 || h > 0.9 - refl) put(wv > 1.5 ? '~' : refl > 0.1 && h > 0.5 ? '|' : '-', TEAL, 0.18 + 0.3 * Math.exp(-dv * 5) + refl * 0.6);
-        }
-      }
-      const RU = 0.34, RV = 0.66, rh = 0.24;
-      const onHim = drawRonin(u, v, h, RU, RV, rh, -1);
-      if (!onHim) {
-        const rx = (u - RU) * ar / rh, ry = (RV - v) / rh;
-        if (ry <= 0 && ry > -0.07 && Math.abs(rx) < 0.42 - ry * 2) put(h > 0.5 ? '#' : '=', ASH, 0.3);   // his rock
-      }
-      // lantern: a stone post with an amber flame, and its glow
-      const lu = RU - 0.1 / ar * 1.6, lv = POOL - 0.005;
-      const lx = (u - lu) * ar / rh, ly = (lv - v) / rh, flame = ly > 0.18 && ly < 0.23;
-      if (Math.abs(lx) < 0.05 && ly > 0 && ly < 0.26) put(flame ? '*' : '|', flame ? AMBER : ASH, flame ? 0.8 + 0.2 * Math.sin(t * 9 + c) : 0.45);
-      else if (!onHim && Math.abs(lx) < 0.08 && Math.abs(ly - 0.27) < 0.02) put('^', ASH, 0.45);
-      const lg = Math.exp(-(lx ** 2 + (ly - 0.2) ** 2) * 60) * 0.5;
-      if (lg > 0.05 && !O.ch && h > 0.5) put('.', AMBER, lg);
-    },
-  };
+  new MutationObserver(() => { if (root.classList.contains('done') && !doneAt) { doneAt = performance.now(); typed = 1; renderHead(); renderCode(true); } })
+    .observe(root, { attributes: true, attributeFilter: ['class'] });
 
-  // --------------------------------------------------------------- 1 the bridge
-  // a humped bridge over water flowing left to right, the ronin crossing, koi
-  // below. Units: X, Y in screen heights scaled by S, 0,0 at mid-stream surface.
-  const WATER = 0.6, BL = 1.45;   // the water line, the bridge's half span
-  const deckY = (X) => 0.07 + 0.28 * Math.max(0, 1 - (X / BL) ** 2);
-  const archY = (X) => 0.24 * Math.sqrt(Math.max(0, 1 - (X / 0.95) ** 2));
-  const KOI = [[VERM, 0.12, 0.05, 1], [AMBER, 0.24, 0.035, -1], [BONE, 0.33, 0.042, 1], [VERM, 0.19, 0.028, -1]];
-  const koiAt = [];
-  let BS = 0.5;
-  const bridge = {
-    home: [0.62, 0.3],
-    pre() {
-      BS = Math.min(0.5, ar * 0.62);
-      for (let i = 0; i < KOI.length; i++) {
-        const [, kd, sp, dir] = KOI[i];
-        const p = fract(hash(i, 9) + t * sp);
-        koiAt[i] = [dir > 0 ? p * 1.4 - 0.2 : 1.2 - p * 1.4, WATER + (kd + 0.015 * Math.sin(t * 0.8 + i * 2)) * Math.max(1, 0.5 / BS), dir];
-      }
-    },
-    cell(u, v, c, r, h) {
-      const S = BS, X = (u - 0.5) * ar / S, Y = (WATER - v) / S, aX = Math.abs(X);
-      const dY = deckY(X), cell = 1 / (rows * S);   // one row in these units
-      if (v < WATER) {
-        const hill = WATER - 0.07 - 0.04 * Math.sin(u * 5 + 1) - 0.025 * Math.sin(u * 13);
-        if (!moon(u, v, h, 0.5 + 0.9 * S / ar, WATER - 0.82 * S, 0.14 * S)) {
-          if (v < hill) stars(h);
-          else if (Math.abs(v - hill) * rows < 0.9) put(h > 0.5 ? '^' : '_', ASH, 0.25);
-          else if (h > 0.6) put(h > 0.85 ? '^' : '.', MOSS, 0.3);
-        }
-      } else {
-        // the water: streams of glyphs drifting right, faster near the surface
-        const dv = v - WATER, sp = 9 - dv * 10;
-        const q = Math.floor(c * 0.34 - t * sp * (0.8 + 0.4 * hash(r, 4)));
-        const hq = hash(r, q);
-        if (hq > 0.62) put(hq > 0.92 ? '~' : hq > 0.75 ? '-' : '_', TEAL, 0.12 + 0.22 * hash(q, r) + 0.15 * Math.exp(-dv * 8));
-        // the moon's reflection, broken by the flow
-        if (Math.abs(X - 0.9) < 0.06 - dv * 0.06 && hash(c + Math.floor(t * 5), r) > 0.5) put('-', BONE, 0.32 * Math.exp(-dv * 3));
-        // the bridge's reflection, upside down and rippled: deck line and arch
-        const wob = 0.02 * Math.sin(r * 1.3 + t * 3);
-        if (aX < BL && Math.abs(-Y - deckY(X + wob)) < cell * 0.8 && h > 0.35) put('-', VERM, 0.2);
-        else if (aX < 0.95 && Math.abs(-Y - archY(X + wob)) < cell * 0.8 && h > 0.3) put('-', ASH, 0.22);
-      }
-      // koi under the surface
-      const kl = 0.045 * Math.max(0.8, S / 0.5);
-      for (let i = 0; i < KOI.length; i++) {
-        const [ku, kv, dir] = koiAt[i];
-        const kx = (u - ku) * ar / kl * dir, ky = (v - kv) / (kl * 0.3);
-        if (kx * kx + ky * ky < 1) put(kx > 0.5 ? (dir > 0 ? '>' : '<') : h > 0.5 ? '@' : 'O', KOI[i][0], 0.7);
-        else if (kx < -1 && kx > -1.5 && Math.abs(ky) < 0.7) put(dir > 0 ? '<' : '>', KOI[i][0], 0.5);   // tail
-      }
-      // the bridge: rail and posts, deck, the stone body with its arch open beneath
-      if (aX < BL) {
-        const rY = dY + 0.11;
-        const od = (Y - dY) / cell, orl = (Y - rY) / cell;   // where the curve crosses this cell: low half '_', middle '-'
-        if (od > -0.45 && od < 0.75) put(od > 0.25 ? '_' : '=', BONE, 0.7);
-        else if (orl > -0.45 && orl < 0.75) put(orl > 0.25 ? '_' : '-', VERM, 0.9);
-        else if (Y > dY && Y < rY && (c % 6 === 0 || aX > BL - 0.06)) put('|', VERM, 0.85);
-        else if (Y < dY && Y > 0 && Y > archY(X)) put(Y > dY - cell * 1.5 ? '#' : h > 0.5 ? '%' : ':', ASH, Y > dY - cell * 1.5 ? 0.45 : 0.2);
-        else if (aX < 0.95 && Math.abs(Y - archY(X)) < cell * 0.7) put(X < 0 ? '/' : '\\', ASH, 0.45);
-      }
-      // the ronin crossing, on the near side of the crown
-      const RX = -0.38, ru = 0.5 + RX * S / ar;
-      drawRonin(u, v, h, ru, WATER - deckY(RX) * S - 0.003, 0.4 * S, 1);
-    },
-  };
-
-  // ----------------------------------------------------------------- 2 the gate
-  const GROUND = 0.74;
-  const leaves = [];
-  const gate = {
-    home: [0.36, 0.42],
-    pre() {
-      leaves.length = 0;
-      for (let i = 0; i < 46; i++) {
-        const [x, y] = particle(i, 0.05, 0.02);
-        leaves.push([x, y * (GROUND + 0.06) - 0.03, i]);
-      }
-    },
-    cell(u, v, c, r, h) {
-      const S = Math.min(0.48, ar * 0.75);
-      const x = (u - 0.5) * ar / S, y = (GROUND - v) / S, ax = Math.abs(x);
-      if (v < GROUND) {
-        if (!moon(u, v, h, 0.5 + 0.34 * S / ar, GROUND - 1.17 * S, 0.2 * S)) {
-          const tree = GROUND - 0.06 - 0.03 * Math.sin(u * 23) - 0.02 * Math.sin(u * 61);
-          if (v > tree) put(h > 0.6 ? '^' : h > 0.3 ? '*' : '', h > 0.8 ? VERM : MOSS, 0.28);   // far maples
-          else stars(h);
-        }
-      } else {
-        const hw = 0.16 + y * -1.4;          // the stone path widening towards us
-        if (ax < hw && h > 0.35) put(h > 0.7 ? '=' : '_', ASH, 0.18 + 0.1 * -y);
-        else if (h > 0.9) put(h > 0.96 ? '*' : ',', h > 0.95 ? VERM : BLOSSOM, 0.4);   // fallen leaves
-        else if (h > 0.55) put(h > 0.75 ? '"' : ',', MOSS, 0.3 - y * 0.1);
-      }
-      // the torii
-      const lean = ax - 0.3 + y * 0.03;
-      const kas = 0.9 + 0.05 * (x / 0.54) ** 4;
-      if (Math.abs(lean) < 0.04 && y > 0 && y < 0.86) put(lean < -0.01 ? '|' : '#', VERM, lean < -0.01 ? 0.6 : 0.8);   // pillars
-      else if (Math.abs(ax - 0.3) < 0.065 && y > -0.01 && y < 0.04) put('=', ASH, 0.6);                               // their stone feet
-      if (y > 0.65 && y < 0.71 && ax < 0.42) put('=', VERM, 0.85);                                                    // nuki
-      else if (y >= 0.71 && y < 0.84 && ax < 0.03) put('|', VERM, 0.8);                                               // centre strut
-      else if (y >= 0.84 && y < 0.88 && ax < 0.46) put('=', VERM, 0.85);                                              // shimaki
-      else if (ax < 0.54 && y > kas - 0.01 && y < kas + 0.06) put(y > kas + 0.035 ? '=' : '#', y > kas + 0.035 ? BONE : VERM, y > kas + 0.035 ? 0.75 : 0.9);   // kasagi, moonlit on top
-      // the ronin's small figure on the path, walking up to it
-      drawRonin(u, v, h, 0.5 - 0.1 * S / ar, GROUND + 0.012, 0.3 * S, 1, 0.9);
-    },
-    post() {
-      for (const [x, y, i] of leaves) {
-        const spin = Math.floor(t * 3 + i) % 4, col = i % 3 === 0 ? BLOSSOM : i % 3 === 1 ? VERM : AMBER;
-        g.fillStyle = rgba(col, 0.55 + 0.35 * hash(i, 6));
-        g.fillText('*+x*'[spin], x * W, y * H);
-      }
-    },
-  };
-
-  // --------------------------------------------------------------- 3 the market
-  const STREET = 0.78;
-  const LANTERNS = [-0.38, 0.38];
-  const market = {
-    home: [0.5, 0.32],
-    cell(u, v, c, r, h) {
-      const S = Math.min(0.5, ar * 0.55);
-      const x = (u - 0.5) * ar / S, y = (STREET - v) / S, ax = Math.abs(x);
-      // lantern light: distance to the nearest lantern (lantern centres at y 0.36)
-      let lg = 0;
-      for (const lx of LANTERNS) lg = Math.max(lg, Math.exp(-((x - lx) ** 2 + (y - 0.36) ** 2) * 9));
-      const flick = 0.9 + 0.1 * Math.sin(t * 7 + x * 3);
-      if (v < STREET) {
-        // far rooftops with a few lit windows
-        const roof = 0.42 + 0.05 * Math.sin(Math.floor(u * 9) * 2.3) + 0.02 * Math.sin(u * 40);
-        if (v > roof) {
-          if (Math.abs(v - roof) * rows < 0.9) put(h > 0.5 ? '^' : '_', ASH, 0.25);
-          else if (c % 6 < 2 && r % 4 === 1 && hash(Math.floor(c / 6), Math.floor(r / 4)) > 0.72) put('#', AMBER, 0.32);
-          else if (h > 0.75) put('.', HAZE, 0.9);
-        }
-      } else {
-        // the wet street: stones, the lanterns' reflections, splashes
-        const d = v - STREET;
-        if (h > 0.8) put(h > 0.9 ? '=' : '_', ASH, 0.14);
-        for (const lx of LANTERNS) if (Math.abs(x - lx + 0.01 * Math.sin(r * 2 + t * 4)) < 0.05 && hash(c, r + Math.floor(t * 6)) > 0.3) put(h > 0.5 ? '|' : '-', AMBER, 0.5 * Math.exp(-d * 6));
-        if (ax < 0.56 && d < 0.6 * S && Math.floor((x + 0.56) * 8) % 2 === 0 && h > 0.6) put('-', VERM, 0.2 * Math.exp(-d * 8));
-        const sh = hash(c, r + Math.floor(t * 9));
-        if (sh > 0.975) put(sh > 0.99 ? 'o' : '.', MOON, 0.4);
-      }
-      // rain everywhere except under the roof: short streaks falling fast
-      const under = ax < 0.6 && y > 0 && y < 0.64;
-      if (!under) {
-        const cc = c + Math.floor(r * 0.25), sp = 26 * (0.8 + 0.4 * hash(cc, 5));
-        const q = Math.floor((r - t * sp) / 3);
-        if (hash(cc, q) > 0.9 && v < STREET + 0.01) put(fract((r - t * sp) / 3) < 0.4 ? "'" : '|', lg > 0.15 ? AMBER : MOON, 0.18 + lg * 0.5);
-      } else if (lg > 0.12 && !O.ch && h > 0.45) put('.', AMBER, lg * 0.45 * flick);   // warm air under the awning
-      // the stall
-      if (Math.abs(ax - 0.5) < 0.025 && y > 0 && y < 0.64) put('|', ASH, 0.55);                                     // posts
-      if (y > 0.18 && y < 0.24 && ax < 0.52) put('=', ASH, 0.6 + lg * 0.3);                                         // counter
-      else if (y >= 0.24 && y < 0.3 && ax < 0.44 && hash(c, 3) > 0.25) { const k = hash(c, 8); put(k > 0.6 ? 'o' : k > 0.3 ? 'O' : '@', k > 0.66 ? AMBER : k > 0.33 ? MOSS : VERM, 0.6 + lg * 0.3); }   // goods
-      else if (y > 0 && y <= 0.18 && ax < 0.48 && h > 0.6) put(h > 0.8 ? '#' : ':', ASH, 0.18);                      // under the counter
-      if (y > 0.64 && y < 0.82 && ax < 0.62 - (y - 0.64) * 1.4) {                                                  // the roof
-        const edge = ax > 0.6 - (y - 0.64) * 1.4 - 0.04;
-        put(edge ? (x < 0 ? '/' : '\\') : h > 0.5 ? '%' : '#', edge ? BONE : ASH, edge ? 0.6 : 0.3);
-      }
-      const sway = 0.012 * Math.sin(t * 1.4);
-      if (y > 0.5 - 0.02 * Math.cos(x * 22 + t) && y <= 0.64 && ax < 0.57) {                                       // the striped awning
-        const st = Math.floor((x + sway * (0.64 - y) * 8 + 0.57) * 9) % 2 === 0;
-        put(y < 0.53 ? (st ? 'v' : 'w') : '|', st ? VERM : BONE, st ? 0.85 : 0.55);
-      }
-      // hanging lanterns
-      for (const lx of LANTERNS) {
-        const dx = (x - lx - sway) / 0.075, dy = (y - 0.35) / 0.1;
-        if (Math.abs(x - lx - sway * 0.5) < 0.012 && y > 0.45 && y < 0.5) put('|', ASH, 0.5);
-        else if (dx * dx + dy * dy < 1) put(Math.abs(dy) > 0.7 ? '=' : h > 0.5 ? '#' : '0', Math.abs(dy) > 0.7 ? ASH : AMBER, (Math.abs(dy) > 0.7 ? 0.55 : 0.95) * flick);
-      }
-      // the ronin waits at the stall's edge, out in the rain
-      drawRonin(u, v, h, 0.5 - 0.72 * S / ar, STREET + 0.003, 0.6 * S, 1);
-    },
-  };
-
-  // ------------------------------------------------------------------ 4 the pond
-  const PV = 0.58;   // the pond's far edge
-  const pTop = (u) => 0.3 + 0.06 * Math.sin(u * 6 + 2) + 0.03 * Math.sin(u * 19) + Math.max(0, u - 0.42) * 0.5;
-  const PADS = [[0.2, 0.74, 0.05], [0.33, 0.86, 0.06], [0.82, 0.7, 0.04], [0.12, 0.92, 0.07], [0.46, 0.66, 0.03]];
-  function heron(dx, dy) {   // 0,0 at the standing foot, height 1 = top of head
-    if (Math.abs(dx - 0.01) < 0.014 && dy > 0 && dy < 0.44) return 'leg';
-    if (dy > 0.3 && dy < 0.42 && Math.abs(dx - (-0.02 - (dy - 0.3) * 0.6)) < 0.014) return 'leg';   // the other, tucked up
-    const ex = (dx + 0.03 - (dy - 0.52) * 0.5) / 0.2, ey = (dy - 0.52) / 0.11;
-    if (ex * ex + ey * ey < 1) return ex < -0.5 ? 'tail' : ey > 0.3 ? 'back' : 'body';
-    if (dy > 0.56 && dy < 0.86) { const nx = 0.1 + 0.045 * Math.sin((dy - 0.56) / 0.3 * Math.PI * 1.6); if (Math.abs(dx - nx) < 0.045) return 'neck'; }
-    if (Math.hypot(dx - 0.09, (dy - 0.89) * 1.2) < 0.05) return 'head';
-    if (dx > 0.12 && dx < 0.32 && Math.abs(dy - (0.9 - (dx - 0.12) * 0.25)) < 0.016) return 'beak';
-    if (dx < 0.06 && dx > -0.1 && Math.abs(dy - (0.92 + dx * 0.25)) < 0.01) return 'plume';
-    return null;
+  // the build value 0..1: whole stages for steps passed, plus the current
+  // step's share of __loadP (or, where a step reports no progress, a slow
+  // creep that never finishes it)
+  function buildValue(P, now) {
+    if (doneAt) return 1;
+    const at = STEPS.at, k = stepIdx, n = STEPS.list.length;
+    const a = at[k], b = k + 1 < n ? at[k + 1] : 1;
+    const local = b > a ? Math.min(1, Math.max(0, (P - a) / (b - a))) : 0;
+    const creep = 0.85 * (1 - Math.exp(-(now - stepT0) / 4000));
+    const l = Math.max(local, k === n - 1 || b <= a ? creep : 0);
+    typed = l;
+    // the valley's fetch step builds nothing; its four steps after are the four stages
+    const off = RUNE ? 0 : 1, stage = k - off;
+    return stage < 0 ? 0 : Math.min(1, (stage + Math.min(0.98, l)) / 4);
   }
-  const HERON_GLYPH = { leg: ['|', ASH, 0.6], tail: ['<', BONE, 0.6], back: ['~', BONE, 0.85], body: ['%', BONE, 0.7], neck: ['(', BONE, 0.75], head: ['@', BONE, 0.9], beak: ['-', AMBER, 0.9], plume: ['~', ASH, 0.6] };
-  const pond = {
-    home: [0.42, 0.3],
-    cell(u, v, c, r, h) {
-      const top = pTop(u), FU = 0.2, fx = (u - FU) / 0.022;
-      if (v < top) { if (!moon(u, v, h, 0.84, 0.14, 0.055)) stars(h); }
-      else if (v < PV) {
-        if (Math.abs(fx) < 1) {
-          const q = Math.floor((v - t * 0.6) * rows * 0.5 + hash(c, 3) * 50), hq = hash(c, q);
-          put(hq < 0.35 ? '|' : hq < 0.6 ? ':' : "'", TEAL, (1 - fx * fx * 0.6) * (0.5 + 0.4 * hash(q, c)));
-        } else if (Math.abs(v - top) * rows < 0.9) put('_', ASH, 0.45);
-        else if (u > 0.45 && v - top < 0.07 && h > 0.5) put(h > 0.8 ? '*' : h > 0.65 ? '^' : '"', MOSS, 0.32);   // the far bank's shrubs
-        else if (h > 0.75) put(h > 0.9 ? ';' : '.', ASH, 0.14);
-      } else {
-        const dv = v - PV;
-        if (Math.abs(fx) < 2 && dv < 0.03) { const hq = hash(c + Math.floor(t * 8), r); put(hq < 0.4 ? 'o' : hq < 0.7 ? '~' : '', BONE, 0.6); }
-        else {
-          const wv = Math.sin(u * 30 + t * 0.9 + Math.sin(v * 25)) + Math.sin(u * 11 - t * 0.5 + v * 40);
-          if (wv > 1.3 || h > 0.93) put(wv > 1.6 ? '~' : '-', TEAL, 0.14 + 0.2 * Math.exp(-dv * 5));
-          if (Math.abs((u - FU) * ar) < 0.03 && h > 0.55) put('|', TEAL, 0.35 * Math.exp(-dv * 6));   // the fall's reflection
-        }
-        for (const [pu, pv, pr] of PADS) {
-          const dx = (u - pu) * ar / pr, dy = (v - pv) / (pr * 0.4);
-          if (dx * dx + dy * dy < 1) put(Math.abs(dx) > 0.75 ? (dx < 0 ? '(' : ')') : '=', MOSS, 0.6);
-          else if (pr > 0.05 && Math.hypot(dx, dy) < 1.2 && dy < -0.8 && Math.abs(dx) < 0.25) put('*', BLOSSOM, 0.8);   // a lotus on the larger pads
-        }
-      }
-      // the heron, standing in the shallows, and its rippled reflection
-      const hu = 0.62, hv = 0.76, hh = Math.min(0.32, ar * 0.42);
-      const hx = (u - hu) * ar / hh, hy = (hv - v) / hh;
-      let part = hy > 0 && hy < 1 && Math.abs(hx) < 0.35 ? heron(hx, hy) : null;
-      if (part) { const [ch, col, a] = HERON_GLYPH[part]; put(ch, col, a); }
-      else if (hy < 0 && hy > -0.7) {
-        part = heron(hx + 0.02 * Math.sin(r * 1.7 + t * 2.5), -hy);
-        if (part && h > 0.25) put(part === 'beak' ? '-' : '~', part === 'beak' ? AMBER : BONE, 0.22 + hy * 0.2);
-      }
-      const rd = Math.hypot(hx * 0.8, hy * 4.5);   // rings spreading round his foot
-      for (let k = 0; k < 2; k++) { const R = fract(t * 0.25 + k * 0.5) * 0.55 + 0.05; if (!part && Math.abs(rd - R) < 0.025 && hy < 0.05) put('~', BONE, 0.45 * (1 - R / 0.6)); }
-      // reeds in the near corners, swaying
-      const rc = u < 0.12 ? (0.12 - u) / 0.12 : u > 0.86 ? (u - 0.86) / 0.14 : 0;
-      if (rc > 0 && c % 2 === 0) {
-        const tip = 1 - (0.07 + 0.16 * hash(c, 11)) * (0.4 + rc);
-        if (v > tip) put(v - tip < 0.02 ? (Math.sin(t * 1.2 + c) > 0 ? '/' : '\\') : '|', v - tip < 0.02 ? ASH : MOSS, 0.45);
-      }
-    },
-  };
 
-  // ----------------------------------------------------------------- 5 the stone
-  const HOR = 0.55;
-  const flies = [];
-  const stone = {
-    home: [0.36, 0.4],
-    pre() {
-      flies.length = 0;
-      for (let i = 0; i < 24; i++) {
-        const x = 0.05 + 0.9 * hash(i, 1) + 0.04 * Math.sin(t * 0.4 * (0.6 + hash(i, 2)) + i);
-        const y = HOR - 0.05 + 0.33 * hash(i, 3) + 0.03 * Math.sin(t * 0.55 * (0.6 + hash(i, 4)) + i * 2);
-        flies.push([x, y, Math.max(0, Math.sin(t * 1.4 * (0.5 + hash(i, 5)) + i * 3)) ** 3]);
-      }
-    },
-    cell(u, v, c, r, h) {
-      const S = Math.min(0.5, ar * 0.8), SU = 0.5, SV = 0.74;
-      const x = (u - SU) * ar / S, y = (SV - v) / S, ax = Math.abs(x);
-      const sun = Math.exp(-(((u - 0.74) * ar) ** 2 * 6 + (v - HOR) ** 2 * 30));   // the sun just gone below the hills
-      if (v < HOR) {
-        const hill = HOR - 0.03 - 0.035 * Math.sin(u * 4 + 0.5) - 0.015 * Math.sin(u * 15);
-        const k = smooth(0.15, HOR, v);   // nearer the horizon, warmer and denser
-        if (v > hill) put(Math.abs(v - hill) * rows < 0.9 ? '^' : h > 0.5 ? '#' : '.', Math.abs(v - hill) * rows < 0.9 ? DUSK : HAZE, Math.abs(v - hill) * rows < 0.9 ? 0.35 + sun * 0.5 : 0.9);
-        else {
-          const band = Math.sin(u * 9 + v * 70 + Math.sin(u * 3) * 2 + t * 0.05);
-          if (band > 1.4 - k * 0.9 && h > 0.25) put(band > 0.8 ? '-' : '_', k > 0.7 ? (sun > 0.3 ? AMBER : DUSK) : k > 0.35 ? VERM : HAZE, 0.12 + k * 0.35 + sun * 0.4);
-          else if (k < 0.4) stars(h, 0.15);
-          else if (sun > 0.12 && h > 0.6) put('.', AMBER, sun * 0.5);
-        }
-      } else {
-        // grass, thicker and taller towards us, leaning in the breeze
-        const d = (v - HOR) / (1 - HOR);
-        if (h > 0.68 - d * 0.32) {
-          const lean = Math.sin(t * 0.8 + u * 6 + r * 0.2);
-          put(d > 0.5 ? (lean > 0.3 ? '/' : lean < -0.3 ? '\\' : '|') : h > 0.85 ? '"' : ',', MOSS, 0.2 + d * 0.35);
-        }
-      }
-      // the stone: a low boulder, lit warm on the sunset side
-      const bt = 0.22 * Math.sqrt(Math.max(0, 1 - (x / 0.34) ** 2)) + 0.015 * Math.sin(x * 25);
-      if (ax < 0.34 && y > -0.02 && y < bt) {
-        const edge = y > bt - 0.03 || ax > 0.31;
-        put(edge ? (x > 0.05 ? '\\' : x < -0.05 ? '/' : '_') : h > 0.6 ? '#' : h > 0.3 ? '%' : '@', edge && x > 0 ? DUSK : ASH, edge ? 0.6 : 0.3 + Math.max(0, x) * 0.6);
-      }
-      // the sword: blade up out of the stone, guard, cord-wrapped grip, pommel
-      const glint = 0.2 + fract(t * 0.22) * 0.5;
-      if (ax < 0.017 && y >= bt - 0.02 && y < 0.62) put(Math.abs(y - glint) < 0.02 ? '+' : '|', Math.abs(y - glint) < 0.02 ? GOLD : BONE, Math.abs(y - glint) < 0.02 ? 1 : 0.8);
-      else if (y >= 0.62 && y < 0.655 && ax < 0.1) put('=', GOLD, 0.85);
-      else if (y >= 0.655 && y < 0.8 && ax < 0.022) put(r % 2 ? 'X' : '#', VERM, 0.8);
-      else if (y >= 0.8 && y < 0.84 && ax < 0.03) put('o', GOLD, 0.9);
-    },
-    post() {
-      for (const [x, y, b] of flies) {
-        if (b < 0.05) continue;
-        const px = x * W, py = y * H;
-        if (b > 0.3) { const gl = g.createRadialGradient(px, py, 0, px, py, 12); gl.addColorStop(0, rgba(GOLD, 0.4 * b)); gl.addColorStop(1, rgba(GOLD, 0)); g.fillStyle = gl; g.fillRect(px - 12, py - 12, 24, 24); }
-        g.fillStyle = rgba(GOLD, 0.3 + 0.7 * b); g.fillText(b > 0.5 ? '*' : '.', px, py);
-      }
-    },
-  };
-
-  // ------------------------------------------------------------- 6 the Mere
-  // Runemere: a still lake under the stars, a ridge of hills, Beacon Keep on
-  // the right with its flame, the Waystone Arch on the far shore with its
-  // runes breathing amber, a ring of lantern points, and the ronin on the near
-  // shore looking out. Everything doubles in the water.
-  const MERE = 0.5;                                   // the waterline (high, so the gate pass sits on open water)
-  const ridge = (u) => 0.34 + 0.05 * Math.sin(u * 5.3 + 1.1) + 0.03 * Math.sin(u * 13.7) + 0.015 * Math.sin(u * 31);
-  const ARCH = { u: 0.42, w: 0.055, h: 0.16 };        // centre, half width, height (screen units)
-  const KEEP = { u: 0.8, w: 0.018, h: 0.13 };
-  // dry land and things above the water, by (u, v); null if nothing there
-  function mereLand(u, v, h, c, r) {
-    if (v > ridge(u)) {                               // the hills, near-black, with faint dash glyphs
-      if (Math.abs(v - ridge(u)) * rows < 0.9) { const s = ridge(u + 0.01) - ridge(u - 0.01); put(s > 0.003 ? '\\' : s < -0.003 ? '/' : '_', ASH, 0.4); return true; }
-      if (h > 0.8) { put(h > 0.94 ? '-' : '.', ASH, 0.1 + 0.06 * (v - 0.34) * 6); return true; }
-      return true;                                    // (blocks the stars)
-    }
-    return false;
-  }
-  function mereThings(u, v, h, c, r, inWater) {
-    const dim = inWater ? 0.45 : 1;
-    // the arch: two piers and a lintel with runes, standing on the waterline
-    const ax = (u - ARCH.u) * ar, ay = MERE - v, W = ARCH.w * ar;
-    if (ay > 0 && ay < ARCH.h) {
-      const pier = Math.abs(Math.abs(ax) - W * 0.8) < W * 0.16 && ay < ARCH.h * 0.82;
-      const lintel = Math.abs(ax) < W * 1.15 && ay > ARCH.h * 0.8;
-      if (lintel) {
-        const rune = ay > ARCH.h * 0.84 && ay < ARCH.h * 0.95 && Math.abs(ax) < W * 0.95;
-        if (rune) { const g = 0.55 + 0.45 * Math.sin(t * 1.4 + c * 0.7) ** 2; put('YRNMXI'[c % 6], AMBER, g * dim); }   // (rune-like letters the mono font has)
-        else put(h > 0.5 ? '=' : '#', BONE, 0.6 * dim);
-        return true;
-      }
-      if (pier) { put(h > 0.5 ? '#' : '%', ASH, 0.55 * dim); return true; }
-      // a soft amber glow through the opening
-      const gl = Math.exp(-((ax / W) ** 2 + ((ay - ARCH.h * 0.5) / ARCH.h) ** 2) * 2.2) * 0.3;
-      if (gl > 0.06 && h > 0.6) { put('.', AMBER, gl * dim); return true; }
-    }
-    // the keep on the ridge, its flame on top
-    const kv = ridge(KEEP.u), kx = (u - KEEP.u) * ar, ky = kv - v + 0.01;
-    if (!inWater && Math.abs(kx) < KEEP.w * ar && ky > 0 && ky < KEEP.h) { put(Math.abs(kx) > KEEP.w * ar * 0.6 ? '|' : h > 0.5 ? '#' : ':', ASH, 0.5); if (ky > KEEP.h * 0.6 && ky < KEEP.h * 0.68 && Math.abs(kx) < KEEP.w * ar * 0.3) put('o', AMBER, 0.7); return true; }
-    if (!inWater && Math.abs(kx) < KEEP.w * ar * 1.4 && ky >= KEEP.h && ky < KEEP.h + 0.035) { put('^', AMBER, 0.6 + 0.4 * Math.sin(t * 8 + c) ** 2); return true; }
-    // a ring of lantern points along the far shore
-    if (Math.abs(v - (MERE - 0.008)) * rows < 0.6 && u > 0.12 && u < 0.92 && hash(c, 91) > 0.9) { put('*', AMBER, (0.45 + 0.35 * Math.sin(t * 2 + c)) * dim); return true; }
-    return false;
-  }
-  const mere = {
-    home: [0.42, 0.3],
-    cell(u, v, c, r, h) {
-      if (v < MERE) {
-        if (mereThings(u, v, h, c, r, false)) return;
-        if (mereLand(u, v, h, c, r)) return;
-        stars(h);
-        return;
-      }
-      // the water: a mirror of everything above, broken by slow ripples
-      const dv = v - MERE;
-      const wob = Math.sin(v * 140 + t * 1.2) * 0.004 * Math.min(1, dv * 8);
-      const mv = MERE - dv * 1.05;
-      O.ch = '';
-      mereThings(u + wob, mv, h, c, r, true);
-      if (!O.ch && mv > ridge(u)) { if (h > 0.9) put('-', ASH, 0.07); }
-      if (!O.ch) {
-        const wv = Math.sin(u * 46 + t * 0.9 + Math.sin(v * 33)) + Math.sin(u * 15 - t * 0.5 + v * 60);
-        if (wv > 1.25 || h > 0.93) put(wv > 1.6 ? '~' : '-', TEAL, 0.1 + 0.22 * Math.exp(-dv * 4));
-      } else if (Math.sin(v * 90 - t * 2 + u * 20) > 0.6) O.a *= 0.4;   // ripples break the reflection
-      // the near shore and the ronin on it, looking out over the water
-      const shore = (u < 0.3 ? 0.64 : 0.97) + 0.015 * Math.sin(u * 9);   // a spit of shore on the left, above the gate pass
-      if (v > shore) { put(h > 0.6 ? ',' : h > 0.4 ? '.' : '', MOSS, 0.35); }
-      drawRonin(u, v, h, 0.16, 0.645, 0.17, 1);
-    },
-  };
-
-  const scene = [falls, bridge, gate, market, pond, stone, mere][pick];
-
-  const msgEl = root.querySelector('.msg');
-  let lastMsg = '', t0 = performance.now(), prev = t0, shown = 0, lastDraw = 0, lastLine = '';
-
+  // ------------------------------------------------------------ the frame
+  let t0 = performance.now(), prev = t0, lastDraw = 0, shownB = 0, shownP = 0, frameNo = 0;
+  let lastMsg = '', lastFr = '', lastGc = '';
+  const L = [-0.45, -0.55, 0.7];   // the light, from the upper left in front
   function frame(now) {
-    if (!document.body.contains(root)) return;        // main.js removed the loader
-    if (!still) requestAnimationFrame(frame); else setTimeout(() => requestAnimationFrame(frame), 400);
-    if (!still && now - lastDraw < 32) return;         // about 30 fps is plenty for glyphs
-    lastDraw = now;
-    const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
-    t = still ? 0 : (now - t0) / 1000;
-    ar = W / H;
-    const P = Math.min(1, window.__loadP || 0);
-    shown += (P - shown) * Math.min(1, dt * 4 + (still ? 1 : 0));
-    if (msgEl && window.__loadMsg && window.__loadMsg !== lastMsg) { lastMsg = window.__loadMsg; msgEl.textContent = lastMsg; const n = STEPS.indexOf(lastMsg); if (n >= 0) writeStep(n); }
+    if (!document.body.contains(root)) return;          // main.js removed the loader
+    if (still) setTimeout(() => requestAnimationFrame(frame), 250); else requestAnimationFrame(frame);
+    if (!still && now - lastDraw < 31) return;          // about 30 fps
+    lastDraw = now; frameNo++;
+    const dt = Math.max(0, Math.min(0.05, (now - prev) / 1000)); prev = now;
+    const t = (now - t0) / 1000;
 
-    // progress line: # done, a leading =, - to go
-    const k = Math.round(shown * N_LINE);
-    const ln = '#'.repeat(k) + (k < N_LINE ? '=' : '') + '-'.repeat(Math.max(0, N_LINE - k - 1));
-    if (ln !== lastLine) { lastLine = ln; line.innerHTML = `<b>${ln.slice(0, k)}</b>${ln.slice(k)}`; }
+    // the step, from main.js
+    const m = window.__loadMsg;
+    if (m && m !== lastMsg) {
+      lastMsg = m;
+      if (msgEl) msgEl.textContent = m;
+      const n = STEPS.list.findIndex((s) => s[0] === m);
+      if (n >= 0 && n !== stepIdx) { stepIdx = n; stepT0 = now; renderHead(); }
+    }
+    const P = Math.min(1, doneAt ? 1 : window.__loadP || 0);
+    const B = buildValue(P, now);
+    if (still) { shownB = Math.floor(B * 8 + 1e-6) / 8; shownP = Math.floor(P * 8 + 1e-6) / 8; if (doneAt) shownB = shownP = 1; }
+    else { shownB += (B - shownB) * Math.min(1, dt * (doneAt ? 10 : 2.5)); shownP += (P - shownP) * Math.min(1, dt * 3); }
+    renderCode(false);
 
-    // the mote: follows the pointer, or wanders a lazy figure-eight round the scene's home
+    // the object's pose: a slow turn, in perspective
+    const yaw = still ? -0.4 : -0.35 + 0.55 * Math.sin(t * 0.28), pitch = shape.pitch || 0.15;
+    const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), DZ = 3.4;
+    // project every target, with its light
+    for (let i = 0; i < N; i++) {
+      const x = TX[i], y = TY[i], z = TZ[i];
+      const x1 = x * cyw + z * syw, z1 = -x * syw + z * cyw;
+      const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+      const s = DZ / (DZ - z2);
+      SX[i] = cxS + x1 * s * RS; SY[i] = cyS + y2 * s * RS; SS[i] = s;
+      const nx = NX[i], ny = NY[i], nz = NZ[i];
+      const nx1 = nx * cyw + nz * syw, nz1 = -nx * syw + nz * cyw;
+      const ny2 = ny * cp - nz1 * sp, nz2 = ny * sp + nz1 * cp;
+      let b = 0.22 + 0.78 * Math.max(0, nx1 * L[0] + ny2 * L[1] + nz2 * L[2]);
+      if (nz2 < 0) b *= 0.55;
+      LV[i] = b > 0.72 ? 3 : b > 0.48 ? 2 : b > 0.3 ? 1 : 0;
+    }
+
+    // the pixie: follows the pointer, or wanders round the object
     pt.seen -= dt;
-    const [hx, hy] = scene.home;
-    const tx = pt.seen > 0 ? pt.x + 0.02 : hx + 0.14 * Math.sin(t * 0.45), ty = pt.seen > 0 ? pt.y - 0.03 : hy + 0.07 * Math.sin(t * 0.9);
+    const tx = pt.seen > 0 ? pt.x : cxS + RS * 0.9 * Math.sin(t * 0.4), ty = pt.seen > 0 ? pt.y - 8 : cyS + RS * 0.5 * Math.sin(t * 0.8);
     mote.vx += ((tx - mote.x) * 9 - mote.vx * 4.5) * dt; mote.vy += ((ty - mote.y) * 9 - mote.vy * 4.5) * dt;
     mote.x += mote.vx * dt; mote.y += mote.vy * dt;
-    if (!still && Math.random() < 0.35) sparks.push({ x: mote.x, y: mote.y, vx: (Math.random() - 0.5) * 0.03 - mote.vx * 0.1, vy: 0.03 + Math.random() * 0.04, life: 0.8, ch: '.' });
-    for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 0.06 * dt; s.life -= dt * 0.9; }
-    while (sparks.length && sparks[0].life <= 0) sparks.shift();
-    if (sparks.length > 240) sparks.splice(0, sparks.length - 240);
 
-    g.fillStyle = INK; g.fillRect(0, 0, W, H);
-    if (scene.pre) scene.pre();
-    for (let r = 0; r < rows; r++) {
-      const v = (r + 0.5) / rows;
-      for (let c = 0; c < cols; c++) {
-        const u = (c + 0.5) / cols;
-        O.ch = ''; O.col = null; O.a = 0;
-        scene.cell(u, v, c, r, hash(c, r));
-        if (O.ch && O.col && O.a > 0.02) { g.fillStyle = rgba(O.col, Math.min(1, O.a)); g.fillText(O.ch, c * CW + CW / 2, r * CH + CH / 2); }
+    let settled = 0;
+    if (still) {
+      for (let i = 0; i < N; i++) { X[i] = SX[i]; Y[i] = SY[i]; if (CALL[i] < shownB) settled++; }
+    } else {
+      const F = 1 / (RS * 0.45), CA = RS * 0.4, fin = !!doneAt, MR = 70, MR2 = MR * MR;
+      const head = (shownB * 4 % 1) * TAU - Math.PI / 2;
+      for (let i = 0; i < N; i++) {
+        let x = X[i], y = Y[i], vx = VX[i], vy = VY[i], ax, ay;
+        const a1 = x * F + t * 0.31, b1 = y * F - t * 0.23, c1 = (x + y) * F * 0.7 + t * 0.47;
+        const cc = Math.cos(c1);
+        const cvx = (-Math.sin(a1) * Math.sin(b1) + 0.5 * cc) * CA, cvy = -(Math.cos(a1) * Math.cos(b1) + 0.5 * cc) * CA;
+        const called = CALL[i] < shownB;
+        if (called && !ON[i]) { ON[i] = 1; OX[i] = x - SX[i]; OY[i] = y - SY[i]; }
+        else if (!called && ON[i]) ON[i] = 0;
+        if (called) {
+          const ox = OX[i], oy = OY[i], d = Math.hypot(ox, oy);
+          const k = fin ? 40 : 9, damp = fin ? 11 : 4.2, sw = 2.2 * Math.min(1, d / RS), fade = Math.min(1, d / (RS * 0.25));
+          ax = -ox * k - vx * damp + oy * sw + cvx * fade * 1.5;
+          ay = -oy * k - vy * damp - ox * sw + cvy * fade * 1.5;
+          if (d < 1.5) settled++;
+        } else {
+          const dx = x - cxS, dy = (y - cyS) / sq, r = Math.hypot(dx, dy) + 1e-3;
+          let near = ((Math.atan2(dy, dx) - head) % TAU + TAU) % TAU;
+          near = Math.exp(-near * 1.1);
+          // slower and tighter just ahead of the build head, so the swarm bunches up and brightens there, thinning out behind
+          const rr = RS * (1 + (ORB[i] - 1) * (1 - 0.7 * near)) * (1 - 0.15 * near), v = SPD[i] * RS * (1.25 - 0.95 * near);
+          const dvx = -dy / r * v + dx / r * (rr - r) * 1.4 + cvx;
+          const dvy = (dx / r * v + dy / r * (rr - r) * 1.4) * sq + cvy;
+          ax = (dvx - vx) * 1.8; ay = (dvy - vy) * 1.8;
+          LV[i] = near > 0.6 ? 3 : near > 0.3 ? 2 : (i & 3) === 0 ? 1 : 0;
+        }
+        vx += ax * dt; vy += ay * dt;
+        if (called) { OX[i] += vx * dt; OY[i] += vy * dt; x = SX[i] + OX[i]; y = SY[i] + OY[i]; } else { x += vx * dt; y += vy * dt; }
+        X[i] = x; Y[i] = y; VX[i] = vx; VY[i] = vy;
       }
+      kick = null;
     }
-    if (scene.post) scene.post();
-    // sparks and the mote, drawn off-grid like the pixie in the world
-    for (const s of sparks) if (s.life > 0) { g.fillStyle = rgba(AMBER, Math.min(1, s.life)); g.fillText(s.ch, s.x * W, s.y * H); }
-    const mx = mote.x * W, my = mote.y * H + Math.sin(t * 2.6) * 3;
-    const glow = g.createRadialGradient(mx, my, 0, mx, my, 16);
-    glow.addColorStop(0, rgba(AMBER, 0.55)); glow.addColorStop(1, rgba(AMBER, 0));
-    g.fillStyle = glow; g.fillRect(mx - 16, my - 16, 32, 32);
-    g.fillStyle = rgba(BONE, 1); g.fillText('*', mx, my);
-    const flap = Math.sin(t * 30) > 0;
-    g.fillStyle = rgba(BONE, 0.7); g.fillText(flap ? '\\' : '(', mx - CW * 0.7, my - 2); g.fillText(flap ? '/' : ')', mx + CW * 0.7, my - 2);
+
+    // the panel's footer: frame N/450 from the progress, the track, settled / total
+    const fr = `frame ${String(1 + Math.floor(shownP * 449)).padStart(3, '0')}/450`;
+    if (fr !== lastFr) {
+      lastFr = fr; elFr.textContent = fr;
+      const n = W < 420 ? 12 : W < 600 ? 18 : 24, k = Math.round(shownP * n);
+      elT.innerHTML = `[<b>${'#'.repeat(k)}</b>${'-'.repeat(n - k)}]`;
+    }
+    const gc = `${settled.toLocaleString('en-US')} / ${N.toLocaleString('en-US')} glyphs`;
+    if (gc !== lastGc) { lastGc = gc; elGc.textContent = gc; }
+
+    // draw: in reduced motion only when something changed
+    if (still) { const key = shownB * 1000 + (doneAt ? 1 : 0); if (key === drawn) return; drawn = key; }
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = INK; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter';
+    if (g2) { g2.globalCompositeOperation = 'source-over'; g2.clearRect(0, 0, W, H); g2.globalCompositeOperation = 'lighter'; }
+    const nG = GLYPHS.length;
+    let ctx = g;
+    for (let i = 0; i < N; i++) {
+      if (i === split) ctx = g2;
+      const called = CALL[i] < shownB;
+      let lv = LV[i], gi = GLY[i], sz = SPR;
+      if (called) {
+        if (!still && OX[i] * OX[i] + OY[i] * OY[i] > 30) { lv = 3; gi = (gi + (frameNo >> 2)) % nG; }
+        else if (!still && ((frameNo + i * 7) % 151) < 2) lv = 3;   // a twinkle
+        sz = SPR * SS[i];
+      } else if (still) { lv = 0; sz = SPR * SS[i] * 0.8; } else sz = SPR * (0.6 + 0.3 * ORB[i] / 1.45);
+      const x = X[i], y = Y[i];
+      if (y < -10 || y > H + 10 || x < -10 || x > W + 10) continue;
+      ctx.drawImage(atlas, gi * cs, (COL[i] * 4 + lv) * cs, cs, cs, x - sz / 2, y - sz / 2, sz, sz);
+    }
+    // the pixie
+    if (!still) {
+      g.globalCompositeOperation = 'lighter';
+      const mx = mote.x, my = mote.y + Math.sin(t * 2.6) * 3;
+      const glow = g.createRadialGradient(mx, my, 0, mx, my, 22);
+      glow.addColorStop(0, 'rgba(255,207,90,0.7)'); glow.addColorStop(0.35, 'rgba(255,178,74,0.25)'); glow.addColorStop(1, 'rgba(255,178,74,0)');
+      g.fillStyle = glow; g.fillRect(mx - 22, my - 22, 44, 44);
+      g.drawImage(atlas, (GLYPHS.indexOf('*') >= 0 ? GLYPHS.indexOf('*') : 0) * cs, (4 * 4 + 3) * cs, cs, cs, mx - 7, my - 7, 14, 14);
+    }
   }
   requestAnimationFrame(frame);
 })();
