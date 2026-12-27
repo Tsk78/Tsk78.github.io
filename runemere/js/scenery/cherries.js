@@ -274,7 +274,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   }
   const out = [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Cc = new THREE.Color();
-  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 18 : 34, mobile ? 0.95 : 0.85, rr) }; });
+  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 16 : 26, mobile ? 1.0 : 0.95, rr) }; });
   const crownMat = bloomMaterial(look, { lit: look.bl, shade: look.bs });
   const barkMat = barkMaterial(look);
   barkMat.name = 'cherry-bark';
