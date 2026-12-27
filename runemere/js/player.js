@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Knight3D, CLIP } from '../../js/knight.js';
-import { stanceRonin, updateRonin } from '../../js/ronin.js';
+import { stanceRonin, updateRonin, Sash, RM as RONIN_MAT } from '../../js/ronin.js';
 
 const WALK = 2.0, RUN = 5.0, FAST = 7.5;   // m/s (plan free roam: walk 5, run 9; the rig's stride reads best a little slower)
 // ground speed of each locomotion clip at 1x on this rig (m/s, measured on the main site)
@@ -23,17 +23,19 @@ const angleLerp = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 const _wind = new THREE.Vector3();
 
 // Runemere's ronin wears the reference's colours (docs/plans/runemere-dusk-look):
-// a bright blue kimono and hakama, a straw-yellow kasa, white armour laced in
-// red, the red scarf and cords. Glyph sets follow (js/ronin.js KIND): the
-// plate prints - = # rows instead of 0 8 & digits, like laced scales.
-// [colour, emissive, glyph kind or null to keep]
+// navy-blue lacquered armour printed with small pale stitch glyphs, a royal
+// blue hakama, a woven straw kasa (tan, not yellow), a red waist band, and a
+// big red scarf knotted at the neck with its tails down his back. Glyph sets
+// follow (js/ronin.js KIND): the plate prints - = # rows instead of 0 8 &
+// digits, like laced scales, in a pale ink (main.js heroGlyphs reads `ink`).
+// [colour, emissive, glyph kind or null to keep, ink (main.js uSgInk) or undefined]
 const HERO_COLOURS = {
-  kasa: [0xffcc60, 0x6a4810, null],
-  steel: [0xe6e0d2, 0x3a3834, 6], lacquerPlate: [0xe6e0d2, 0x3a3834, 6], lacquer: [0xd8d2c4, 0x363430, 6], iron: [0xd8d0c0, 0x302e2a, 6],
+  kasa: [0xb48a48, 0x2a1c08, null],
+  steel: [0x24346e, 0x080c22, 6, -0.35], lacquerPlate: [0x22326a, 0x080c22, 6, -0.35], lacquer: [0x1e2c60, 0x070a1e, 6, -0.35], iron: [0x283872, 0x080c22, 6, -0.35],
   engrave: [0xc8362a, 0x4a0e08, 6],
-  trim: [0x1c2a66, 0x070c2a, null],
-  chain: [0x2a4cb8, 0x0c1a50, 5], mail: [0x203c96, 0x0a1644, 5],
-  hakama: [0x2c50c4, 0x0e1c58, 5], hakamaLeg: [0x2448b0, 0x0c1a50, 5],
+  trim: [0x3a5ab0, 0x0c1640, null, -0.2],
+  chain: [0x2a46a8, 0x0c1a50, 5, 0.1], mail: [0x203c96, 0x0a1644, 5, 0.1],
+  hakama: [0x2a4cbc, 0x0e1c58, 5, 0.55], hakamaLeg: [0x2646b0, 0x0c1a50, 5, 0.55],
 };
 function dressColours(root) {
   const seen = new Set();
@@ -46,7 +48,37 @@ function dressColours(root) {
       if (!c) continue;
       x.color.setHex(c[0]); if (x.emissive) x.emissive.setHex(c[1]);
       if (c[2] !== null) x.userData.sgKind = c[2];
+      if (c[3] !== undefined) x.userData.rmInk = c[3];
     }
+  });
+}
+
+// the red scarf (the reference): a thick roll round the neck and two tails
+// hung from a knot at the back of the neck, simulated like the hip sash
+function addScarf(k) {
+  const neck = k.bone('Pescoco');
+  if (!neck) return null;
+  // deep red cloth printed in its own red ink, so it reads as one accent from behind
+  const mat = RONIN_MAT.sash.clone(); mat.name = 'scarf'; mat.color.setHex(0xc41e18); mat.emissive.setHex(0x3a0604); mat.userData.sgKind = 5; mat.userData.rmInk = 0.95;
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.04, 6, 16), mat);
+  roll.geometry.rotateX(Math.PI / 2);
+  roll.scale.set(1.05, 1, 1.12);
+  k.attach('Pescoco', roll, { y: 0.0, fwd: -0.005, faceFwd: true });
+  roll.userData.fine = true;
+  const tails = [new Sash(12, 0.13, 0.58, mat, 0.6), new Sash(10, 0.11, 0.44, mat, 2.7)];
+  for (const t of tails) { t.mesh.userData.fine = true; k.extras.add(t.mesh); }
+  return { neck, tails, frame: k.frame(neck), chest: k.bone('Peito') };
+}
+const _pin = new THREE.Vector3(), _side = new THREE.Vector3(), _c = new THREE.Vector3(), _air = new THREE.Vector3();
+function stepScarf(k, sc, dt, wind) {
+  const { up, r, f, s } = sc.frame;
+  const fw = new THREE.Vector3(Math.sin(k.group.rotation.y), 0, Math.cos(k.group.rotation.y));
+  sc.chest.getWorldPosition(_c);
+  _air.set(wind.x + fw.x, wind.y * 0.6, wind.z + fw.z);
+  _side.copy(r).transformDirection(sc.neck.matrixWorld);
+  sc.tails.forEach((t, i) => {
+    const pin = sc.neck.localToWorld(_pin.copy(up).multiplyScalar(-0.01 * s).addScaledVector(r, (i ? -0.02 : 0.05) * s).addScaledVector(f, -0.12 * s));
+    t.step(dt, pin, _side, _air, { c: _c, f: fw, ground: k.group.position.y, lim: -0.19 });
   });
 }
 
@@ -79,6 +111,7 @@ export class Player {
     k.body.ground = (x, z) => this.terrain.walkHeightAt(x, z, this.position.y);
     k.body.targets = [];
     dressColours(k.group); if (k.extras) dressColours(k.extras);
+    this.scarf = addScarf(k);
     this.object.remove(this.stand);
     this.object.add(k.group, k.extras);
     this.runClip = k.clips.ual_jog ? 'ual_jog' : CLIP.run;
@@ -198,5 +231,6 @@ export class Player {
     k.gust = Math.max(0, k.gust - dt * 1.2);
     _wind.set(Math.sin(t * 1.3) * 1.2 - fx * (1 + k.gust * 14), k.gust * 10, Math.cos(t * 0.9) * 0.8 - fz * (1 + k.gust * 14));
     updateRonin(k, dt, false, _wind);
+    if (this.scarf) stepScarf(k, this.scarf, dt, _wind);
   }
 }

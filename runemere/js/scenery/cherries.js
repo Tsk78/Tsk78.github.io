@@ -37,23 +37,23 @@ function trunk(r, seed) {
     return from.clone().addScaledVector(dir, len);
   };
   const lean = (r() - 0.5) * 0.25;
-  const h0 = 1.15 + r() * 0.4;
+  const h0 = 1.5 + r() * 0.45;
   const top = limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-Math.sin(lean), Math.cos(lean), 0), h0, 0.27, 0.18);
   const n = 3 + Math.floor(r() * 2);
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + r() * 0.8, tilt = 0.45 + r() * 0.4, len = 1.3 + r() * 0.7;
+    const a = (i / n) * Math.PI * 2 + r() * 0.8, tilt = 0.45 + r() * 0.4, len = 1.15 + r() * 0.55;
     const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt));
     const mid = limb(top, dir, len, 0.15, 0.1);
     // two twigs from each limb's end, splayed apart
     for (const sgn of [-1, 1]) {
-      const a2 = a + sgn * (0.45 + r() * 0.35), t2 = Math.min(1.3, tilt + 0.15 + r() * 0.3), l2 = 1.0 + r() * 0.7;
+      const a2 = a + sgn * (0.45 + r() * 0.35), t2 = Math.min(1.3, tilt + 0.15 + r() * 0.3), l2 = 0.85 + r() * 0.55;
       const d2 = new THREE.Vector3(Math.cos(a2) * Math.sin(t2), Math.cos(t2), Math.sin(a2) * Math.sin(t2));
       const end = limb(mid, d2, l2, 0.09, 0.045);
-      clumps.push({ c: end.clone().add(new THREE.Vector3(0, 0.3, 0)), r: 1.05 + r() * 0.35 });
+      clumps.push({ c: end.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 0.85 + r() * 0.3 });
     }
-    clumps.push({ c: mid.clone().add(new THREE.Vector3(0, 0.55, 0)), r: 1.0 + r() * 0.3 });
+    clumps.push({ c: mid.clone().add(new THREE.Vector3(0, 0.5, 0)), r: 0.8 + r() * 0.25 });
   }
-  clumps.push({ c: top.clone().add(new THREE.Vector3(0, 2.6, 0)), r: 1.4 });
+  clumps.push({ c: top.clone().add(new THREE.Vector3(0, 2.3, 0)), r: 1.15 });
   const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
   g.deleteAttribute('uv');
   g.computeVertexNormals();
@@ -100,16 +100,21 @@ function barkMaterial(look) {
   });
 }
 
-// the blossom atlas: 2 x 2 tiles, each a cluster of five-petal flowers. One
-// texel holds R petal, G outline, B flower centre, A coverage (the dark gaps
-// between the flowers inside the cluster are covered too, so a crown reads
-// dense, with the light outlines standing over dark shade)
+// the blossom texture: one tileable field of small five-petal flowers in
+// loose clusters with holes between them (the reference's crowns are
+// see-through: dark gaps, branches and sky between the flowers). One texel
+// holds R petal, G outline, B flower centre, A coverage (petals and their
+// outlines only, so the holes are alpha-cut). A card prints it at one, two or
+// four repeats, picked per pixel so a flower never draws much larger than
+// FLOWER_PX on screen (like mip levels): near crowns stay fine-grained instead
+// of swelling into big discs.
+const TEX = 256, FLOWER = 0.13;   // texture size; a flower's diameter as a fraction of it
 let flowerTex = null;
 function flowerAtlas() {
   if (flowerTex) return flowerTex;
-  const S = 256, T = 128, r = rng(4242);
+  const S = TEX, r = rng(4242);
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return [c, c.getContext('2d')]; };
-  const [cA, A] = mk(), [cP, P] = mk(), [cO, O] = mk(), [cC, C] = mk();
+  const [, A] = mk(), [, P] = mk(), [, O] = mk(), [, C] = mk();
   for (const x of [A, P, O, C]) { x.fillStyle = '#000'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff'; x.strokeStyle = '#fff'; }
   const petals = (x, cx, cy, rad, rot, stroke) => {
     for (let k = 0; k < 5; k++) {
@@ -120,37 +125,45 @@ function flowerAtlas() {
       x.restore();
     }
   };
-  for (let t = 0; t < 4; t++) {
-    const ox = (t % 2) * T, oy = Math.floor(t / 2) * T;
-    const fl = [];
-    const n = 13 + Math.floor(r() * 5);
+  // clusters of flowers, wrapped round the edges so the field tiles
+  const fl = [];
+  for (let c = 0; c < 9; c++) {
+    const cx = r() * S, cy = r() * S, n = 3 + Math.floor(r() * 4), spread = 14 + r() * 12;
     for (let i = 0; i < n; i++) {
-      const a = r() * 6.283, d = Math.sqrt(r()) * 42;
-      fl.push([ox + 64 + Math.cos(a) * d, oy + 64 + Math.sin(a) * d, 9 + r() * 6, r() * 6.283]);
+      const a = r() * 6.283, d = Math.sqrt(r()) * spread;
+      fl.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d, S * FLOWER * 0.5 * (0.6 + r() * 0.75), r() * 6.283]);
     }
-    // coverage: the flowers and the shade between them, a soft-edged blob
-    for (const [x, y, rad] of fl) { A.beginPath(); A.arc(x, y, rad * 1.15, 0, Math.PI * 2); A.fill(); }
-    for (const [x, y, rad, rot] of fl) {
-      // a flower over the ones before it: clear what it covers, then draw it
-      for (const X of [P, O, C]) { X.fillStyle = '#000'; petals(X, x, y, rad, rot, false); X.fillStyle = '#fff'; }
-      petals(P, x, y, rad, rot, false);
-      O.lineWidth = Math.max(1.6, rad * 0.13); petals(O, x, y, rad, rot, true);
-      C.beginPath(); C.arc(x, y, rad * 0.2, 0, Math.PI * 2); C.fill();
-    }
+  }
+  const wrap = [-S, 0, S];
+  for (const [x0, y0, rad, rot] of fl) for (const ox of wrap) for (const oy of wrap) {
+    const x = x0 + ox, y = y0 + oy;
+    if (x < -rad * 1.3 || y < -rad * 1.3 || x > S + rad * 1.3 || y > S + rad * 1.3) continue;
+    const lw = Math.max(1.4, rad * 0.16);
+    // a flower over the ones before it: clear what it covers, then draw it;
+    // the outline is the flower's outer contour only (stroke, then the fill
+    // over it), so it reads as one five-lobed shape with a pale edge
+    for (const X of [P, O, C]) { X.fillStyle = '#000'; X.strokeStyle = '#000'; X.lineWidth = lw; petals(X, x, y, rad, rot, true); petals(X, x, y, rad, rot, false); X.fillStyle = '#fff'; X.strokeStyle = '#fff'; }
+    A.lineWidth = lw; petals(A, x, y, rad, rot, false); petals(A, x, y, rad, rot, true);
+    O.lineWidth = lw; petals(O, x, y, rad, rot, true);
+    O.fillStyle = '#000'; petals(O, x, y, rad, rot, false); O.fillStyle = '#fff';
+    petals(P, x, y, rad, rot, false);
+    C.beginPath(); C.arc(x, y, rad * 0.2, 0, Math.PI * 2); C.fill();
   }
   const out = new Uint8Array(S * S * 4);
   const dA = A.getImageData(0, 0, S, S).data, dP = P.getImageData(0, 0, S, S).data, dO = O.getImageData(0, 0, S, S).data, dC = C.getImageData(0, 0, S, S).data;
   for (let i = 0; i < S * S; i++) { out[i * 4] = dP[i * 4]; out[i * 4 + 1] = dO[i * 4]; out[i * 4 + 2] = dC[i * 4]; out[i * 4 + 3] = Math.max(dA[i * 4], dP[i * 4]); }
   flowerTex = new THREE.DataTexture(out, S, S, THREE.RGBAFormat);
   flowerTex.flipY = false; flowerTex.generateMipmaps = true;
+  flowerTex.wrapS = flowerTex.wrapT = THREE.RepeatWrapping;
   flowerTex.minFilter = THREE.LinearMipmapLinearFilter; flowerTex.magFilter = THREE.LinearFilter;
   flowerTex.needsUpdate = true;
   return flowerTex;
 }
 
-// blossom cards round clump spheres: position, a crown normal, uv, a per-card seed
+// blossom cards round clump spheres: position, a crown normal, uv, a per-card
+// seed, and how far out in its clump the card sits (inner cards are shaded)
 function cards(clumps, per, size, r, flat = 1) {
-  const pos = [], nor = [], uv = [], seed = [];
+  const pos = [], nor = [], uv = [], seed = [], inn = [];
   const centre = new THREE.Vector3();
   clumps.forEach((k) => centre.add(k.c)); centre.divideScalar(clumps.length);
   const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), n = new THREE.Vector3();
@@ -159,13 +172,14 @@ function cards(clumps, per, size, r, flat = 1) {
     for (let i = 0; i < per; i++) {
       // biased toward the clump's surface, so the crown reads as a volume
       const d = new THREE.Vector3(r() * 2 - 1, (r() * 2 - 1) * flat, r() * 2 - 1).normalize();
-      const p = k.c.clone().addScaledVector(d, k.r * (0.55 + 0.45 * Math.sqrt(r())));
+      const out = 0.35 + 0.65 * Math.sqrt(r());
+      const p = k.c.clone().addScaledVector(d, k.r * out);
       n.copy(p).sub(centre).multiply(new THREE.Vector3(1, 0.7, 1)).normalize().addScaledVector(d, 0.6).addScaledVector(UP, 0.35).normalize();
       e.set(r() * 6.28, r() * 6.28, r() * 6.28); q.setFromEuler(e);
-      const s = size * (0.7 + r() * 0.6), sd = r();
+      const s = size * (0.75 + r() * 0.5), sd = r();
       const vs = corners.map(([a, b]) => v.set(a * s, b * s, 0).applyQuaternion(q).add(p).toArray());
       for (const j of [0, 1, 2, 0, 2, 3]) {
-        pos.push(...vs[j]); nor.push(n.x, n.y, n.z); uv.push(corners[j][0] + 0.5, corners[j][1] + 0.5); seed.push(sd);
+        pos.push(...vs[j]); nor.push(n.x, n.y, n.z); uv.push(corners[j][0] + 0.5, corners[j][1] + 0.5); seed.push(sd); inn.push(out);
       }
     }
   }
@@ -174,21 +188,23 @@ function cards(clumps, per, size, r, flat = 1) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 1));
+  g.setAttribute('aOut', new THREE.Float32BufferAttribute(inn, 1));
   return g;
 }
 
-// the crown (and shrub) material: blossom cards printed from the flower
-// atlas (alpha-tested, no blending), lit as one volume
+// the crown (and shrub) material: round, ragged-edged blossom cards printed
+// from the flower field (alpha-tested, no blending), lit as one volume. Deep
+// magenta in shade, pink where the light falls, pale outlines; the holes show
+// the branches and the sky.
+const FLOWER_PX = 22;   // the largest a flower draws on screen, in device pixels
 function bloomMaterial(look, { lit, shade, kind = 0 }) {
   return rawMaterial({
     uniforms: { uLit: lit, uShade: shade, uKeyDir: look.uKeyDir, uKeyCol: look.uKeyCol, uKind: { value: kind }, tFlower: { value: flowerAtlas() } },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */`
-      uniform float uTime; attribute float aSeed; varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint; varying vec3 vWP;
+      uniform float uTime; attribute float aSeed, aOut; varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint, vOut; varying vec3 vWP;
       void main() {
-        // one of the atlas's four clusters, by the card's seed
-        float t = floor(aSeed * 3.999);
-        vUv = (uv + vec2(mod(t, 2.0), floor(t / 2.0))) * 0.5; vSeed = aSeed;
+        vUv = uv; vSeed = aSeed; vOut = aOut;
         vec4 w = instanceMatrix * vec4(position, 1.0);
         float ph = instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.17;
         w.x += sin(uTime * 1.2 + ph + position.y) * 0.03 * position.y;
@@ -201,28 +217,56 @@ function bloomMaterial(look, { lit, shade, kind = 0 }) {
       }`,
     fragmentShader: /* glsl */`
       uniform vec3 uLit, uShade, uKeyDir, uKeyCol; uniform float uKind; uniform sampler2D tFlower;
-      varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint; varying vec3 vWP;
+      varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint, vOut; varying vec3 vWP;
       void main() {
-        vec4 f = texture2D(tFlower, vUv);
+        // the card's outline: a round, five-lobed clump, not a square
+        // (cos 5a from the direction by Chebyshev, turned per card: no atan)
+        vec2 cq = vUv - 0.5;
+        float cl = length(cq), cs = vSeed * 40.0;
+        float cx = dot(cq, vec2(cos(cs), sin(cs))) / max(cl, 1e-4), cx2 = cx * cx;
+        if (cl * 2.0 > 0.82 + 0.12 * cx * (16.0 * cx2 * cx2 - 20.0 * cx2 + 5.0)) discard;
+        // flower repeats: 1, 2 or 4 across the card, so a flower stays under
+        // FLOWER_PX on screen; patches of the coarser level dither into the
+        // finer one across the change, so there is no seam
+        vec2 du = dFdx(vUv), dv = dFdy(vUv);
+        float d = max(length(du), length(dv));
+        float kf = log2(${FLOWER.toFixed(3)} / max(d * ${FLOWER_PX.toFixed(1)}, 1e-5));
+        float k0 = clamp(floor(kf), 0.0, 2.0);
+        float hk = rmHash(floor(vUv * exp2(k0) * 5.0) + vSeed * 31.0);
+        float rep = exp2(clamp(floor(kf + hk), 0.0, 2.0));
+        vec2 uvT = vUv * rep + vec2(vSeed * 7.31, fract(vSeed * 13.7) * 5.17);
+        vec4 f = texture2D(tFlower, uvT);   // (textureGrad would hide the odd blurred texel where the repeat changes; plain sampling is much cheaper)
+        // far away the mips average the holes: lower the cut so a far crown keeps its body
+        float lod = log2(max(d * rep * ${TEX.toFixed(1)}, 1.0));
         // cards seen edge-on smear into streaks: drop them (the crown has plenty)
         vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
-        if (f.a < 0.5 || vDepth < 1.2 || abs(dot(fn, normalize(cameraPosition - vWP))) < 0.28) discard;
+        if (f.a < clamp(0.5 - 0.06 * lod, 0.32, 0.5) || vDepth < 1.2 || abs(dot(fn, normalize(cameraPosition - vWP))) < 0.28) discard;
         RM_MASK_CLEAR
         vec3 N = normalize(vN);
         float l = clamp(dot(N, normalize(uKeyDir)) * 0.6 + 0.45, 0.0, 1.0);
         float rim = pow(1.0 - abs(dot(N, normalize(cameraPosition - vWP))), 2.0);
-        // each card a little lighter or darker, so the crown has depth
-        float v = 0.78 + 0.4 * fract(vSeed * 53.1) ;
-        vec3 lit = uLit * (0.85 + 0.3 * vTint) * v;
-        vec3 petal = mix(uShade * 0.6, lit * 0.85, l);
-        vec3 gap = uShade * (0.16 + 0.16 * l);
-        vec3 line = mix(lit, vec3(1.0, 0.94, 0.98), 0.4 - 0.25 * uKind) * (0.6 + 0.45 * l);
-        vec3 c = mix(gap, petal, f.r);
-        c = mix(c, uShade * 0.3, f.b * 0.8);
-        c = mix(c, line, f.g * smoothstep(40.0, 12.0, vDepth));
-        c += uKeyCol * rim * l * 0.2;
-        // saturated, like the reference's hot pink crowns
-        c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.35), 0.0);
+        // blossom: pushed toward deep magenta (the reference's crowns), less so under the moon
+        float mg = (1.0 - uKind) * 0.55 * smoothstep(0.55, 0.85, uLit.r);
+        float mx = max(uLit.r, max(uLit.g, uLit.b));
+        vec3 litC = mix(uLit, vec3(0.92, 0.32, 0.78) * mx, mg);
+        vec3 shC = mix(uShade, vec3(0.42, 0.04, 0.36), mg);
+        // each card a little lighter or darker, inner cards in the crown's shade
+        float v = (0.8 + 0.35 * fract(vSeed * 53.1)) * mix(0.45, 1.0, smoothstep(0.35, 0.95, vOut));
+        vec3 litc = litC * (0.85 + 0.3 * vTint) * v;
+        // petals a deep fill, outlines and the centre light: the flower reads
+        // as a pale drawn shape over magenta, like a printed glyph
+        vec3 petal = mix(shC * 0.55 * v, mix(shC, litc, 0.75) * 0.6, l * l);
+        vec3 line = mix(litc, vec3(1.0, 0.86, 0.96), 0.4 - 0.25 * uKind) * (0.6 + 0.4 * l);
+        vec3 c = mix(shC * 0.18, petal, f.r);
+        // (the thin outlines and centres fade out as the flowers shrink on
+        // screen, before the mips smear them into a pale wash)
+        float fine = 1.0 - smoothstep(1.0, 2.6, lod);
+        c = mix(c, line * 0.9, f.b * 0.7 * fine);
+        c = mix(c, line, f.g * fine * (0.6 + 0.4 * vOut));
+        c += uKeyCol * rim * l * 0.15;
+        c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.3), 0.0);
+        // stays under the bloom threshold by day
+        c *= min(1.0, 0.78 / max(max(c.r, max(c.g, c.b)), 1e-4));
         gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
       }`,
   });
@@ -240,24 +284,27 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   const mark = (x, y) => { const k = key(x, y); if (!near.has(k)) near.set(k, []); near.get(k).push([x, y]); };
   const step = mobile ? 9 : 6.5;
   // the avenue (the reference): from the arrival up to Hearthstead the path
-  // runs between two tight, regular rows of trees, paired across the path,
-  // their crowns meeting over it, with a second row and the shrub band behind
+  // runs between two rows of separate trees, paired across the path at even
+  // spacing, trunks well clear of the walking surface (the row's offset is
+  // taken from the path's half-width), with a second, sparser row staggered
+  // behind and the shrub band behind that
   const AVENUE = { approach: 1, pilgrim: 1 };
-  const aStep = mobile ? 6.4 : 5.2;
+  const aStep = mobile ? 8.4 : 7.2;
   for (const [name, P] of Object.entries(PATHS)) {
     if (name === 'row' || name === 'jetty') continue;
     const ave = !!AVENUE[name];
+    const row0 = Math.max(ave ? 5.0 : 5.2, P.w / 2 + (ave ? 3.6 : 3.8));
     for (let i = 1; i < P.pts.length; i++) {
       const [x0, y0] = P.pts[i - 1], [x1, y1] = P.pts[i];
       const L = Math.hypot(x1 - x0, y1 - y0), tx = (x1 - x0) / L, ty = (y1 - y0) / L;
       const st = ave ? aStep : step;
       for (let s = ave ? st * 0.5 : r() * step; s < L; s += ave ? st : step * (0.8 + r() * 0.4)) {
         for (const side of [-1, 1]) {
-          const rows = ave ? [[P.w / 2 + 2.7, 'tree'], [P.w / 2 + 7.6, 'tree2'], [P.w / 2 + 12.5, 'shrub']] : [[P.w / 2 + 3.4, 'tree'], [P.w / 2 + 8.8, 'tree2'], [P.w / 2 + 13.5, 'shrub']];
+          const rows = [[row0, 'tree'], [row0 + 6, 'tree2'], [row0 + 11, 'shrub']];
           for (const [lat0, kind] of rows) {
-            if (kind === 'tree2' && r() < (ave ? (mobile ? 0.6 : 0.25) : (mobile ? 0.75 : 0.45))) continue;
-            const lat = lat0 + r() * (ave && kind === 'tree' ? 0.5 : 2.2);
-            const al = kind === 'tree2' && ave ? st * 0.5 : ave ? (r() - 0.5) * 0.6 : (r() - 0.5) * step * 0.5;
+            if (kind === 'tree2' && r() < (ave ? (mobile ? 0.65 : 0.4) : (mobile ? 0.75 : 0.5))) continue;
+            const lat = lat0 + r() * (ave && kind === 'tree' ? 0.4 : 2.0);
+            const al = kind === 'tree2' && ave ? st * 0.5 : ave ? (r() - 0.5) * 0.5 : (r() - 0.5) * step * 0.5;
             const x = x0 + tx * (s + al) - ty * lat * side, y = y0 + ty * (s + al) + tx * lat * side;
             if (kind === 'shrub') {
               if (!placer.ok(x, y, { path: 1.5, slope: 0.5, landmark: 1 })) continue;
@@ -265,8 +312,8 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
               if (!mobile && r() < 0.7) { const x2 = x + tx * 2.2, y2 = y + ty * 2.2; if (placer.ok(x2, y2, { path: 1.5, slope: 0.5, landmark: 1 })) shrubs.push([x2, y2, 0.7 + r() * 0.5, r()]); }
               continue;
             }
-            if (!placer.ok(x, y, { path: ave ? 2.3 : 2.4, slope: 0.45, landmark: 3 }) || !free(x, y, ave ? 4.4 : 4.6)) continue;
-            spots.push([x, y, ave ? 0.95 + r() * 0.15 : 0.85 + r() * 0.35, r()]); mark(x, y);
+            if (!placer.ok(x, y, { path: 3.0, slope: 0.45, landmark: 3 }) || !free(x, y, ave ? 5.2 : 5.0)) continue;
+            spots.push([x, y, ave ? 0.95 + r() * 0.12 : 0.85 + r() * 0.3, r()]); mark(x, y);
           }
         }
       }
@@ -274,7 +321,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   }
   const out = [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Cc = new THREE.Color();
-  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 16 : 26, mobile ? 1.0 : 0.95, rr) }; });
+  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 8 : 11, mobile ? 1.55 : 1.45, rr) }; });
   const crownMat = bloomMaterial(look, { lit: look.bl, shade: look.bs });
   const barkMat = barkMaterial(look);
   barkMat.name = 'cherry-bark';
@@ -296,7 +343,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   // the autumn shrub band
   if (shrubs.length) {
     const sr = rng(55);
-    const sg = cards([{ c: new THREE.Vector3(0, 0.55, 0), r: 0.75 }, { c: new THREE.Vector3(0.55, 0.45, 0.2), r: 0.55 }, { c: new THREE.Vector3(-0.5, 0.4, -0.15), r: 0.55 }], mobile ? 10 : 16, 0.55, sr, 0.7);
+    const sg = cards([{ c: new THREE.Vector3(0, 0.55, 0), r: 0.75 }, { c: new THREE.Vector3(0.55, 0.45, 0.2), r: 0.55 }, { c: new THREE.Vector3(-0.5, 0.4, -0.15), r: 0.55 }], mobile ? 7 : 11, 0.75, sr, 0.7);
     const hedgeLit = { value: new THREE.Color() }, hedgeShade = { value: new THREE.Color() };
     const sm = bloomMaterial(look, { lit: hedgeLit, shade: hedgeShade, kind: 1 });
     const hm = new THREE.InstancedMesh(sg, sm, shrubs.length);
@@ -316,8 +363,9 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
 // petals in the air round the reader: instanced quads in a box that wraps
 // with him, falling and drifting downwind. Each is a five-petal blossom or a
 // single petal, white-outlined over a pink fill (the reference's drifting
-// petal shapes); half of them stay in a small box near the camera, so they
-// read large in the foreground.
+// petal shapes); half of them stay in a smaller box round the reader. Near
+// the camera a petal is capped in screen size (never a big white oval), and
+// none draw within 3 m of it.
 export function makePetals({ mobile, look }) {
   const N = mobile ? 90 : 240;
   const quad = new THREE.PlaneGeometry(1, 1);
@@ -342,8 +390,11 @@ export function makePetals({ mobile, look }) {
         // a tumbling petal: a quad spinning round a random axis
         float a = t * (1.2 + aS.w * 1.6) + aS.x * 6.28;
         vec3 ax = normalize(vec3(aS.y - 0.5, aS.z - 0.5, aS.w - 0.5) + 1e-3);
-        vShape = step(0.55, fract(aS.z * 5.7));          // 1: a whole blossom, 0: one petal
-        float sz = (0.11 + 0.09 * aS.w) * (vShape > 0.5 ? 1.25 : 1.0);
+        vShape = step(0.3, fract(aS.z * 5.7));          // 1: a whole blossom, 0: one petal
+        float sz = (0.09 + 0.06 * aS.w) * (vShape > 0.5 ? 1.2 : 0.9);
+        // capped in screen size: at most ~2% of the view's height across
+        float dz = max(-(viewMatrix * vec4(p, 1.0)).z, 0.1);
+        sz = min(sz, dz * 0.018 / max(projectionMatrix[1][1] * 0.5, 0.3));
         vec3 v = vec3(position.xy * vec2(sz, sz * (vShape > 0.5 ? 1.0 : 0.7)), 0.0);
         v = v * cos(a) + cross(ax, v) * sin(a) + ax * dot(ax, v) * (1.0 - cos(a));
         vUv = uv; vK = aS.w;
@@ -361,12 +412,14 @@ export function makePetals({ mobile, look }) {
           float r = length(q), an = atan(q.y, q.x);
           d = r / (0.3 + 0.17 * cos(5.0 * an)) - 1.0;
         } else d = length(q * vec2(1.0, 1.5)) / 0.48 - 1.0 + 0.25 * smoothstep(0.1, 0.5, q.x) * (1.0 - smoothstep(0.0, 0.08, abs(q.y)));   // a petal with a notch
-        if (d > 0.0 || vDepth < 1.6) discard;
+        if (d > 0.0 || vDepth < 3.0) discard;
         RM_MASK_CLEAR
         float fw = fwidth(d) * 2.5 + 0.12;
         float edge = smoothstep(-fw, -fw * 0.4, d);
-        vec3 fill = mix(uLit * 0.85, mix(uLit, vec3(1.0), 0.3), vK);
-        vec3 c = mix(fill * 0.8, vec3(1.0, 0.95, 0.98) * 0.85, edge);
+        // pink, with a light pink outline (not white: they sat over the bloom threshold by day)
+        vec3 fill = uLit * (0.6 + 0.2 * vK);
+        vec3 c = mix(fill, mix(uLit, vec3(1.0, 0.9, 0.96), 0.45) * 0.8, edge);
+        c *= min(1.0, 0.75 / max(max(c.r, max(c.g, c.b)), 1e-4));
         gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
       }`,
   });
