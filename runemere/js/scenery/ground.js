@@ -62,7 +62,7 @@ export function shadeGround(mat) {
         float pool = texture2D(tPool, pu).r * step(0.0, pu.x) * step(pu.x, 1.0) * step(0.0, pu.y) * step(pu.y, 1.0);
         gl_FragColor.rgb += (diffuseColor.rgb + 0.02) * uAmberC * pool * uPoolAmt * uNight;
         // aerial light on the high fells: they glow faintly in the sky's colour, so their glyphs read against it
-        gl_FragColor.rgb += uGHill * smoothstep(14.0, 42.0, vCtW.y) * 0.14 * uGTint;
+        gl_FragColor.rgb += uGHill * smoothstep(12.0, 40.0, vCtW.y) * 0.3 * uGTint;
       }
       #include <fog_fragment>`);
   };

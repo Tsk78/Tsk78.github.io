@@ -203,7 +203,7 @@ if (params.get('grass') !== '0') {
   tb = performance.now();
   const field = grassField = terrain.fieldTexture(blockers);
   window.__boot.grassField = Math.round(performance.now() - tb);
-  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 14000 : 42000)), tile: GRASS_TILE });
+  grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 19000 : 56000)), tile: GRASS_TILE });
   ascii.fxScene.add(grass.mesh);
   grass.uniforms.uBase = sky.look.grass; grass.uniforms.uTip = sky.look.tip;   // the time of day's grass (sky.js)
 }

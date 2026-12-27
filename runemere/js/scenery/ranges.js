@@ -78,7 +78,7 @@ export function makeRanges({ sky, mobile }) {
         float facing = dot(normalize(rel), toB);            // >0: this face of the ring looks at the light (we see its back)
         float slopeSide = sign(vS + (ridge - 0.5) * 0.8);
         float lit = clamp(0.5 + 0.5 * slopeSide * (facing < 0.0 ? 1.0 : -1.0) * 0.8 + (ridge - 0.5) * 0.6, 0.0, 1.0);
-        c *= 0.75 + 0.5 * lit;
+        c *= 0.7 + 0.4 * lit;
         // the foot of each range sinks into haze, as a mist belt would cut it
         vec3 haze = mix(uFogC, uHor, 0.55);
         c = mix(haze, c, smoothstep(0.0, 90.0 + 40.0 * k, el) * (0.85 - 0.25 * k));

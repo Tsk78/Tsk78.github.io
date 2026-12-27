@@ -32,7 +32,7 @@ export const HEX = {
   // Runemere's golden hour (docs/plans/runemere-dusk-look): warm gold against violet
   duskTop: 0x160a36,    // the zenith at dusk: deep violet
   duskMid: 0x48226e,    // the purple band halfway down
-  duskRose: 0xf08a6a,   // rose and amber at the horizon
+  duskRose: 0xd8705e,   // rose and amber at the horizon
   duskGold: 0xffa848,   // the sun side of the glyph clouds
   duskShade: 0x3c2a6e,  // their shadow side: violet
   sakura: 0xff8fc8,     // cherry canopy in the light

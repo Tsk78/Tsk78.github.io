@@ -84,7 +84,7 @@ function cards(clumps, per, size, r, flat = 1) {
 }
 
 // the crown (and shrub) material: noise-cut blossom cards, soft pixels with a glyph sparkle
-function bloomMaterial(look, { lit, shade, sparkle = 0.12, kind = 0 }) {
+function bloomMaterial(look, { lit, shade, sparkle = 0.08, kind = 0 }) {
   return rawMaterial({
     uniforms: { uLit: lit, uShade: shade, uKeyDir: look.uKeyDir, uKeyCol: look.uKeyCol, uNightK: look.night, uSpark: { value: sparkle }, uKind: { value: kind },
       uSparkG: { value: [gIndex('*'), gIndex('+'), gIndex('o'), gIndex('c'), gIndex('·'), gIndex('✠')] } },
@@ -126,7 +126,7 @@ function bloomMaterial(look, { lit, shade, sparkle = 0.12, kind = 0 }) {
         if (vSeed < uSpark) {
           float gi = uSparkG[int(floor(fract(vSeed * 91.7) * 5.99))];
           float gl = glyph(gi, vec2(vUv.x, 1.0 - vUv.y));
-          c = mix(c, mix(lit, vec3(1.0), 0.6) * (1.6 + 0.6 * sin(uTime * 2.0 + vSeed * 60.0)), gl * smoothstep(1.5, 4.0, vDepth));
+          c = mix(c, mix(lit, vec3(1.0), 0.45) * (0.75 + 0.35 * sin(uTime * 2.0 + vSeed * 60.0)), gl * smoothstep(7.0, 14.0, vDepth));   // (not on the near crowns, where a card's glyph would be huge)
         }
         gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
       }`,
@@ -170,7 +170,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   }
   const out = [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Cc = new THREE.Color();
-  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 34 : 56, 0.8, rr) }; });
+  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 26 : 56, mobile ? 0.92 : 0.8, rr) }; });
   const crownMat = bloomMaterial(look, { lit: look.bl, shade: look.bs });
   const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   barkMat.name = 'cherry-bark';

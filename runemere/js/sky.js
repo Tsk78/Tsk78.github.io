@@ -30,9 +30,9 @@ const C = (h) => new THREE.Color(typeof h === 'string' ? HEX[h] : h);
 // path tints, near range and far range.
 const KEYS = [
   { t: 0.0, top: C('duskTop'), mid: C('duskMid'), hor: C('duskRose'), glow: C(0xffb35a), fog: C(0x6b4a7a), fogD: 0.0017, mist: 0.3,
-    amb: [C(0x9a78c8), C(0x4a2c1c), 1.55], key: [C(0xffb46a), 3.2], cLit: C('duskGold'), cK: 1.9, cShade: C('duskShade'), cFill: 0.38, cover: 0.2,
+    amb: [C(0x9a78c8), C(0x4a2c1c), 1.55], key: [C(0xffb46a), 3.2], cLit: C('duskGold'), cK: 1.9, cShade: C('duskShade'), cFill: 0.38, cover: 0.26,
     stars: 0, night: 0.1, sun: [52, 13], moon: [30, -14],
-    grass: C(0x3d6a2a), tip: C(0xf0c060), bl: C('sakura'), bs: C('sakuraDeep'), hedge: C('hedge'), gG: C(0x8a8a3a), gP: C(0xd89a6a), rN: C(0x5a3a72), rF: C(0xa06a9a) },
+    grass: C(0x3d6a2a), tip: C(0xf0c060), bl: C('sakura'), bs: C('sakuraDeep'), hedge: C('hedge'), gG: C(0x5a7a2a), gP: C(0x8a5a3e), rN: C(0x4a2c62), rF: C(0x84587e) },
   { t: 0.16, top: C(0x170c3c), mid: C(0x452470), hor: C(0xd8707a), glow: C(0xff9a5a), fog: C(0x4a3466), fogD: 0.0018, mist: 0.4,
     amb: [C(0x7a60b0), C(0x2a1a18), 1.45], key: [C(0xff9a6a), 2.2], cLit: C(0xffa860), cK: 1.7, cShade: C(0x2c2058), cFill: 0.18, cover: 0.26,
     stars: 0.2, night: 0.45, sun: [50, 5], moon: [34, -2],
@@ -83,7 +83,9 @@ const CLOUD_GLSL = /* glsl */`
   }
   // sky direction -> the cloud plane: distance from the zenith in proportion to
   // the zenith angle (no seam, and clouds keep their size from the horizon up)
-  vec2 layer(vec3 d) { float z = acos(clamp(d.y, -1.0, 1.0)); return normalize(d.xz + 1e-5) * z * 9.0; }
+  // (turned so the arrival's view toward the low sun gets a lone tower with sky round it)
+  const mat2 TURN = mat2(0.342, -0.940, 0.940, 0.342);
+  vec2 layer(vec3 d) { float z = acos(clamp(d.y, -1.0, 1.0)); return TURN * normalize(d.xz + 1e-5) * z * 7.5; }
   // > 0 inside a cloud. Big billowing masses (low octaves, domain-warped),
   // cauliflower detail on top, thinned overhead so the towers stand in the
   // middle of the sky, not as a lid
@@ -93,7 +95,7 @@ const CLOUD_GLSL = /* glsl */`
     float s = fbm(q * 0.24 + w * 1.0, 2);
     float det = oct > 3 ? lobes(q * 0.9 + w * 0.5) * 0.7 + lobes(q * 2.2 + 5.0) * 0.3 : 0.5;
     float r = length(p);
-    return (s - 0.5) * 2.6 + (det - 0.45) * 0.9 - uCover - smoothstep(3.5, 0.0, r) * 0.35;
+    return (s - 0.5) * 2.0 + (det - 0.45) * 0.75 - uCover - smoothstep(8.3, 3.7, r) * 0.45;
   }
 `;
 
@@ -153,18 +155,22 @@ export class Sky {
           float Dx = cloudD(layer(cellDir(g + vec2(1.0, 0.0))), OCT) - gap, Dy = cloudD(layer(cellDir(g + vec2(0.0, 1.0))), OCT) - gap;
           vec2 gr = vec2(Dx - D, Dy - D);
           float ang = atan(gr.y, gr.x);
+          // the side the light falls on, from the cloud's broad shape (no lobes), two cells either way
+          vec2 gs = vec2(cloudD(layer(cellDir(g + vec2(2.0, 0.0))), 3) - cloudD(layer(cellDir(g - vec2(2.0, 0.0))), 3),
+                         cloudD(layer(cellDir(g + vec2(0.0, 2.0))), 3) - cloudD(layer(cellDir(g - vec2(0.0, 2.0))), 3));
           // light: march two steps toward the sun (or the moon) across the layer
           vec3 L3 = normalize(mix(uMoonD, uSunD, uSunK));
           vec2 lp = layer(vec3(L3.x, max(L3.y, 0.02), L3.z));
           vec2 L = normalize(lp - p + 1e-4);
-          float o = max(0.0, cloudD(p + L * 0.3, 3)) * 1.2 + max(0.0, cloudD(p + L * 0.8, 3)) * 0.8 + max(0.0, D) * 0.5;
-          float lit = exp(-o * 1.5);
+          // (three steps out to ~20 degrees: the side toward the light is lit broadly, not just its rim)
+          float o = max(0.0, cloudD(p + L * 0.5, 3)) * 1.0 + max(0.0, cloudD(p + L * 1.3, 3)) * 0.8 + max(0.0, cloudD(p + L * 2.8, 3)) * 0.6 + max(0.0, D) * 0.4;
+          float lit = exp(-o * 1.0);
           // the side facing the light gets the rim (the gradient points into the cloud)
           // (in the cell grid: x along azimuth, y up)
           float azB = atan(-L3.z, L3.x), elB = asin(clamp(L3.y, -1.0, 1.0));
           float dAz = mod(azB - az + 3.1416, 6.2832) - 3.1416;
           vec2 Lg = normalize(vec2(dAz * cos(e), elB - e) + 1e-5);
-          float face = clamp(dot(-normalize(gr + 1e-5), Lg) * 0.5 + 0.5, 0.0, 1.0);
+          float face = clamp(dot(-normalize(gs * 0.7 + normalize(gr + 1e-5) * length(gs) * 0.3 + 1e-5), Lg) * 0.5 + 0.5, 0.0, 1.0);
           gl_FragColor = vec4(D, lit, ang, face);
         }`,
       depthTest: false, depthWrite: false,
@@ -259,7 +265,7 @@ export class Sky {
             // forward scattering: thin cloud near the light glows
             float fw = pow(max(0.0, dot(d, bd)), 12.0) * smoothstep(-0.05, 0.1, bd.y);
             float body = smoothstep(0.0, 0.22, s.x) * fade;
-            vec3 bc = mix(uCShade * 1.5 + uGlow * 0.04, uCShade * 1.4 + uCLit * 0.35, s.y * s.w);
+            vec3 bc = mix(uCShade * 1.5 + uGlow * 0.04, uCShade * 1.2 + uCLit * 0.4, s.y);
             col = mix(col, bc, body * uCFill);
             col += uCLit * fw * smoothstep(-0.05, 0.0, s.x) * (1.0 - smoothstep(0.0, 0.1, s.x)) * 0.18 * fade * uSunK;   // a silver lining next to the light
             if (c.x > 0.0 && fade > 0.0) {
@@ -269,7 +275,7 @@ export class Sky {
               // bright where it faces the light; the rest of the cloud sparse and dim
               float edge = 1.0 - smoothstep(0.06, 0.2, c.x);
               // each lobe lit on the side toward the light, dimmer deep in the cloud's own shadow
-              float rimLit = clamp(lit * (0.25 + 0.75 * face) + 0.35 * face * face * lit, 0.0, 1.0);
+              float rimLit = clamp(lit * lit * (0.45 + 0.7 * face) + 0.3 * face * face * lit * edge, 0.0, 1.0);
               float gi, br;
               vec3 cc;
               if (c.x < 0.05) {
@@ -277,16 +283,19 @@ export class Sky {
                 float k = mod(floor((c.z + 3.1416) / (6.2832 / 8.0) + 0.5), 8.0);
                 gi = uCurl[int(k)];
                 if (h2 > 0.75) gi = uFill[h2 > 0.88 ? 5 : 4];
-                br = 0.55 + 0.9 * rimLit;
+                rimLit = lit * (0.2 + 0.8 * face);   // (the outline burns only on the side toward the light)
+                br = 0.45 + 0.9 * rimLit;
               } else {
-                float dens = 0.22 + 0.7 * rimLit * (0.5 + 0.5 * edge);
-                br = h > dens ? 0.0 : mix(0.4, 1.0, rimLit);
+                float dens = 0.42 + 0.55 * smoothstep(0.1, 0.6, rimLit);
+                br = h > dens ? 0.0 : mix(0.22, 1.0, rimLit);
                 // big round glyphs where it's lit, small marks in the shade
                 float tier = rimLit * 0.75 + h2 * 0.35;
                 gi = uFill[int(clamp(tier * 8.99, 0.0, 8.0))];
               }
-              cc = mix(uCShade * 4.0 + uCLit * 0.3, uCLit * uCK, smoothstep(0.12, 0.75, rimLit));
+              vec3 rose = mix(uCShade * 3.0, uHor, 0.45);   // the middle tone: rose at dusk, pale blue by day
+              cc = rimLit < 0.28 ? mix(uCShade * 2.2 + uCLit * 0.06, rose, smoothstep(0.05, 0.28, rimLit)) : mix(rose, uCLit * uCK, smoothstep(0.28, 0.6, rimLit));
               cc += uCLit * fw * uCK * 0.4 * edge * rimLit;
+              cc *= 1.0 + 1.6 * edge * rimLit * rimLit * uSunK;   // the sunlit rim burns past the bloom threshold
               col += cc * br * glyphG(gi, vec2(f.x, 1.0 - f.y) * 0.94 + 0.03, g) * fade;
             }
           }
