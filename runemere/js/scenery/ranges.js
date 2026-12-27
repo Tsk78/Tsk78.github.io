@@ -11,14 +11,17 @@ import { fbm } from './place.js';
 
 const CENTRE = [240, 180];   // the valley's middle (plan)
 // radius from the centre (m), base and peak height, roughness, seed
+// (the reference: one dark, jagged ridge whose peaks reach about a third of the
+// way up the sky from a near-level camera; the ranges behind only show in its
+// notches, a little paler, instead of standing up as a second ridge)
 const LAYERS = [
-  { r: 560, h0: 130, h1: 230, f: 7.0, s: 3 },
-  { r: 800, h0: 190, h1: 300, f: 5.0, s: 11 },
-  { r: 960, h0: 230, h1: 360, f: 3.2, s: 23 },
+  { r: 600, h0: 30, h1: 175, f: 9.0, s: 3 },
+  { r: 800, h0: 40, h1: 170, f: 6.0, s: 11 },
+  { r: 960, h0: 50, h1: 180, f: 4.0, s: 23 },
 ];
 
 export function makeRanges({ sky, mobile }) {
-  const N = mobile ? 160 : 288;
+  const N = mobile ? 256 : 480;
   const pos = [], aL = [], aV = [], aS = [], idx = [];
   LAYERS.forEach((L, li) => {
     const a0 = pos.length / 3;
@@ -28,8 +31,10 @@ export function makeRanges({ sky, mobile }) {
       const u = Math.cos(a), w = Math.sin(a);
       // a ridged profile: fbm folded into peaks, looped round the ring
       const nx = u * L.f + L.s, ny = w * L.f - L.s;
-      const ridge = 1 - Math.abs(fbm(nx, ny) * 2 - 1);
-      tops.push(L.h0 + (L.h1 - L.h0) * (ridge * ridge * 0.8 + fbm(nx * 3.1, ny * 3.1) * 0.35));
+      // two ridged octaves (sharp crests, wide valleys) plus a fine jag
+      const r1 = 1 - Math.abs(fbm(nx, ny) * 2 - 1), r2 = 1 - Math.abs(fbm(nx * 2.7 + 9, ny * 2.7 - 4) * 2 - 1);
+      const jag = 1 - Math.abs(fbm(nx * 8.3 - 3, ny * 8.3 + 7) * 2 - 1);
+      tops.push(L.h0 + (L.h1 - L.h0) * Math.min(1.1, r1 ** 3 * 0.75 + r2 ** 2 * r1 * 0.3 + jag * 0.08));
     }
     const arc = (Math.PI * 2 * L.r) / N;
     for (let i = 0; i <= N; i++) {
@@ -66,7 +71,7 @@ export function makeRanges({ sky, mobile }) {
         // near range darkest and most saturated, far range closest to the
         // horizon sky (aerial perspective), so each reads as its own plane
         float k = vL / 2.0;
-        vec3 c = mix(uRN, uRF, k * 0.8);
+        vec3 c = mix(uRN * 0.6, uRF * 0.75, k * 0.6);   // dark, the far ones only a little paler
         float el = vW.y;
         vec2 rel = vec2(vW.x - ${CENTRE[0].toFixed(1)}, -vW.z - ${CENTRE[1].toFixed(1)});
         float ang = atan(rel.y, rel.x), R = length(rel);
@@ -78,10 +83,10 @@ export function makeRanges({ sky, mobile }) {
         float facing = dot(normalize(rel), toB);            // >0: this face of the ring looks at the light (we see its back)
         float slopeSide = sign(vS + (ridge - 0.5) * 0.8);
         float lit = clamp(0.5 + 0.5 * slopeSide * (facing < 0.0 ? 1.0 : -1.0) * 0.8 + (ridge - 0.5) * 0.6, 0.0, 1.0);
-        c *= 0.7 + 0.4 * lit;
+        c *= 0.6 + 0.6 * lit;   // the faces toward the light stand out from those away
         // the foot of each range sinks into haze, as a mist belt would cut it
         vec3 haze = mix(uFogC, uHor, 0.55);
-        c = mix(haze, c, smoothstep(0.0, 90.0 + 40.0 * k, el) * (0.85 - 0.25 * k));
+        c = mix(haze, c, smoothstep(-30.0, 50.0 + 30.0 * k, el) * (0.95 - 0.3 * k));
         // a lit crest: a hairline along the top edge, brighter toward the light
         float crest = 1.0 - smoothstep(0.0, 1.6 * fwidth(vV), 1.0 - vV);
         vec3 dir = normalize(vW - cameraPosition);
@@ -97,10 +102,10 @@ export function makeRanges({ sky, mobile }) {
           float down = clamp(1.0 - vV, 0.0, 1.0);
           float s = mix(vS * 1.6, (h2 - 0.5) * 3.0, smoothstep(0.1, 0.8, down) * 0.6) + (ridge - 0.5) * 1.5;
           int gi = abs(s) < 0.25 ? (h2 < 0.5 ? 6 : 7) : abs(s) > 2.0 ? (h2 < 0.5 ? 4 : 5) : s > 0.0 ? (h2 < 0.6 ? 0 : 1) : (h2 < 0.6 ? 2 : 3);
-          float on = step(0.12 + 0.25 * vL, h) * smoothstep(1.0, 0.75, vV);
+          float on = step(0.4 + 0.2 * vL, h) * smoothstep(1.0, 0.75, vV);
           float ink = glyphG(uHatch[gi], vec2(f.x, 1.0 - f.y), g) * on;
-          vec3 ic = mix(c * (1.5 + 1.2 * lit), vec3(0.92, 0.9, 0.98) * (0.45 + 0.45 * lit), 0.55 - 0.25 * k) + uKeyCol * 0.06 * lit;   // pale, near white on the near range
-          c = mix(c, ic, ink * (0.8 - 0.35 * k) * smoothstep(0.0, 60.0, el));
+          vec3 ic = mix(c * (1.4 + 1.2 * lit), vec3(0.92, 0.9, 0.98) * (0.3 + 0.4 * lit), 0.3 - 0.15 * k) + uKeyCol * 0.05 * lit;   // fine, faint marks: the ridge stays a dark mass
+          c = mix(c, ic, ink * (0.7 - 0.3 * k) * smoothstep(-10.0, 40.0, el));
         }
         gl_FragColor = vec4(c * uLight, 1.0);
       }`,

@@ -87,6 +87,9 @@ function padHeight(x, y, z) {
 }
 
 // --- paths: flatten the ground across each path to its centre-line height
+// metres the bare earth runs past each side of a path's levelled bed (geo.js w);
+// the walk tests (scenery/place.js pathGap) still measure from the bed's edge
+export const PATH_VIS = 1.0;
 const PATH_LIST = Object.values(PATHS).filter((p) => p.pts.length > 1);
 const PATH_BB = new Map(PATH_LIST.map((p) => [p, bbox(p.pts, p.w / 2 + 6)]));
 function pathInfo(x, y) {
@@ -119,9 +122,10 @@ export function planSample(x, y) {
   if (!pi.p) return { h: z0, a: 0, kind: null };
   const half = pi.p.w / 2;
   const k = 1 - smooth(half + 0.4, half + 4.5, pi.d);
-  // ragged edges: grass eats into the flagstones
-  const rag = (vnoise(x * 0.9, y * 0.9) - 0.5) * 0.9;
-  const a = 1 - smooth(half - 0.5 + rag, half + 0.4 + rag, pi.d);
+  // the bare strip: wider than the levelled bed (the reference's road is about
+  // four of the reader wide), with soft, nearly straight edges
+  const vh = half + PATH_VIS, rag = (vnoise(x * 0.35, y * 0.35) - 0.5) * 0.25;
+  const a = 1 - smooth(vh - 0.35 + rag, vh + 0.35 + rag, pi.d);
   if (k <= 0) return { h: z0, a, kind: pi.p.kind };
   // the ground across the path pulled toward its centre-line height
   const along = centreHeight(pi.p, pi.i, pi.t);
@@ -129,6 +133,64 @@ export function planSample(x, y) {
   return { h: z0 + (zc - z0) * k, a, kind: pi.p.kind };
 }
 export const planHeight = (x, y) => planSample(x, y).h;
+
+// --- the path field: distance (m) past the bare strip's edge, every half metre
+// over the valley (r), and the same with landmark thresholds and floors added
+// (g: where no grass grows). The ground shader reads r for a smooth, straight
+// edge (the 2-3 m mesh made it zig-zag); the grass and tufts read g.
+const PF_RANGE = 4;   // encoded gap: -4..4 m in a byte
+const BARE_PADS = [0, 1, 3, 5];   // the arch's threshold, Hearthstead, the Tower, the Keep (PADS order)
+function buildPathField() {
+  const step = 0.5, x0 = -12, y0 = -12, nx = Math.round((WORLD.w + 24) / step) + 1, ny = Math.round((WORLD.h + 24) / step) + 1;
+  const path = new Float32Array(nx * ny).fill(PF_RANGE), bare = new Float32Array(nx * ny).fill(PF_RANGE);
+  for (const p of PATH_LIST) {
+    const vh = p.w / 2 + PATH_VIS, reach = vh + PF_RANGE;
+    for (let s = 0; s + 1 < p.pts.length; s++) {
+      const [ax, ay] = p.pts[s], [bx, by] = p.pts[s + 1], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0) / step)), i1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx) + reach - x0) / step));
+      const j0 = Math.max(0, Math.floor((Math.min(ay, by) - reach - y0) / step)), j1 = Math.min(ny - 1, Math.ceil((Math.max(ay, by) + reach - y0) / step));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = x0 + i * step, y = y0 + j * step;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+        const gap = Math.hypot(x - ax - t * dx, y - ay - t * dy) - vh, k = j * nx + i;
+        if (gap < path[k]) path[k] = gap;
+      }
+    }
+  }
+  bare.set(path);
+  for (const pi of BARE_PADS) {
+    const P = PADS[pi];
+    for (let j = 0; j < ny; j++) {
+      const y = y0 + j * step;
+      if (Math.abs(y - P.py) > P.R) continue;
+      for (let i = 0; i < nx; i++) {
+        const x = x0 + i * step, wx = x - P.px, wz = P.py - y;
+        if (wx * wx + wz * wz > P.R * P.R) continue;
+        const lx = wx * P.c - wz * P.s, lz = wx * P.s + wz * P.c;
+        const gap = Math.hypot(Math.max(P.x0 - lx, 0, lx - P.x1), Math.max(P.z0 - lz, 0, lz - P.z1)) - 0.6, k = j * nx + i;
+        if (gap < bare[k]) bare[k] = gap;
+      }
+    }
+  }
+  const bytes = new Uint8Array(nx * ny * 2);
+  for (let k = 0; k < nx * ny; k++) {
+    bytes[k * 2] = Math.round(Math.max(0, Math.min(1, (path[k] + PF_RANGE) / (2 * PF_RANGE))) * 255);
+    bytes[k * 2 + 1] = Math.round(Math.max(0, Math.min(1, (bare[k] + PF_RANGE) / (2 * PF_RANGE))) * 255);
+  }
+  const tex = new THREE.DataTexture(bytes, nx, ny, THREE.RGFormat, THREE.UnsignedByteType);
+  tex.unpackAlignment = 1;
+  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  // uv = (plan - rect.xy) / rect.zw lands on texel centres; gap = value * 2 * range - range
+  const rect = new THREE.Vector4(x0 - step / 2, y0 - step / 2, nx * step, ny * step);
+  const sample = (arr) => (x, y) => {
+    const fx = Math.min(nx - 1.001, Math.max(0, (x - x0) / step)), fy = Math.min(ny - 1.001, Math.max(0, (y - y0) / step));
+    const i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j, k = j * nx + i;
+    const a = arr[k], b = arr[k + 1], c = arr[k + nx], d = arr[k + nx + 1];
+    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+  };
+  return { tex, rect, range: PF_RANGE, pathGap: sample(path), bareGap: sample(bare) };
+}
 
 // ----------------------------------------------------------- river levels
 // each river resampled every metre with a water level that only falls
@@ -161,6 +223,7 @@ export class Terrain {
     this.mobile = mobile;
     this.rivers = Object.entries(RIVERS).map(([n, r]) => buildRiver(r, n));
     this.buildField();
+    this.pf = buildPathField();
   }
 
   // a height field sampled every metre over the valley (and 4 m in the
@@ -330,6 +393,7 @@ export class Terrain {
     geo.computeBoundingSphere();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
     mat.name = 'ground';
+    mat.userData.rmPath = this.pf;         // scenery/ground.js: the path's smooth edge and flecks
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'ground'; mesh.receiveShadow = true;
     mesh.userData.ground = true;           // the glyph composite draws it (and strokes the paths)
@@ -427,7 +491,8 @@ export class Terrain {
       const h = this.heightPlan(x, y);
       this.normalAt(x, -y, n);
       let d = 1 - smooth(0.12, 0.3, 1 - n.y);
-      d *= 1 - this.sampleF(this.F.path, x, y) * 0.95;
+      // bare across the whole strip and a margin past it, and on the landmark thresholds
+      d *= smooth(0.2, 1.6, this.pf.bareGap(x, y));
       d *= smooth(0.15, 0.9, h);
       d *= 0.55 + 0.9 * fbm(x / 11 + 7, y / 11 - 3);
       for (const b of blockers) if (Math.hypot(x - b.x, y - b.y) < b.r) d = 0;
@@ -439,7 +504,7 @@ export class Terrain {
     const tex = new THREE.DataTexture(half, nx, ny, THREE.RGBAFormat, THREE.HalfFloatType);
     tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
-    return { tex, x0: x0 - step / 2, y0: y0 - step / 2, w: nx * step, h: ny * step, plants: this.plants(blockers) };   // texel centres
+    return { tex, x0: x0 - step / 2, y0: y0 - step / 2, w: nx * step, h: ny * step, plants: this.plants(blockers), paths: this.pf };   // texel centres
   }
 
   // where the reeds grow (pampas and susuki along the river banks, round the
@@ -454,7 +519,7 @@ export class Terrain {
       const h = this.heightPlan(x, y);
       const w = this.waterAt(x, -y);
       if (w !== null && w > h - minH) return false;
-      if (this.sampleF(this.F.path, x, y) > 0.15) return false;
+      if (this.pf.bareGap(x, y) < 0.6) return false;
       if (this.normalAt(x, -y, n).y < 0.82) return false;
       for (const b of blockers) if (Math.hypot(x - b.x, y - b.y) < b.r + 1) return false;
       return true;

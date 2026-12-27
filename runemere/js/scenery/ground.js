@@ -13,6 +13,7 @@ import { WORLD } from '../geo.js';
 import { lin } from '../../../js/palette.js';
 import { GU } from '../glyphs.js';
 
+const PF_RANGE = 4;   // terrain.js path field: a byte encodes -4..4 m
 const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
 export const GROUND = {
   uCtOn: { value: 1 }, uCtStep: { value: 4 }, uCtAmt: { value: 0.35 },
@@ -22,25 +23,30 @@ export const GROUND = {
   uGG: { value: lin('moss') }, uGP: { value: lin('ash') }, uGTint: { value: 0 }, uGHill: { value: lin('haze') },
   // the ground's own surface-glyph look (overrides SG for it alone): more of its colour shows, and its ink takes its hue
   uSgBase: { value: 0.25 }, uSgInk: { value: 0.35 },
+  // the key light (sky.js look): the high fells shade their facets by it
+  uRmSunD: { value: new THREE.Vector3(0, 1, 0) }, uRmMoonD: { value: new THREE.Vector3(0, 1, 0) }, uRmSunK: { value: 1 },
 };
 // sky.js look: the ground follows the time of day
-export function tintGround(look) { GROUND.uGG = look.gG; GROUND.uGP = look.gP; GROUND.uGHill = look.rN; GROUND.uGTint.value = 1; GROUND.uSgBase.value = 0.6; GROUND.uSgInk.value = 0.8; }
+export function tintGround(look) { GROUND.uGG = look.gG; GROUND.uGP = look.gP; GROUND.uGHill = look.rN; GROUND.uGTint.value = 1; GROUND.uSgBase.value = 0.6; GROUND.uSgInk.value = 0.8;
+  if (look.uSunDir) { GROUND.uRmSunD = look.uSunDir; GROUND.uRmMoonD = look.uMoonDir; GROUND.uRmSunK = look.uSun; } }
 
-// the path's glyphs (the reference): dark earth densely strewn with small
-// pale dashes, instead of the field's sparse crosses and bars. Edits the
+// the path's glyphs (the reference): dark earth strewn with small pale
+// flecks, instead of the field's sparse crosses and bars. Edits the
 // surface-glyph block (js/ascii.js surfaceGlyphs) already in the shader: on
-// the path its cells are smaller, every cell is a dash (- / \ '), most cells
-// print, and the ink is pale (bone, a trace of the earth's hue), still lit a
-// little in the dark. Off the path nothing changes.
+// the path its cells are smaller and their rows staggered, each is a small
+// mark (. , ' and a short -, never the edge-to-edge strokes that joined into
+// bricks), about half print, and the ink is pale (bone, a trace of the
+// earth's hue), still lit a little in the dark. The high fells get sparse,
+// faint marks on a dark mass. Elsewhere nothing changes.
 const DASH = [
   ['vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);',
-   'float rmPathK = smoothstep(0.3, 0.7, vGPath), rmHillK = smoothstep(14.0, 30.0, vCtW.y) * (1.0 - rmPathK);\n        vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod * mix(1.0, 0.45, rmPathK) * mix(1.0, 0.5, rmHillK));'],
+   'float rmPathK = step(0.5, rmGP), rmHillK = smoothstep(14.0, 30.0, vCtW.y) * (1.0 - rmPathK);\n        vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod * mix(1.0, 0.5, rmPathK) * mix(1.0, 0.7, rmHillK));\n        g.x += rmPathK * fract(floor(g.y) * 0.618034);   // the path\'s rows staggered, so the flecks scatter instead of lining up'],
   ['vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);',
-   'if (rmPathK > 0.5) { float hk = fract(h * 7.13); gi = hk < 0.5 ? 22.0 : hk < 0.68 ? 19.0 : hk < 0.86 ? 20.0 : 34.0; }\n        else if (rmHillK > 0.5) { float hk = fract(h * 5.31); gi = hk < 0.3 ? 19.0 : hk < 0.6 ? 20.0 : hk < 0.82 ? 34.0 : 22.0; }\n        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);'],
+   'if (rmPathK > 0.5) { float hk = fract(h * 7.13); gi = hk < 0.34 ? 1.0 : hk < 0.6 ? 2.0 : hk < 0.84 ? 34.0 : 5.0; }   // small flecks: . , \' -\n        else if (rmHillK > 0.5) { float hk = fract(h * 5.31); gi = hk < 0.3 ? 19.0 : hk < 0.6 ? 20.0 : hk < 0.82 ? 34.0 : 1.0; }\n        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);'],
   ['ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);',
-   'float gaPath = ga * step(fract(h * 91.7 + 0.37), 0.9), gaHill = ga * step(fract(h * 91.7 + 0.37), 0.72);\n        ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);'],
+   'float gaPath = ga * step(fract(h * 91.7 + 0.37), 0.62), gaHill = ga * step(fract(h * 91.7 + 0.37), 0.3);\n        ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);'],
   ['gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;',
-   'gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * (1.0 - 0.3 * gaPath) + mix(uSgBone, hue, 0.15) * (0.4 + 0.8 * lt) * gaPath, rmPathK);\n          { float rmGrassK = (1.0 - smoothstep(0.05, 0.3, vGPath)) * (1.0 - rmHillK) * uGTint; vec3 dh = diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4);\n            gl_FragColor.rgb = mix(gl_FragColor.rgb, dh * dot(gl_FragColor.rgb, vec3(0.333)) * 1.2, 0.55 * rmGrassK); }   // the field between blades stays green under violet light\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * 1.15 * (1.0 - 0.3 * gaHill) + mix(vec3(1.0), hue, 0.5) * (0.3 + 0.75 * lt) * gaHill, rmHillK);\n          gl_FragColor.rgb = max(mix(vec3(dot(gl_FragColor.rgb, vec3(0.333))), gl_FragColor.rgb, 1.0 + 0.9 * rmHillK), 0.0);   // the ridge keeps a saturated hue (blue-teal by day)'],
+   'gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * (1.0 - 0.2 * gaPath) + mix(uSgBone, hue, 0.2) * (0.45 - 0.2 * uNight + 0.8 * lt) * gaPath, rmPathK);\n          { float rmGrassK = (1.0 - smoothstep(0.05, 0.3, rmGP)) * (1.0 - rmHillK) * uGTint; vec3 dh = diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4);\n            gl_FragColor.rgb = mix(gl_FragColor.rgb, dh * dot(gl_FragColor.rgb, vec3(0.333)) * 1.2, 0.55 * rmGrassK); }   // the field between blades stays green under violet light\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * 0.75 * (1.0 - 0.3 * gaHill) + mix(vec3(0.85), hue, 0.6) * (0.12 + 0.4 * lt) * gaHill, rmHillK);   // the fells: a dark mass with sparse, faint marks\n          gl_FragColor.rgb = max(mix(vec3(dot(gl_FragColor.rgb, vec3(0.333))), gl_FragColor.rgb, 1.0 + 0.5 * rmHillK), 0.0);   // the ridge keeps a saturated hue (blue-teal by day)'],
 ];
 function pathDashes(sh) {
   let fs = sh.fragmentShader;
@@ -54,18 +60,27 @@ export function shadeGround(mat) {
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
     pathDashes(sh);
-    Object.assign(sh.uniforms, GROUND, { uNight: GU.uNight });
+    const pf = mat.userData.rmPath;
+    Object.assign(sh.uniforms, GROUND, { uNight: GU.uNight, tRmPath: { value: pf ? pf.tex : blank }, uRmPath: { value: pf ? pf.rect : new THREE.Vector4(0, 0, 0, 0) } });
     if (GROUND.uGTint.value > 0) { sh.uniforms.uSgBase = GROUND.uSgBase; sh.uniforms.uSgInk = GROUND.uSgInk; }
     sh.vertexShader = 'attribute float aPath;\nvarying vec3 vCtW; varying float vGPath;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCtW = (modelMatrix * vec4(position, 1.0)).xyz; vGPath = aPath;');
-    sh.fragmentShader = `uniform float uCtOn, uCtStep, uCtAmt, uPoolAmt, uNight, uGTint; uniform vec4 uPool; uniform sampler2D tPool; uniform vec3 uBoneC, uAmberC, uGG, uGP, uGHill;
+    sh.fragmentShader = `uniform float uCtOn, uCtStep, uCtAmt, uPoolAmt, uNight, uGTint, uRmSunK; uniform vec3 uRmSunD, uRmMoonD; uniform vec4 uPool, uRmPath; uniform sampler2D tPool, tRmPath; uniform vec3 uBoneC, uAmberC, uGG, uGP, uGHill;
       varying vec3 vCtW; varying float vGPath;
 ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      // the path, per pixel from the terrain's half-metre distance field (soft, straight edges); else the mesh's own
+      float rmGP = vGPath;
+      if (uRmPath.z > 0.0) {
+        vec2 rpu = (vec2(vCtW.x, -vCtW.z) - uRmPath.xy) / uRmPath.zw;
+        float gap = texture2D(tRmPath, rpu).r * ${(2 * PF_RANGE).toFixed(1)} - ${PF_RANGE.toFixed(1)};
+        float fw = max(fwidth(gap), 0.02);
+        rmGP = 1.0 - smoothstep(-0.3 - fw, 0.2 + fw, gap);
+      }
       {
         // warm grass and a pale warm path at dusk, green by day, teal under the moon (keeps the field's variation)
         float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-        vec3 tint = mix(uGG * (0.62 + gl * 6.0), uGP * (0.45 + gl * 5.5), smoothstep(0.08, 0.5, vGPath));   // (the grass ground a little brighter, so the field between blades reads green)
+        vec3 tint = mix(uGG * (0.62 + gl * 6.0), uGP * (0.45 + gl * 5.5), smoothstep(0.08, 0.5, rmGP));   // (the grass ground a little brighter, so the field between blades reads green)
         // the high fells take the far ranges' colour (violet at dusk, blue-grey by day), so they read as mountains
-        tint = mix(tint, uGHill * (0.8 + gl * 3.0), smoothstep(14.0, 42.0, vCtW.y) * 0.85);
+        tint = mix(tint, uGHill * (0.5 + gl * 2.0), smoothstep(14.0, 42.0, vCtW.y) * 0.9);
         diffuseColor.rgb = mix(diffuseColor.rgb, tint, uGTint);
       }`).replace('#include <fog_fragment>', `
       {
@@ -86,7 +101,12 @@ export function shadeGround(mat) {
         float pool = texture2D(tPool, pu).r * step(0.0, pu.x) * step(pu.x, 1.0) * step(0.0, pu.y) * step(pu.y, 1.0);
         gl_FragColor.rgb += (diffuseColor.rgb + 0.02) * uAmberC * pool * uPoolAmt * uNight;
         // aerial light on the high fells: they glow faintly in the sky's colour, so their glyphs read against it
-        gl_FragColor.rgb += uGHill * smoothstep(12.0, 40.0, vCtW.y) * 0.3 * uGTint;
+        gl_FragColor.rgb += uGHill * smoothstep(12.0, 40.0, vCtW.y) * 0.1 * uGTint;
+        // the fells' facets: dark on the faces turned from the sun (or moon), lit on its
+        // side, so the ridge reads as peaks and valleys instead of one flat sheet
+        vec3 fn = normalize(cross(dFdx(vCtW), dFdy(vCtW))); fn *= sign(fn.y + 1e-4);
+        float face = dot(fn, normalize(mix(uRmMoonD, uRmSunD, uRmSunK)));
+        gl_FragColor.rgb *= mix(1.0, 0.45 + 1.0 * smoothstep(-0.15, 0.75, face), smoothstep(14.0, 32.0, vCtW.y) * uGTint);
       }
       #include <fog_fragment>`);
   };

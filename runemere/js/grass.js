@@ -2,7 +2,8 @@
 // instanced in a square tile that wraps around the reader, so the same
 // instances always cover the ground nearby. Each blade reads the ground
 // height and a grass density (0 on paths, water, rock and landmarks) from
-// the terrain's field texture. Drawn after the glyph composite (RM.fxScene),
+// the terrain's field texture, and keeps off the path's full width (and the
+// landmark thresholds) by the terrain's finer path field. Drawn after the glyph composite (RM.fxScene),
 // depth-tested by hand against the scene, so blades never add outline strokes.
 // Blades are dark moss with only their tips catching light; the reader parts
 // them in a small circle and leaves a wake that rises again over a few seconds.
@@ -19,6 +20,7 @@ import { glsl } from '../../js/palette.js';
 import { GU, GLYPH_GLSL, glyphAtlas, index as gIndex } from './glyphs.js';
 
 const TRAIL = 10;          // wake points behind the reader
+const PF_RANGE = 4;        // terrain.js path field: a byte encodes -4..4 m
 
 export function makeGrass({ field, count = 40000, tile = 80 }) {
   const phone = count < 20000;
@@ -40,14 +42,16 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
     uCenter: { value: new THREE.Vector2() }, uTile: { value: tile }, uReader: { value: new THREE.Vector3() }, uTrail: { value: trail },
     uBase: { value: new THREE.Color(0x4f6a3a) }, uTip: { value: new THREE.Color(0x4f6a3a).lerp(new THREE.Color(0xe8dcc4), 0.5) }, uBright: { value: 1 },
     tSceneDepth: rawUniforms.tSceneDepth, uScreen: rawUniforms.uScreen,
+    // the terrain's path field (g: metres past the bare strip and the landmark thresholds)
+    tPath: { value: field.paths ? field.paths.tex : null }, uPath: { value: field.paths ? field.paths.rect : new THREE.Vector4(0, 0, 0, 0) },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: uni, transparent: true, depthTest: false, depthWrite: false,
     vertexShader: /* glsl */`
-      uniform sampler2D tField; uniform vec4 uField; uniform vec2 uCenter; uniform float uTile, uTime; uniform vec3 uReader;
+      uniform sampler2D tField, tPath; uniform vec4 uField, uPath; uniform vec2 uCenter; uniform float uTile, uTime; uniform vec3 uReader;
       uniform vec4 uTrail[${TRAIL}];
       attribute vec4 aSeed;
-      varying vec2 vUv; varying float vGi, vH, vFade, vLit, vDepth;
+      varying vec2 vUv; varying float vGi, vH, vFade, vLit, vDepth, vEdge;
       float h1(float n) { return fract(sin(n) * 43758.5453); }
       void main() {
         // two in five blades crowd a small square round the reader (it wraps
@@ -61,8 +65,13 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         float dist = length(off);
         float dens = f.g * step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
         vFade = smoothstep(uTile * 0.5, uTile * 0.36, dist);
-        float keep = step(aSeed.z, dens) * step(0.01, vFade);
-        float hgt = (0.32 + 0.55 * h1(aSeed.x * 91.7)) * (0.65 + 0.5 * dens) * keep;
+        // none on the path (its full width and a margin) or a landmark's threshold: the
+        // field texture is too coarse (2 m) to hold that edge, the path field (0.5 m) does
+        float gap = uPath.z > 0.0 ? texture2D(tPath, (vec2(wxz.x, -wxz.y) - uPath.xy) / uPath.zw).g * ${(2 * PF_RANGE).toFixed(1)} - ${PF_RANGE.toFixed(1)} : 9.0;
+        float keep = step(aSeed.z, dens) * step(0.01, vFade) * step(0.3 + 0.5 * h1(aSeed.z * 13.1), gap);
+        vEdge = 1.0 - smoothstep(0.6, 2.6, gap);    // the blades along the path's edge catch the light (the reference's bright rim)
+        // fine, knee-high blades (about half a metre, the odd one taller)
+        float hgt = (0.2 + 0.3 * h1(aSeed.x * 91.7) + 0.12 * step(0.92, h1(aSeed.y * 7.7))) * (0.7 + 0.45 * dens) * keep;
         // the reader parts the blades in a small circle; his wake lies them
         // over along the way he came, and they rise again as it fades
         vec2 away = wxz - uReader.xz; float ad = length(away);
@@ -75,7 +84,7 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
           lie = max(lie, w * 0.4);
         }
         hgt *= 1.0 - lie;
-        float wid = hgt * 0.65;      // a glyph a little wider than its cell, so the strokes read as lush blades
+        float wid = hgt * 0.42;      // a narrow cell: the glyph's stroke reads as a fine blade
         // billboard around the vertical axis
         vec3 base = vec3(wxz.x, f.r - 0.03, wxz.y);
         vec3 toCam = cameraPosition - base; toCam.y = 0.0;
@@ -94,14 +103,17 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
       }`,
     fragmentShader: GLYPH_GLSL + /* glsl */`
       uniform sampler2D tSceneDepth; uniform vec2 uScreen; uniform vec3 uBase, uTip; uniform float uBright;
-      varying vec2 vUv; varying float vGi, vH, vFade, vLit, vDepth;
+      varying vec2 vUv; varying float vGi, vH, vFade, vLit, vDepth, vEdge;
       void main() {
         if (gl_FragCoord.z > texture2D(tSceneDepth, gl_FragCoord.xy / uScreen).x + 1e-5) discard;
         float a = glyph(vGi, vec2(vUv.x, 1.0 - vUv.y));
         if (a < 0.3) discard;
         // lush blades, darker at the root, the top third catching the light (sunlit yellow tips by day and dusk)
         float tip = smoothstep(0.5, 1.0, vH);
-        vec3 c = uBase * (0.35 + 0.85 * vH) + uTip * tip * (0.3 + 0.6 * tip) * (0.75 + vLit * 0.6);
+        vec3 c = uBase * (0.35 + 0.85 * vH) + uTip * tip * (0.3 + 0.6 * tip) * (0.75 + vLit * 0.6 + vEdge * 0.9);
+        // under the moon: darker and greyer, not a teal slab
+        float gl = dot(c, vec3(0.3, 0.55, 0.15));
+        c = mix(c, vec3(gl) * vec3(0.74, 0.86, 0.95), 0.7 * uNight) * (1.0 - 0.5 * uNight);
         c *= uBright * (0.35 + 0.65 * vFade);
         c += vec3(1.0, 0.6, 0.25) * vLit * vLit * 0.06 * tip;
         gl_FragColor = vec4(rmFog(c, vDepth), a * vFade);
