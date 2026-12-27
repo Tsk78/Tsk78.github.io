@@ -49,7 +49,7 @@
 attribute vec3 aP, aN; attribute vec4 aC, aI; attribute vec3 aD;
 uniform mat3 uR; uniform vec3 uOff[24]; uniform vec3 uL;
 uniform vec2 uRes, uC, uSrc; uniform vec4 uMote, uKick;
-uniform float uRS, uT, uB, uW, uPx, uDpr, uStill, uPass, uNG;
+uniform float uRS, uT, uB, uW, uPx, uDpr, uStill, uPass, uNG; uniform vec3 uGlow;
 varying vec3 vCol; varying float vG;
 const float DZ = 3.4;
 void hide() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; }
@@ -61,14 +61,15 @@ void main() {
   float called = step(aD.x, uT);
   float f = called * clamp((uT - aD.x) / aD.z, 0.0, 1.0);
   bool settled = uStill > 0.5 || f >= 1.0;
-  if ((uPass < 0.5) != settled) { hide(); return; }
+  // pass 0 settled glyphs, 1 the stream, 2 the glow under the settled ones
+  if ((uPass < 0.5 || uPass > 1.5) != settled) { hide(); return; }
   vec3 n = uR * aN;
   float dif = max(dot(n, uL), 0.0);
   float spec = pow(max(dot(reflect(-uL, n), vec3(0.0, 0.0, 1.0)), 0.0), 14.0) * aC.w;
-  float sh = 0.1 + 1.0 * dif;
-  if (n.z < 0.0) sh *= 0.32;                       // faces turned away stay dark
+  float sh = 0.26 + 0.95 * dif;
+  if (n.z < 0.0) sh *= 0.4;                       // faces turned away stay dark
   sh *= mix(1.0, 0.55, clamp((0.6 - p.z) / 2.0, 0.0, 1.0));   // and the far side dims
-  vec3 lit = aC.rgb * sh + vec3(1.0, 0.93, 0.8) * spec * 0.9;
+  vec3 lit = aC.rgb * sh * 1.25 + vec3(1.0, 0.95, 0.86) * spec * 1.15;
   lit = mix(lit, aC.rgb * 1.15, aI.w);
   if (fract(seed * 913.0 + uT * 0.07) < 0.0025) lit = mix(lit, vec3(1.0, 0.96, 0.86), 0.7);   // a twinkle
   vec2 pos; float size = uPx * s, depth = clamp(-p.z / 3.0, -0.99, 0.99);
@@ -111,6 +112,14 @@ void main() {
     pos += dk / lk * uRS * 1.3 * (0.4 + h1) * exp(-lk / uRS) * exp(-age * 1.5) * (1.0 - exp(-age * 25.0));
   }
   vCol = min(lit, vec3(1.0));
+  if (uPass > 1.5) {
+    // the glow: a share of the bright glyphs (and all lit-from-within ones)
+    // also lay down a big faint soft dot, under the crisp glyphs
+    float lum = max(vCol.r, max(vCol.g, vCol.b));
+    float g = smoothstep(0.5, 0.95, lum) * step(h2, uGlow.x) + aI.w * step(h2, 0.6);
+    if (g < 0.02) { hide(); return; }
+    vCol *= g * uGlow.y; vG = -1.0; size *= uGlow.z;
+  }
   gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, depth, 1.0);
   gl_PointSize = max(1.0, size * uDpr);
 }`;
@@ -120,6 +129,12 @@ uniform sampler2D uA; uniform vec2 uGrid; uniform float uAdd;
 varying vec3 vCol; varying float vG;
 void main() {
   vec2 cell = vec2(mod(vG, uGrid.x), floor(vG / uGrid.x));
+  if (vG < -0.5) {
+    vec2 q = gl_PointCoord - 0.5; float r2 = dot(q, q) * 4.0;
+    float g = exp(-r2 * 3.0) * (1.0 - r2);
+    if (g < 0.004) discard;
+    gl_FragColor = vec4(vCol * g, 1.0); return;
+  }
   float a = texture2D(uA, (cell + gl_PointCoord) / uGrid, -1.2).a;
   if (a < 0.2) discard;
   gl_FragColor = vec4(vCol * min(1.0, a * 1.6), 1.0);
@@ -545,16 +560,17 @@ import { Knight3D } from './knight.js';`],
   const parts = shape.parts.slice(0, 24);
 
   // ------------------------------------------------------------ materials
-  // two clear metals, gold and silver-white, with stone, straw and brass
-  // between them; [rgb, specular, share]. Runes, flame: lit from within.
+  // mostly gold and amber (the reference's warm swarm), white highlights
+  // flecked through, silver-white kept as the accent metal (blades, bands);
+  // [rgb, specular, share]. Runes (teal), flame: lit from within.
   const MAT = {
-    gold: [[[1, 0.72, 0.28], 0.9, 0.8], [[1, 0.84, 0.48], 0.9, 0.2]],
-    brass: [[[0.84, 0.46, 0.17], 0.55, 1]],
-    straw: [[[0.93, 0.68, 0.33], 0.3, 0.85], [[0.72, 0.47, 0.2], 0.2, 0.15]],
-    stone: [[[0.8, 0.79, 0.76], 0.3, 0.78], [[0.6, 0.63, 0.68], 0.25, 0.17], [[0.95, 0.72, 0.36], 0.5, 0.05]],
-    silver: [[[0.9, 0.91, 0.93], 1, 0.9], [[1, 0.94, 0.82], 1, 0.1]],
-    water: [[[0.28, 0.58, 0.66], 0.7, 0.8], [[0.72, 0.84, 0.9], 0.9, 0.2]],
-    moon: [[[0.94, 0.93, 0.89], 0.35, 1]],
+    gold: [[[1, 0.7, 0.26], 0.9, 0.72], [[1, 0.86, 0.52], 1, 0.2], [[1, 0.97, 0.88], 1, 0.08]],
+    brass: [[[0.96, 0.56, 0.2], 0.6, 0.9], [[1, 0.9, 0.7], 0.8, 0.1]],
+    straw: [[[0.98, 0.7, 0.32], 0.35, 0.8], [[0.8, 0.5, 0.2], 0.25, 0.12], [[1, 0.93, 0.78], 0.5, 0.08]],
+    stone: [[[1, 0.68, 0.32], 0.4, 0.6], [[0.82, 0.52, 0.25], 0.3, 0.24], [[1, 0.95, 0.84], 0.7, 0.16]],
+    silver: [[[0.9, 0.91, 0.93], 1, 0.85], [[1, 0.94, 0.82], 1, 0.15]],
+    water: [[[0.28, 0.58, 0.66], 0.7, 0.7], [[0.72, 0.84, 0.9], 0.9, 0.15], [[1, 0.78, 0.4], 0.6, 0.15]],
+    moon: [[[1, 0.9, 0.7], 0.4, 0.75], [[1, 0.98, 0.92], 0.5, 0.25]],
     rune: [[[0.23, 0.84, 0.72], 0, 1]],
     flame: [[[1, 0.7, 0.3], 0, 0.7], [[1, 0.88, 0.6], 0, 0.3]],
   };
@@ -605,6 +621,35 @@ import { Knight3D } from './knight.js';`],
     for (let k = 0; k < N; k++) { const d = cnt[bk(call[k])]++; SB.set(tmp.subarray(k * ST, k * ST + ST), d * ST); }
     for (let k = 0; k < N; k++) { CS[k] = SB[k * ST + 11]; DY[k * 3] = 1e6; }
   }
+  // how big the object draws (in units of the scale RS): the finished,
+  // front-on view's box and centre, and how far the exploded views (parts
+  // apart, tilted, at 0.74 scale) reach from that centre, so size() can fill
+  // the stage with the finished object without the exploded one clipping
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const FIT = (() => {
+    const DZ = 3.4, step = Math.max(1, N / 4000 | 0);
+    function ext(v, A, cx, cy) {
+      const yaw = -0.85 + 0.68 * v, pitch = (shape.pitch || 0.15) + 0.5 * (1 - v);
+      const c = Math.cos(yaw), s = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let k = 0; k < N; k += step) {
+        const o = k * ST, p = parts[SB[o + 10] | 0], off = p.off || [0, 0, 0], kk = 1 - smooth(p.stage * 0.16, p.stage * 0.16 + 0.52, A);
+        const x = SB[o] + off[0] * kk, y = SB[o + 1] + off[1] * kk, z = SB[o + 2] + off[2] * kk;
+        const px = c * x + s * z, py = -sp * s * x + cp * y + sp * c * z, pz = -cp * s * x - sp * y + cp * c * z;
+        const q = DZ / (DZ - pz), X = px * q, Y = py * q;
+        x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+      }
+      return { x0, x1, y0, y1 };
+    }
+    const F = ext(1, 1), cx = (F.x0 + F.x1) / 2, cy = (F.y0 + F.y1) / 2;
+    // reach from the finished centre: left, right, up, down
+    let l = cx - F.x0, r = F.x1 - cx, u = cy - F.y0, d = F.y1 - cy;
+    for (const [v, A] of [[0, 0], [0.15, 0], [0.3, 0], [0.4, 0.2], [0.55, 0.45], [0.75, 0.7], [0.9, 0.88]]) {
+      const E = ext(v, A), f = 0.74 + 0.26 * A;
+      l = Math.max(l, (cx - E.x0) * f); r = Math.max(r, (E.x1 - cx) * f); u = Math.max(u, (cy - E.y0) * f); d = Math.max(d, (E.y1 - cy) * f);
+    }
+    return { w: F.x1 - F.x0, h: F.y1 - F.y0, cx, cy, l, r, u, d };
+  })();
 
   // ------------------------------------------------------------ the page
   const css = document.createElement('style');
@@ -638,8 +683,10 @@ import { Knight3D } from './knight.js';`],
 .sw-foot { display: flex; align-items: center; gap: 12px; padding: 11px 14px 13px; border-top: 1px solid rgb(232 220 196 / 0.07); color: rgb(232 220 196 / 0.62); white-space: pre; }
 .sw-foot .t { flex: 1; min-width: 0; overflow: hidden; color: rgb(232 220 196 / 0.3); text-align: center; }
 .sw-foot .t b { font-weight: 400; color: rgb(232 220 196 / 0.75); }
-.sw-col .hint-pixie { margin: 0 0 10px; padding: 0 16px; max-width: 100%; box-sizing: border-box; text-align: center; }
-.sw-col #loader-simple { margin: 0 0 12px; }
+#loader.sw .sw-col .hint-pixie { margin: 0 0 12px; padding: 0 16px; max-width: 100%; box-sizing: border-box; text-align: center; line-height: 1.5; }
+#loader.sw .sw-col #loader-simple { position: relative; margin: 0 0 14px; }
+/* the pill's room is kept from the start (it shows after 12 s), so the stage above never shrinks under the object */
+#loader.sw .sw-col #loader-simple[hidden] { display: block; visibility: hidden; }
 @keyframes sw-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sw-cur { animation: none; } #loader.sw.done { transition-delay: 0s; } }
 `;
@@ -689,7 +736,7 @@ import { Knight3D } from './knight.js';`],
   // ------------------------------------------------------------ GL
   gl.useProgram(prog);
   const U = {};
-  for (const n of ['uR', 'uOff', 'uL', 'uRes', 'uC', 'uSrc', 'uMote', 'uKick', 'uRS', 'uT', 'uB', 'uW', 'uPx', 'uDpr', 'uStill', 'uPass', 'uAdd', 'uNG', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['uR', 'uOff', 'uL', 'uRes', 'uC', 'uSrc', 'uMote', 'uKick', 'uRS', 'uT', 'uB', 'uW', 'uPx', 'uDpr', 'uStill', 'uPass', 'uAdd', 'uNG', 'uA', 'uGrid', 'uGlow']) U[n] = gl.getUniformLocation(prog, n);
   const sbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sbuf); gl.bufferData(gl.ARRAY_BUFFER, SB, gl.STATIC_DRAW);
   const attr = (n, size, stride, off) => { const l = gl.getAttribLocation(prog, n); if (l < 0) return; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride, off); };
   attr('aP', 3, ST * 4, 0); attr('aN', 3, ST * 4, 12); attr('aC', 4, ST * 4, 24); attr('aI', 4, ST * 4, 40);
@@ -733,11 +780,20 @@ import { Knight3D } from './knight.js';`],
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     gl.viewport(0, 0, cv.width, cv.height);
     regionB = col.getBoundingClientRect().top || H * 0.66;
-    cxS = W / 2; cyS = regionB * 0.5;
-    RS = Math.min(W * 0.38, regionB * 0.36, 330);
+    // the finished object fills ~84% of the stage's height (or 90% of its
+    // width), as long as the exploded view still fits inside it
+    // (the finished object sits in the middle unless the exploded one needs it nudged)
+    RS = Math.min(regionB * 0.84 / FIT.h, W * 0.9 / FIT.w, regionB * 0.97 / (FIT.u + FIT.d), W * 0.97 / (FIT.l + FIT.r));
+    const fitIn = (mid, lo, hi) => Math.min(Math.max(mid, lo), Math.max(lo, hi));
+    cxS = fitIn(W / 2, FIT.l * RS + W * 0.015, W * 0.985 - FIT.r * RS);
+    cyS = fitIn(regionB / 2, FIT.u * RS + regionB * 0.015, regionB * 0.975 - FIT.d * RS);
     gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uDpr, dpr);
     // the glyph's cell: about 5 px on phones, 7 on desktop (the glyph itself is two thirds of that)
-    gl.uniform1f(U.uPx, Math.max(4.6, Math.min(7, RS / 38)) * Math.min(1, Math.sqrt(24000 / N)) ** 0.5);
+    // (the low tiers' sparser clouds take a slightly bigger glyph, so the object still reads)
+    gl.uniform1f(U.uPx, Math.max(4.6, Math.min(7.5, RS / 30)) * Math.min(1.3, Math.max(0.8, (24000 / N) ** 0.25)));
+    // the glow: share of bright glyphs, strength, size (fewer, smaller on the low tiers)
+    const lo = N < 24000;
+    gl.uniform3f(U.uGlow, lo ? 0.35 : 0.5, lo ? 0.15 : 0.12, lo ? 3.6 : 4.2);
     drawn = -1;
   }
 
@@ -812,11 +868,10 @@ import { Knight3D } from './knight.js';`],
   }
 
   // ------------------------------------------------------------ the frame
-  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const OFF = new Float32Array(24 * 3);
   let prev = t0, lastPanel = 0, frameNo = 0, called = 0, ahead = 0;
   let lastMsg = '', lastFr = '', lastGc = '', lastIdle = null;
-  window.__swarm = { glyphs: N, ms: 0 };
+  window.__swarm = { glyphs: N, ms: 0, fit: FIT, rs: () => [RS, cxS, cyS, regionB] };
   function frame(now) {
     if (!document.body.contains(root)) {                  // main.js removed the loader: free the GPU
       const ext = gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext();
@@ -876,13 +931,13 @@ import { Knight3D } from './knight.js';`],
     });
     gl.uniform3fv(U.uOff, OFF);
     const rs = RS * (0.74 + 0.26 * A);
-    gl.uniform1f(U.uRS, rs); gl.uniform2f(U.uC, cxS, cyS);
+    gl.uniform1f(U.uRS, rs); gl.uniform2f(U.uC, cxS - FIT.cx * rs, cyS - FIT.cy * rs);
     gl.uniform2f(U.uSrc, Math.max(-W * 0.04, cxS - rs * 2.6), Math.min(regionB - rs * 0.3, cyS + rs * 1.05));
     gl.uniform1f(U.uT, t); gl.uniform1f(U.uB, shownB);
 
     // the pixie: follows the pointer, or wanders round the object
     pt.seen -= dt;
-    const tx = pt.seen > 0 ? pt.x : cxS + rs * 1.05 * Math.sin(t * 0.4), ty = pt.seen > 0 ? pt.y - 8 : cyS + rs * 0.55 * Math.sin(t * 0.8);
+    const tx = pt.seen > 0 ? pt.x : cxS + Math.min(rs * 1.05, W * 0.44) * Math.sin(t * 0.4), ty = pt.seen > 0 ? pt.y - 8 : cyS + Math.min(rs * 0.55, regionB * 0.4) * Math.sin(t * 0.8);
     mote.vx += ((tx - mote.x) * 9 - mote.vx * 4.5) * dt; mote.vy += ((ty - mote.y) * 9 - mote.vy * 4.5) * dt;
     mote.x += mote.vx * dt; mote.y += mote.vy * dt;
     const my = mote.y + Math.sin(t * 2.6) * 3;
@@ -910,9 +965,15 @@ import { Knight3D } from './knight.js';`],
     if (still) { const key = shownB * 1000 + (doneAt ? 1 : 0); if (key === drawn) return; drawn = key; }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    const n1 = still ? N : called;
+    // the glow first, added light under everything, so the glyphs stay crisp on top
+    if (n1 > 0) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.disable(gl.DEPTH_TEST); gl.uniform1f(U.uPass, 2);
+      gl.drawArrays(gl.POINTS, 0, n1);
+      gl.enable(gl.DEPTH_TEST);
+    }
     // settled glyphs: opaque, depth-tested, so the near side hides the far
     gl.disable(gl.BLEND); gl.depthMask(true); gl.uniform1f(U.uPass, 0); gl.uniform1f(U.uAdd, 0);
-    const n1 = still ? N : called;
     if (n1 > 0) gl.drawArrays(gl.POINTS, 0, n1);
     // the stream and glyphs in flight: added light, over everything
     if (!still && ahead > settled) {
