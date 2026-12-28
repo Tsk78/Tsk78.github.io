@@ -36,7 +36,8 @@ const C = (hex) => new THREE.Color(hex);   // sRGB hex -> linear working colour
 const STONE_WARM = [0x3a2620, 0x9a7458, 0xd8b088];
 // inkBr: the glyphs' brightness (SG.inkBr is 1.3): bright, warm ink washes out to cream through the
 // tone mapping, so pale walls print a little dimmer and keep their hue
-const DEF = { k: 0.85, lv: [0.12, 0.62], keep: 0.6, ink: 0.7, hue: 0.85, base: 0.34, own: 0.5, inkBr: 0.95 };
+const DEF = { k: 0.85, lv: [0.12, 0.62], keep: 0.6, ink: 0.7, hue: 0.85, base: 0.34, own: 0.5, inkBr: 0.95, nlift: 0.07 };
+// nlift: a little of the part's colour as light at night (moonlit, so the buildings read as colour, not black)
 const PAL = {
   // the arch: warm sandstone; its runes are its emission and stay readable
   A: { '*': { g: [0x4a2e20, 0xb07a48, 0xe8c088], k: 0.72, inkBr: 0.9, ink: 0.6, hue: 0.85, base: 0.34 } },
@@ -65,7 +66,7 @@ const PAL = {
     lamp_glow: { em: 0xffb24a, glow: [0.6, 1.5] },
   },
   // the Moonring: cool silver and violet stone, a moon motif over the altar
-  E: { moonring: { g: [0x2a1e50, 0x8a78d0, 0xd8d4ff], k: 0.9, ink: 0.8, hue: 0.95, base: 0.36, own: 0.6, moss: [0x4a6ac0, 0.6], glow: [0.8, 1.6] } },
+  E: { moonring: { g: [0x2a1e50, 0x8a78d0, 0xd8d4ff], k: 0.9, ink: 0.8, hue: 0.95, base: 0.36, own: 0.6, moss: [0x4a6ac0, 0.6], glow: [0.8, 1.6], nlift: 0.18 } },
   // Beacon Keep: honey-grey stone, red and gold heraldry, a lit brazier
   F: {
     beacon_keep: { g: [0x281a14, 0x86603a, 0xb89058], k: 0.9, hue: 0.95, inkBr: 0.8, base: 0.28, keep: 0.75, roof: { y: [25.5, 27], g: [0x3a1a10, 0x8a4a2a, 0xd08a50], k: 0.6 }, moss: [0x5a7a3a, 0.6], ink: 0.7, base: 0.34 },
@@ -73,10 +74,10 @@ const PAL = {
     window_glass: { em: 0xffa848, glow: [0.6, 1.6] },
   },
   // Inkhold: ink-blue ruin, moss in the cracks, teal runes
-  ink: { inkhold: { g: [0x0a0e2e, 0x2a3a88, 0x6a8ad0], k: 0.92, lv: [0.15, 0.75], ink: 0.85, hue: 0.95, base: 0.3, own: 0.65, moss: [0x2a8a5a, 0.9] } },
+  ink: { inkhold: { g: [0x0a0e2e, 0x2a3a88, 0x6a8ad0], k: 0.92, lv: [0.15, 0.75], ink: 0.85, hue: 0.95, base: 0.3, own: 0.65, moss: [0x2a8a5a, 0.9], nlift: 0.12 } },
   // the drowned bell's isle: green-grey stone, vermilion timbers, a bronze bell
   isle: {
-    isle: { g: [0x10241e, 0x3a6a5c, 0x78a890], k: 0.9, inkBr: 0.8, base: 0.28, keep: 0.6, moss: [0x5a9a3a, 0.85], ink: 0.75, hue: 0.95, base: 0.34,
+    isle: { g: [0x163a32, 0x4a8a74, 0x9ad0b0], k: 0.9, inkBr: 0.8, base: 0.28, keep: 0.6, moss: [0x5a9a3a, 0.85], ink: 0.75, hue: 0.95, base: 0.34,
       red: { from: 0xa08a68, g: [0x5a0e08, 0xd03a1c, 0xff8a50], k: 0.85 } },
     bell: { g: [0x3a2008, 0xb07a2a, 0xffd070], k: 0.95, ink: 0.9, hue: 1, own: 0.7 },
   },
@@ -155,7 +156,7 @@ export function gradeMaterial(mat, spec, y0) {
     uBgMoss: { value: C(s.moss ? s.moss[0] : 0) }, uBgMossK: { value: s.moss ? s.moss[1] : 0 },
     uBgRedRef: { value: s.red ? new THREE.Vector3(...C(s.red.from).toArray().map(Math.sqrt)) : new THREE.Vector3() },
     uBgRedLo: { value: C(s.red ? s.red.g[0] : 0) }, uBgRedMid: { value: C(s.red ? s.red.g[1] : 0) }, uBgRedHi: { value: C(s.red ? s.red.g[2] : 0) }, uBgRedK: { value: s.red ? s.red.k : 0 },
-    uBgHue: { value: s.hue }, uBgOwn: { value: s.own }, uBgGlow: { value: new THREE.Vector2(...(s.glow || [1, 1])) },
+    uBgHue: { value: s.hue }, uBgOwn: { value: s.own }, uBgNLift: { value: s.nlift }, uBgGlow: { value: new THREE.Vector2(...(s.glow || [1, 1])) },
     uSgInk: { value: s.ink }, uSgBase: { value: s.base }, uSgInkBr: { value: s.inkBr },
     ...(s.shops ? shopUniforms() : {}),
   };
@@ -169,13 +170,13 @@ export function gradeMaterial(mat, spec, y0) {
     Object.assign(sh.uniforms, U);
     if (!mat.userData.sg) { delete sh.uniforms.uSgInk; delete sh.uniforms.uSgBase; delete sh.uniforms.uSgInkBr; } else Object.assign(sh.uniforms, sgU);
     const head = defs.map((d) => `#define ${d}\n`).join('') + `uniform vec3 uBgLo, uBgMid, uBgHi, uBgRLo, uBgRMid, uBgRHi, uBgMoss, uBgRedRef, uBgRedLo, uBgRedMid, uBgRedHi; uniform vec2 uBgLv, uBgRoofY, uBgGlow;
-      uniform float uBgK, uBgKeep, uBgY0, uBgRoofK, uBgMossK, uBgRedK, uBgHue, uBgOwn, uNight;
+      uniform float uBgK, uBgKeep, uBgY0, uBgRoofK, uBgMossK, uBgRedK, uBgHue, uBgOwn, uBgNLift, uNight;
       ${s.shops ? 'uniform vec2 uBgShopP[8]; uniform vec3 uBgShopC[8];' : ''}
       varying vec3 vBgW; varying vec3 vBgN;\n`;
     sh.uniforms.uNight = GU.uNight;
     sh.vertexShader = 'varying vec3 vBgW; varying vec3 vBgN;\n' + sh.vertexShader.replace(...GRADE_VS);
     let fs = head + sh.fragmentShader;
-    if (s.g) fs = fs.replace('#include <map_fragment>', '#include <map_fragment>\n' + GRADE_FS);
+    if (s.g) fs = fs.replace('#include <map_fragment>', '#include <map_fragment>\n' + GRADE_FS).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uBgNLift * uNight;');
     if (s.glow) fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= mix(uBgGlow.x, uBgGlow.y, uNight) * (0.94 + 0.06 * sin(dot(vBgW, vec3(1.3, 0.7, 2.1)) + uBgY0));');
     if (mat.userData.sg) fs = fs.replace(...HUE);
     sh.fragmentShader = fs;
@@ -237,8 +238,8 @@ function solidMesh() {
   mat.customProgramCacheKey = () => 'bldsolid';
   return new THREE.InstancedMesh(g, mat, CAP.solid);
 }
-function roundMesh() {
-  const g = new THREE.IcosahedronGeometry(0.5, 1);
+function roundMesh(mobile) {
+  const g = new THREE.IcosahedronGeometry(0.5, mobile ? 0 : 1);   // (phones: 20 triangles a blossom, not 80)
   g.deleteAttribute('uv');
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, flatShading: true });
   mat.name = 'bld_round';
@@ -324,7 +325,7 @@ function fxMesh() {
 class Props {
   constructor({ scene, fxScene, glyphs, mobile }) {
     this.mobile = mobile;
-    this.cloth = clothMesh(); this.solid = solidMesh(); this.round = roundMesh(); this.fx = fxMesh();
+    this.cloth = clothMesh(); this.solid = solidMesh(); this.round = roundMesh(mobile); this.fx = fxMesh();
     for (const m of [this.cloth, this.solid, this.round]) {
       m.count = 0; m.userData.landmark = true; m.userData.scenery = true; m.receiveShadow = true;
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(m.instanceMatrix.count * 3), 3);
@@ -337,7 +338,9 @@ class Props {
     for (const m of [this.cloth, this.solid, this.round]) dayLift(m, 0.6);
     for (const m of [this.cloth, this.solid, this.round]) {   // a little of their own colour as light, so dusk leaves no black blobs
       const prev = m.material.onBeforeCompile;
-      m.material.onBeforeCompile = (sh, r) => { prev.call(m.material, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * 0.16;'); };
+      // (cloth more: an awning's underside is in its own shade, and printed nothing but black)
+      const k = m === this.cloth ? '0.4' : '0.16';
+      m.material.onBeforeCompile = (sh, r) => { prev.call(m.material, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * ' + k + ';'); };
     }
     glyphs(this.cloth, { cell: 0.03, density: 0.8 });
     glyphs(this.solid, { cell: 0.035, density: 0.75 });
@@ -507,9 +510,12 @@ const DRESS = {
       const front = lp.clone().addScaledVector(n, -0.15);
       // a striped awning over the door, tilted out (not where the hall has its own porch roof)
       const aw = front.clone().addScaledVector(t, i % 2 ? 1.2 : -1.2);
-      const up = aw.clone().addScaledVector(n, 0.8).setY(base + 1.6).applyMatrix4(F);
-      ray.set(up, new THREE.Vector3(0, 1, 0)); ray.far = 2.2;
-      if (!ray.intersectObject(slot.modelRoot, true).length) P.cloth_(F, [aw.x, base + 3.0, aw.z], 2.6, 1.3, col, { yaw, pitch: -1.05, sway: 0.03, stripes: 6, col2: 0xf4e8d0 });
+      const hits = [0.3, 0.9, 1.5].some((o) => { ray.set(aw.clone().addScaledVector(n, o).setY(base + 0.9).applyMatrix4(F), new THREE.Vector3(0, 1, 0)); ray.far = 3.6; return ray.intersectObject(slot.modelRoot, true).some((h) => !/bunting/.test(h.object.name)); });
+      // (six slats of the solid mesh in the hall's colour and bone: a thin cloth seen from below printed black)
+      if (!hits) for (let k = 0; k < 6; k++) {
+        const c = aw.clone().addScaledVector(t, (k - 2.5) * 0.44).addScaledVector(n, 0.6);
+        P.box(F, [c.x, base + 2.75, c.z], [0.44, 0.05, 1.3], k % 2 ? 0xf4e8d0 : col, yaw, 0.45);
+      }
       // a banner hanging from a bracket on the other side
       const bn = front.clone().addScaledVector(t, i % 2 ? -1.6 : 1.6).addScaledVector(n, 0.35);
       P.box(F, [bn.x, base + 4.15, bn.z], [0.06, 0.06, 0.7], 0x2a1a10, yaw);
