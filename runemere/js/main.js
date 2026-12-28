@@ -22,6 +22,7 @@ import { makeGrass } from './grass.js';
 import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
 import { UI } from './ui.js';
 import { buildScenery } from './scenery/index.js';
+import { dressBuildings } from './scenery/buildings.js';
 import { upgrade } from '../../js/lite.js';
 
 const params = new URLSearchParams(location.search);
@@ -240,6 +241,7 @@ if (params.get('grass') !== '0') {
 tb = performance.now();
 const scenery = buildScenery({ scene, fxScene: ascii.fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field: grassField, tile: GRASS_TILE });
 window.__boot.scenery = Math.round(performance.now() - tb);
+dressBuildings({ scene, fxScene: ascii.fxScene, landmarks, on, glyphs, mobile, params });   // colour and dressing for the landmark buildings
 
 const rig = new CameraRig(camera, { terrain, portrait, reducedMotion, keyHold: params.get('keyhold') === '1' });
 rig.yaw = player.yaw + Math.PI;
