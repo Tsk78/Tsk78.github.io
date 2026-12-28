@@ -222,7 +222,7 @@ The Scrivener and the Ferrywoman are clones (`SkeletonUtils.clone`) of the reade
 | Triangles | 19,935: head 5,924, suit 8,005, gloved hands 1,952, shoes 1,732, tails 940, hat 1,064, eyes 172, chain and pocket square 146 |
 | Draw calls | 2 (the skinned figure, the hat), one material, each also in the shadow pass |
 | Texture | one atlas: 1k on phones (50 KB WebP), 2k on desktop (156 KB) |
-| Files | `tinker.glb` 147 KB, 19 bones, no clips |
+| Files | `tinker.glb` 148 KB, 19 bones, no clips |
 
 One material (`tinkerMaterial`) draws every surface; a vertex colour says which it is. Cloth gets a twill weave bumped into the normal (it fades out with distance) and a fuzz rim; skin gets wrapped light that comes back warm past the terminator and a soft sheen; leather, silk and the eyes are glossy, the chain is metal. In the world he is printed in the hero's glyph tier (density 1, 2 cm cells), toned by `tinkerGlyphs`: the ground under the glyphs keeps 90 % of his lit colour, the ink is held to 0.55, and on skin and eyes the print is fainter still, so the face reads as a face up close. `?tkb=` and `?tki=` try other values for the two. Preview: `tools/npc/preview.html?only=tinker&studio=1` (add `&glyph=1` for the print).
 

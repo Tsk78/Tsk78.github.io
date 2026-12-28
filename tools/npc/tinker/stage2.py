@@ -345,15 +345,22 @@ shade = ss(lipU[1] + 0.012, lipU[1] - 0.012, p[:, 1]) * ss(0.0, 0.05, p[:, 2]) *
 skc = skc * (1 - 0.13 * shade[:, None]) + np.array([0.33, 0.33, 0.36]) * 0.13 * shade[:, None]
 atlas[ys, xs] = np.clip(skc, 0, 1)
 # hair: dark, greying at the temples; the hairline by azimuth round the head
-phi = np.degrees(np.arctan2(ax, p[:, 2] - zc))
-ET = ear_hi[1] + 0.001
-line = np.interp(phi, [0, 25, 50, 68, 80, 100, 112, 128, 150, 180], [EY + 0.068, EY + 0.068, EY + 0.05, EY + 0.036, ET, ET, EY - 0.01, EY - 0.05, EY - 0.066, EY - 0.07])
-jit = (vnoise(p, (70, 25, 70)) - 0.5) * 0.008 + (vnoise(p, (700, 60, 700)) - 0.5) * 0.004
-is_ear = (ax > 0.0715) & (p[:, 1] > ear_lo[1] - 0.003) & (p[:, 1] < ear_hi[1] - 0.003) & (p[:, 2] < ear_hi[2] + 0.003) & (p[:, 2] > ear_lo[2] + 0.005)
-hair = ss(-0.003, 0.003, p[:, 1] - line + jit)
-# sideburns, down in front of the ear to the lobe
-sb_ = ss(ear_hi[2] - 0.002, ear_hi[2] + 0.003, p[:, 2]) * ss(ear_hi[2] + 0.021, ear_hi[2] + 0.013, p[:, 2] + jit) * ss(ear_lo[1] + 0.016, ear_lo[1] + 0.026, p[:, 1] + jit) * (p[:, 1] < EY + 0.045) * (ax > 0.045)
-hair = np.maximum(hair, sb_) * (~is_ear)
+def hair_at(p):
+    """0..1: how much of each point of the head (posed space) is under hair; also the sideburn part and the azimuth"""
+    ax = np.abs(p[:, 0])
+    phi = np.degrees(np.arctan2(ax, p[:, 2] - zc))
+    ET = ear_hi[1] + 0.001
+    line = np.interp(phi, [0, 25, 50, 68, 80, 100, 112, 128, 150, 180], [EY + 0.068, EY + 0.068, EY + 0.05, EY + 0.036, ET, ET, EY - 0.01, EY - 0.05, EY - 0.066, EY - 0.07])
+    jit = (vnoise(p, (70, 25, 70)) - 0.5) * 0.008 + (vnoise(p, (700, 60, 700)) - 0.5) * 0.004
+    is_ear = (ax > 0.0715) & (p[:, 1] > ear_lo[1] - 0.003) & (p[:, 1] < ear_hi[1] - 0.003) & (p[:, 2] < ear_hi[2] + 0.003) & (p[:, 2] > ear_lo[2] + 0.005)
+    hair = ss(-0.003, 0.003, p[:, 1] - line + jit)
+    # sideburns, down in front of the ear to the lobe
+    sb_ = ss(ear_hi[2] - 0.002, ear_hi[2] + 0.003, p[:, 2]) * ss(ear_hi[2] + 0.021, ear_hi[2] + 0.013, p[:, 2] + jit) * ss(ear_lo[1] + 0.016, ear_lo[1] + 0.026, p[:, 1] + jit) * (p[:, 1] < EY + 0.045) * (ax > 0.045)
+    return np.maximum(hair, sb_) * (~is_ear), sb_, phi
+hair, sb_, phi = hair_at(p)
+# (hair is matt: the vertices under it leave the skin's sheen and scatter behind)
+hv = hair_at(head.P)[0]
+head.col = head.col * (1 - hv[:, None]) + np.array([0.0, 0.12, 0.0]) * hv[:, None]
 strand = vnoise(p, (1500, 90, 1500)) * 0.6 + vnoise(p, (600, 30, 600)) * 0.4
 grey = np.clip(ss(35, 70, phi) * ss(140, 100, phi) * ss(EY + 0.075, EY + 0.0, p[:, 1]) * 0.8 + sb_ * ss(EY + 0.04, EY + 0.02, p[:, 1]) * 0.45, 0, 0.9) * (0.4 + 0.9 * vnoise(p, (900, 60, 900)))
 hc_ = (np.array([0.1, 0.082, 0.07])[None] * (0.55 + 0.9 * strand[:, None])) * (1 - grey[:, None]) + np.array([0.5, 0.5, 0.52])[None] * (0.5 + 0.7 * strand[:, None]) * grey[:, None]
