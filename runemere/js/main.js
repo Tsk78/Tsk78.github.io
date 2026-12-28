@@ -670,7 +670,7 @@ const intro = (async () => {
 })();
 await zone0;
 ascii.collect();
-const rest = landmarks.list.filter((s) => s.id !== 'A').map((s) => s.id);
+const rest = landmarks.list.filter((s) => s.id !== 'A').sort((a, b) => a.position.distanceToSquared(player.position) - b.position.distanceToSquared(player.position)).map((s) => s.id);   // nearest first
 (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => { ascii.collect(); return upgradeLandmarks(); }), { timeout: 2500 });
 // the landmarks arrive as stand-ins (manifest "file": 256 px textures); then,
 // nearest first, each gets the textures of its full model ("full", js/lite.js)

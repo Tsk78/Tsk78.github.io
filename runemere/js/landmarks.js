@@ -3,6 +3,36 @@
 // replaces it. The manifest format is in runemere/README.md.
 import * as THREE from 'three';
 import { toWorld, facingToYaw, PLOTS, ROW, STOPS } from './geo.js';
+import { GU } from './glyphs.js';
+
+// By day the props and landmarks were flat black shapes with a few pale marks
+// (holes in the frame); the reference has nothing pure black, its dark things
+// are covered in glyphs. The surface glyphs pick their tier and brightness
+// from the lit colour, so a dark face in shade printed nothing: this adds a
+// little of the material's own colour as light, scaled by the day (none at
+// night, where the dark masses are right). k: how much, at full day.
+// (the arch's runes are its emission: on it the lift stays low, so the stone
+// prints dim dots and dashes and the lit runes still read over them)
+const DAY_LIFT = { A: 0.35 };
+export function dayLift(root, k = 0.85) {
+  const uni = { get value() { return k * (1 - GU.uNight.value); } };
+  root.traverse((m) => {
+    if (!m.isMesh || m.userData.raw) return;
+    for (const mat of [].concat(m.material)) {
+      if (!mat || !mat.isMeshStandardMaterial || mat.userData.rmDay || mat.userData.sg) continue;
+      mat.userData.rmDay = uni;
+      const prev = mat.onBeforeCompile;
+      mat.onBeforeCompile = (sh, r) => {
+        if (prev) prev(sh, r);
+        sh.uniforms.uRmDay = uni;
+        sh.fragmentShader = 'uniform float uRmDay;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uRmDay;');
+      };
+      const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+      mat.customProgramCacheKey = () => key() + '|rmday';
+      mat.needsUpdate = true;
+    }
+  });
+}
 
 // id, model, name, stop (A-F or null), plan centre and ground z, facing (deg),
 // trigger [x, y, radius] in plan metres (where the reader "arrives")
@@ -161,7 +191,18 @@ export class Landmarks {
     this.colliders = [];      // { slot, inv: Matrix4, half: Vector3 }
     this.walks = [];
     this.list.forEach((s) => this.useBlockout(s));
+    // models/index.json lists the models that exist (no 404s for the rest).
+    // A listed model's stand-in boxes stay hidden while it loads: they read as
+    // black blocks floating over the treeline (Inkhold, on its fell, arrives
+    // last); a slot whose model then fails shows its blockout again
+    this.index = ctx.blockoutOnly ? Promise.resolve(null)
+      : fetch('models/index.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((idx) => {
+        this.available = idx && Array.isArray(idx.models) ? new Set(idx.models) : null;
+        if (this.available) for (const s of this.list) if (!s.real && s.blockout && this.available.has(s.model)) s.blockout.visible = false;
+        return idx;
+      });
   }
+  showBlockout(slot) { if (slot.blockout) slot.blockout.visible = true; }
   get(id) { return this.list.find((s) => s.id === id || s.model === id) || null; }
   get litCount() { return this.list.filter((s) => s.lit && s.stop).length; }
 
@@ -199,6 +240,7 @@ export class Landmarks {
     holder.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.landmark = true; m.geometry.deleteAttribute('uv'); } });
     slot.group.updateMatrixWorld(true);
     this.setShape(slot, { colliders: b.colliders || [], walk: b.walk || [], anchors: { light: (b.lights || []).map((l) => ({ ...l, intensity: l.intensity ?? 6, color: l.color || '#ff9a3c' })) } }, holder);
+    dayLift(holder);
     this.ctx.glyphs(holder, { cell: 0.06, density: 0.7 });
   }
 
@@ -228,6 +270,7 @@ export class Landmarks {
   async loadModels(base, order) {
     // models/index.json lists the models that exist (no 404s for the rest);
     // without it every slot's manifest is probed
+    if (this.available === undefined) await this.index;
     if (this.available === undefined) {
       const idx = await fetch(`${base}index.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       this.available = idx && Array.isArray(idx.models) ? new Set(idx.models) : null;
@@ -236,6 +279,7 @@ export class Landmarks {
     if (this.available) slots = slots.filter((s) => this.available.has(s.model));
     for (const slot of slots) {
       try { await this.loadModel(slot, base); } catch (e) { console.warn('[runemere] model', slot.model, e.message || e); }
+      if (!slot.real) this.showBlockout(slot);
     }
   }
   async loadModel(slot, base) {
@@ -274,6 +318,7 @@ export class Landmarks {
     slot.manifest = man; slot.real = true; slot.modelRoot = holder;
     slot.group.updateMatrixWorld(true);
     this.setShape(slot, man, holder);
+    if (!G.skip) dayLift(holder, DAY_LIFT[slot.id] ?? 0.85);
     if (!G.skip) this.ctx.glyphs(holder, { cell: G.cell || 0.035, density: G.density ?? 0.7 });
     this.ctx.onSlot('modelLoaded', slot);
   }
