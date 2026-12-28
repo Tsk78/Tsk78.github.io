@@ -29,7 +29,9 @@ for (const m of ['story', 'life']) crawl(path.join(root, `runemere/js/${m}/index
 const files = ['runemere/', 'runemere/content.json', 'runemere/models/index.json',
   ...fs.readdirSync('runemere/css').filter((f) => f.endsWith('.css')).map((f) => 'runemere/css/' + f), ...[...out].filter((f) => f.startsWith('runemere/')),
   // the life files' models (js/life/npcs.js, creatures.js)
-  'assets/knight/body.glb', 'assets/life/horse.glb', 'runemere/models/life/boat.glb'];
+  'assets/knight/body.glb', 'assets/life/horse.glb', 'runemere/models/life/boat.glb',
+  // the Tinker's model and its atlas (js/life/tinker.js): 1k on phones, 2k on desktop
+  'runemere/models/life/tinker.glb', 'runemere/models/life/tinker_1k.webp', 'runemere/models/life/tinker_2k.webp'];
 // each listed model's manifest and its first file (the stand-in)
 const idx = JSON.parse(fs.readFileSync('runemere/models/index.json', 'utf8'));
 for (const m of idx.models) {

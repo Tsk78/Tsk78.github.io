@@ -26,4 +26,6 @@ Third-party files bundled in this repository keep their own licences, which
 are not changed by the above. They are listed under "Credits" in readme.md:
 three.js and ez-tree (MIT, see vendor/*/LICENSE), the knight rig and KayKit
 models (CC0, see assets/knight/LICENSE.txt and assets/medieval/LICENSE.txt),
+the MakeHuman assets the Tinker is made from (CC0, see
+runemere/models/life/CREDITS.txt),
 and Poly Haven textures, HDRIs and scanned models (CC0).

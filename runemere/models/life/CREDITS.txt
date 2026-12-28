@@ -7,12 +7,39 @@ boat.glb
   texture atlas dropped (the boat is recoloured in code and printed with
   surface glyphs), by runemere/tools/life/extract-boat.mjs.
 
+tinker.glb, tinker_1k.webp, tinker_2k.webp
+  The Tinker: a man in a tailcoat and top hat, built by tools/npc/tinker
+  (build_tinker.py, stage2.py, pack.cjs) and skinned to the rig of
+  ../assets/knight/body.glb, whose clips animate him. Made from MakeHuman's
+  bundled assets, which the MakeHuman project releases under CC0 1.0
+  (https://github.com/makehumancommunity/makehuman, LICENSE.md sections C
+  and D: base mesh, targets, proxies, clothes and textures are CC0, and so is
+  anything made from them):
+    - base mesh, macro and face targets, default rig weights, low-poly eyes
+      and the brown eye texture: makehuman/data in that repository
+      (3dobjs/base.obj, targets/, rigs/default.mhskel and default_weights.mhw,
+      eyes/low-poly, eyes/materials/brown_eye.png), at commit a8bc2d54ff
+    - the suit ("male_elegantsuit01"), the shoes ("shoes03") and the skin
+      texture ("middleage_lightskinned_male_diffuse", stamped public domain):
+      MakeHuman's bundled clothes and skins by the MakeHuman team (Manuel
+      Bastioni and others), read from the npm mirror makehuman-data 0.0.2
+      (https://registry.npmjs.org/makehuman-data), which packs MakeHuman
+      1.1's data folder as JSON with 512 px textures. Its files still carry
+      MakeHuman's pre-1.1 header ("AGPL3, see external_tools_license": the
+      AGPL with an exception that made exported models CC0); the same assets
+      ship as CC0 from MakeHuman 1.1 on.
+  Everything else is this repository's own work, made in code: the face
+  (which targets, and how far), the re-pose onto the rig, the tailcoat cut
+  and its tails, top hat, watch chain, pocket square, gloves, the hair,
+  brows and moustache painted into the atlas, and the recolouring.
+
 Reused from the main site (not copied; loaded from ../assets):
   ../assets/life/horse.glb   the palfrey. "Horse_White", Ultimate Animated
                              Animals by Quaternius, CC0 1.0 (see
                              assets/life/CREDITS.txt).
-  ../assets/knight/body.glb  the Tinker, the Scrivener and the Ferrywoman,
-                             each re-dressed in code. "Scitizia: people" by
-                             kayquer, CC0 1.0 (see assets/knight/LICENSE.txt).
+  ../assets/knight/body.glb  the Scrivener and the Ferrywoman, each
+                             re-dressed in code, and the rig and clips that
+                             move the Tinker. "Scitizia: people" by kayquer,
+                             CC0 1.0 (see assets/knight/LICENSE.txt).
 
 The heron, the deer and the ravens are glyph sprites drawn in code.

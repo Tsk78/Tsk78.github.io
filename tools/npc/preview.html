@@ -7,7 +7,11 @@
        ?clip=andar&t=0.35                pose the standing two from a clip
        ?flat=1                           black silhouettes on white
        ?bare=1                           the undressed rig, for comparison
-       ?only=tinker&focus=1.35           one figure, larger, framed at that height -->
+       ?only=tinker&focus=1.35           one figure, larger, framed at that height
+       &dist=1.2&views=0,35,90,150&rise=0  camera distance, the angles (degrees) of the columns, camera height over the focus
+       ?studio=1                         filmic tone mapping with a key and a rim light (the Tinker's skin and cloth)
+       ?glyph=1                          printed with the world's surface glyphs (js/ascii.js)
+       ?tip=1                            the Tinker's hat lifted (0..1); ?mobile=1 his 1k atlas -->
 <html><head><meta charset="utf-8"><title>NPC preview</title>
 <style>html,body{margin:0;background:#1b1d24;overflow:hidden}canvas{display:block}</style>
 <script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.min.js", "three/addons/": "../../vendor/three/addons/" } }</script>
@@ -16,7 +20,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneRig } from 'three/addons/utils/SkeletonUtils.js';
-import { dressTinker, dressScrivener, dressFerrywoman } from '../../runemere/js/life/npc-dress.js';
+import { dressScrivener, dressFerrywoman } from '../../runemere/js/life/npc-dress.js';
+import { loadTinker, tinkerGlyphs } from '../../runemere/js/life/tinker.js';
 import { mixed, lin } from '../../js/palette.js';
 const q = new URLSearchParams(location.search);
 const W = innerWidth, H = innerHeight;
@@ -25,19 +30,28 @@ const flat = q.get('flat') === '1', bare = q.get('bare') === '1';
 const scene = new THREE.Scene(); scene.background = new THREE.Color(flat ? 0xffffff : 0x1b1d24);
 scene.add(new THREE.HemisphereLight(0xc8d0e8, 0x302820, 1.6));
 const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2, 4, 3); scene.add(key);
+if (q.get('studio') === '1') {
+  r.toneMapping = THREE.ACESFilmicToneMapping; scene.background = new THREE.Color(0x30343c);
+  key.color.set(0xfff2e0); key.intensity = 3.2; key.position.set(2, 3.5, 3);
+  const rim = new THREE.DirectionalLight(0xa8c0ff, 1.6); rim.position.set(-3, 2, -3); scene.add(rim);
+}
 const g = await new GLTFLoader().loadAsync('../../assets/knight/body.glb');
+const tinker = await loadTinker({ mobile: q.get('mobile') === '1' });
+if (q.has('tip')) { const k = +q.get('tip'); tinker.hat.position.y += k * 0.045; tinker.hat.position.z += k * 0.035; tinker.hat.rotation.x += k * 0.42; }
 const clips = Object.fromEntries(g.animations.map((c) => [c.name, c]));
 const defs = [
-  ['tinker', mixed('gold', 'ash', 0.45), (root) => { const d = dressTinker(root); const h = root.getObjectByName('Cabeca'), c = root.getObjectByName('Peito'); h.add(d.hat); d.hat.position.set(0, d.hatY, -0.022); d.hat.rotation.x = 0.1; c.add(d.key); d.key.position.set(0, 0.12, -0.112); }],
+  ['tinker', null, null],   // his own model on the same rig (runemere/js/life/tinker.js)
   ['scrivener', mixed('moon', 'haze', 0.35), (root) => dressScrivener(root)],
   ['ferrywoman', mixed('haze', 'ash', 0.45), (root) => dressFerrywoman(root)],
 ];
 const figs = [];
 let tris = {};
 defs.forEach(([name, colour, dress], i) => {
-  const root = cloneRig(g.scene);
-  root.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7 }); });
-  if (!bare) dress(root);
+  const own = name === 'tinker' && !bare;
+  const root = own ? tinker.root : cloneRig(g.scene);
+  if (own) root.position.y = tinker.lift;
+  else root.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial({ color: colour || 0x9a9488, roughness: 0.7 }); });
+  if (!bare && dress) dress(root);
   if (flat) root.traverse((m) => { if (m.isMesh) m.material = new THREE.MeshBasicMaterial({ color: 0 }); });
   const mixer = new THREE.AnimationMixer(root);
   const clip = name === 'ferrywoman' && q.get('sit') !== '0' ? 'sentar' : q.get('clip');
@@ -50,7 +64,12 @@ defs.forEach(([name, colour, dress], i) => {
 window.__tris = tris;
 // rest-space joint positions of each figure in its pose (for fitting cloth to a held pose)
 window.__bones = Object.fromEntries(figs.map((f) => { f.root.updateMatrixWorld(true); const o = {}; f.root.traverse((b) => { if (b.isBone) { const p = b.getWorldPosition(new THREE.Vector3()); o[b.name] = p.toArray().map((v) => +v.toFixed(3)); } }); return [f.name, o]; }));
-const views = [['front', 0], ['three-quarter', Math.PI / 4], ['profile', Math.PI / 2], ['back', Math.PI]];
+if (q.get('glyph') === '1') {
+  const { surfaceGlyphs, SG } = await import('../../js/ascii.js');
+  SG.on.value = 1;
+  figs.forEach((f) => f.root.traverse((m) => { if (m.isMesh && !flat) [].concat(m.material).forEach((x) => { const own = x === tinker.material; surfaceGlyphs(x, own ? 0.02 : 0.03, own ? 1 : 0.9, m); if (own) tinkerGlyphs(x); }); }));
+}
+const views = q.has('views') ? q.get('views').split(',').map((a) => ['', +a * Math.PI / 180]) : [['front', 0], ['three-quarter', Math.PI / 4], ['profile', Math.PI / 2], ['back', Math.PI]];
 const cam = new THREE.PerspectiveCamera(22, (W / views.length) / (H / 3), 0.1, 50);
 const only = q.get('only'), focus = q.has('focus') ? +q.get('focus') : null;
 function draw() {
@@ -61,8 +80,8 @@ function draw() {
     views.forEach(([, a], col) => {
       const hh = only ? H : H / 3, x = col * W / views.length, y = only ? 0 : (2 - row) * H / 3;
       r.setViewport(x, y, W / views.length, hh); r.setScissor(x, y, W / views.length, hh);
-      const ty = focus ?? (f.name === 'ferrywoman' ? 0.75 : 0.95), d = focus ? 2.2 : 5.6;
-      cam.position.set(Math.sin(a) * d, ty + 0.25, Math.cos(a) * d); cam.lookAt(0, ty, 0);
+      const ty = focus ?? (f.name === 'ferrywoman' ? 0.75 : 0.95), d = +q.get('dist') || (focus ? 2.2 : 5.6);
+      cam.position.set(Math.sin(a) * d, ty + (q.has('rise') ? +q.get('rise') : 0.25), Math.cos(a) * d); cam.lookAt(0, ty, 0);
       r.render(scene, cam);
     });
     f.root.visible = false;

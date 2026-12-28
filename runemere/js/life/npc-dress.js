@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lin, mixed } from '../../../js/palette.js';
 
-// The townsfolk's clothes, cut in code around the CC0 base rig
+// The Scrivener's and the Ferrywoman's clothes, cut in code around the CC0 base rig
 // (../assets/knight/body.glb), the way tools/knight/build_knight.py dresses
 // the ronin: every garment is authored in the rig's bind space (rest A-pose,
 // metres before the NPC's scale, y up, the figure faces +z, its left is +x)
@@ -13,8 +13,9 @@ import { lin, mixed } from '../../../js/palette.js';
 // fitting, clothing, hair and face), read for this project's terms:
 //   - silhouette first: each figure must be recognisable as a flat shape, from
 //     the front and in profile, at the game's camera distance, so each gets one
-//     shape nobody else has (tailcoat and top hat, peaked cowl and bell
-//     sleeves, hood and shoulder cape over a seated skirt)
+//     shape nobody else has (peaked cowl and bell sleeves, hood and shoulder
+//     cape over a seated skirt; the Tinker's tailcoat and top hat are a
+//     modelled figure of their own, tinker.js)
 //   - real cut: cloth grips where the body holds it (shoulders, collar, waist)
 //     and hangs free below, flaring toward the hem; nothing floats, nothing
 //     follows the body like a shell
@@ -28,8 +29,7 @@ import { lin, mixed } from '../../../js/palette.js';
 //     strong brim, and gets two glyph glints for eyes, so it reads at a
 //     distance through the glyph pass
 // Each NPC's garments share one material with vertex colours: one draw call
-// for all its cloth (rigid parts that animate on their own, the Tinker's hat
-// and key, stay separate meshes).
+// for all its cloth.
 
 const TAU = Math.PI * 2;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -90,18 +90,6 @@ function torsoW(p) {
   const cap = ss(0.15, 0.24, Math.abs(p.x)) * ss(1.24, 1.34, p.y) * 0.45;
   if (cap > 0) { for (const k in w) w[k] *= 1 - cap; add(w, (p.x >= 0 ? 'Braco_E' : 'Braco_D'), cap); }
   return w;
-}
-// cloth that lies over the upper arm (a cape's sides, a coat's sleeve head)
-// goes with the arm as it swings or reaches forward
-function nearArm(p, w, k = 0.8) {
-  const s = p.x >= 0 ? 'E' : 'D', a = J['Braco_' + s], e = J['Antebraco_' + s];
-  const d = e.clone().sub(a), L = d.length(); d.divideScalar(L);
-  const u = clamp(p.clone().sub(a).dot(d) / L, 0, 1);
-  const dist = p.distanceTo(a.clone().addScaledVector(d, u * L));
-  const f = ss(0.2, 0.07, dist) * ss(0.0, 0.35, u) * k;
-  if (f <= 0) return w;
-  for (const key in w) w[key] *= 1 - f;
-  return add(w, 'Braco_' + s, f);
 }
 // a hood: the crown turns with the head, the drape on the shoulders stays
 function hoodW(p) {
@@ -326,128 +314,6 @@ export function rigOf(root) {
 }
 const paint = (c) => () => c;
 
-// ------------------------------------------------------------------ Tinker
-// A brass automaton dressed as a town gentleman. Silhouette: the tall hat
-// and the tailcoat's split tails, cut away in front so the brass body and
-// legs show; padded square shoulders and a stand collar. The coat is dark
-// (the brass carries the light), lined in vermilion that shows at the turned
-// lapels, the cuffs and inside the tails as they swing.
-export function dressTinker(root) {
-  const rig = rigOf(root);
-  headShape(root);
-  const coat = mixed('haze', 'ink', 0.35), lining = mixed('vermilion', 'ink', 0.35), lapel = mixed('vermilion', 'ink', 0.2);
-  const brass = lin('gold').lerp(lin('ash'), 0.4);
-  const prof = [
-    { y: 1.505, rx: 0.098, zf: 0.07, zb: 0.095 },   // stand collar, turned out at the top
-    { y: 1.47, rx: 0.098, zf: 0.072, zb: 0.09 },
-    { y: 1.44, rx: 0.165, zf: 0.1, zb: 0.104 },
-    { y: 1.4, rx: 0.225, zf: 0.115, zb: 0.125 },
-    { y: 1.36, rx: 0.256, zf: 0.125, zb: 0.14 },    // padded shoulders, near two head widths across
-    { y: 1.29, rx: 0.24, zf: 0.13, zb: 0.137 },
-    { y: 1.18, rx: 0.205, zf: 0.138, zb: 0.118 },
-    { y: 1.05, rx: 0.182, zf: 0.122, zb: 0.116 },   // nipped waist
-    { y: 0.95, rx: 0.195, zf: 0.128, zb: 0.13 },
-    { y: 0.8, rx: 0.212, zf: 0.14, zb: 0.148 },
-    { y: 0.63, rx: 0.222, zf: 0.15, zb: 0.17 },
-    { y: 0.5, rx: 0.228, zf: 0.16, zb: 0.185 },    // tails end at the back of the knee
-  ];
-  const D = Math.PI / 180;
-  // the front opening (half angle from the front): a V at the collar, the
-  // lapels nearly meeting at the chest, buttoned at the waist, then cut away
-  // in a curve to the tails
-  const gap = (y) => {
-    if (y > 1.4) return (32 + (y - 1.4) * 250) * D;
-    if (y > 1.08) return (8 + 24 * ss(1.08, 1.4, y)) * D;
-    return (8 + 112 * ss(1.06, 0.82, y)) * D;
-  };
-  const split = (y) => (5 * ss(0.9, 0.82, y)) * D;   // the tails part at the back seam
-  // lapels: the front edge rolls outward above the waist
-  const lapelOut = (th, y) => { const g = gap(y); return 0.055 * ss(1.12, 1.22, y) * (1 - ss(1.36, 1.44, y)) * Math.max(0, 1 - (th - g) / (26 * D)); };
-  const fold = (th, y) => lapelOut(th, y) + folds(5, 0.035, 0.9, 0.55, 3)(th, y);
-  const half = ringGrid(prof, { segs: 10, sub: 1, range: (y) => [gap(y), Math.PI - split(y)], fold: (th, y) => fold(th, y) });
-  const axisY = (p) => V(0, p.y, 0);
-  const colour = (p) => {
-    // the lapel facing: the band beside the front edge above the waist
-    const th = Math.atan2(p.x, p.z);
-    const a = Math.abs(th) - gap(p.y);
-    return a < 20 * D && p.y > 1.13 && p.y < 1.43 ? lapel : coat;
-  };
-  const opts = { thick: 0.014, axis: axisY, colour, lining, edges: ['bottom', 'left', 'right', 'top'] };
-  const coatL = panel(half, opts), coatR = panel(mirrorX(half), opts);
-  // sleeves to just above the wrist (the brass hand shows), with a cuff
-  const sleeve = (sgn) => {
-    const a = J[sgn > 0 ? 'Braco_E' : 'Braco_D'], e = J[sgn > 0 ? 'Antebraco_E' : 'Antebraco_D'], h = J[sgn > 0 ? 'Mao_E' : 'Mao_D'];
-    const path = [a.clone().lerp(e, -0.04), a.clone().lerp(e, 0.5), e.clone(), e.clone().lerp(h, 0.55), e.clone().lerp(h, 0.9)];
-    const r = (s) => 0.08 + 0.022 * ss(0, 0.1, s) - 0.034 * ss(0.14, 0.5, s) + 0.012 * ss(0.84, 0.92, s);   // a full sleeve head, a cuff at the wrist
-    return panel(sweepGrid(path, r, { segs: 8, oval: 0.92 }), {
-      thick: 0.01, wrap: true, axis: (p) => { const d = h.clone().sub(a).normalize(); return a.clone().addScaledVector(d, p.clone().sub(a).dot(d)); },
-      colour: (p) => (p.distanceTo(h) < 0.12 ? lapel : coat), lining, edges: ['bottom'],
-    });
-  };
-  const mat = garmentMaterial('npc_tinker_coat', { rough: 0.8 });
-  const cloth = skinnedMesh([[coatL, (p) => nearArm(p, torsoW(p), 0.5)], [coatR, (p) => nearArm(p, torsoW(p), 0.5)], [sleeve(1), armW], [sleeve(-1), armW]], rig, mat, 'tinker_coat');
-  // tails swing with the stride: the coat below the waist follows the thighs a little
-  reweight(cloth.geometry, (p) => (p.y < 0.95 ? skirtW(p, { top: 0.95, reach: 0.45, follow: 0.35 }) : null), rig.bones);
-
-  // the top hat: crown flaring slightly to the top, a proud band, a brim
-  // that curls up at the sides and dips fore and aft, its edge a rolled bead
-  const hatC = mixed('ink', 'haze', 0.45), band = lin('vermilion').lerp(lin('ink'), 0.15);
-  const pr = [
-    [0.104, -0.002], [0.15, -0.004], [0.172, -0.001], [0.179, 0.006], [0.174, 0.013], [0.15, 0.012],   // brim, under then over
-    [0.112, 0.012], [0.11, 0.016],                                                                     // into the crown
-    [0.111, 0.018], [0.114, 0.022], [0.114, 0.058], [0.111, 0.062],                                     // the band, proud
-    [0.106, 0.064], [0.103, 0.12], [0.108, 0.195], [0.112, 0.214], [0.108, 0.223], [0.09, 0.227], [0.04, 0.229], [0, 0.23],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const hatG = new THREE.LatheGeometry(pr, 20);
-  {
-    const P = hatG.attributes.position, cols = [];
-    for (let i = 0; i < P.count; i++) {
-      const j = i % pr.length, x = P.getX(i), z = P.getZ(i), r = Math.hypot(x, z);
-      if (j <= 6) {   // the brim: curl up at the sides, dip front and back
-        const e = ss(0.11, 0.179, r), sx = x / (r || 1), sz = z / (r || 1);
-        P.setY(i, P.getY(i) + e * e * (0.045 * sx * sx - 0.012 * sz * sz));
-      }
-      P.setZ(i, z * 1.08);   // oval, like the head
-      const c = j >= 8 && j <= 11 ? band : hatC;
-      cols.push(c.r, c.g, c.b);
-    }
-    hatG.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    hatG.computeVertexNormals();
-  }
-  const hat = new THREE.Mesh(hatG, garmentMaterial('npc_tinker_hat', { rough: 0.7 }));
-  hat.name = 'tinker_hat'; hat.castShadow = true;
-
-  // the wind-up key: a shaft through the coat's back, a collar and a
-  // two-lobed bow, in one mesh
-  const keyParts = [];
-  const shaft = new THREE.CylinderGeometry(0.014, 0.014, 0.15, 8); shaft.rotateX(Math.PI / 2); shaft.translate(0, 0, -0.075);
-  const collar = new THREE.CylinderGeometry(0.026, 0.03, 0.025, 10); collar.rotateX(Math.PI / 2); collar.translate(0, 0, -0.012);
-  keyParts.push(shaft, collar);
-  for (const s of [-1, 1]) {
-    const lobe = new THREE.TorusGeometry(0.048, 0.013, 6, 14); lobe.scale(0.8, 1, 1); lobe.rotateY(Math.PI / 2); lobe.translate(0, s * 0.058, -0.15);
-    const web = new THREE.CircleGeometry(0.04, 12); web.scale(0.8, 1, 1); web.rotateY(Math.PI / 2); web.translate(0, s * 0.058, -0.15);
-    // CircleGeometry is one-sided: a mirrored copy faces the other way
-    const w2 = new THREE.CircleGeometry(0.04, 12); w2.scale(0.8, 1, 1); w2.rotateY(-Math.PI / 2); w2.translate(0, s * 0.058, -0.15);
-    keyParts.push(lobe, web, w2);
-  }
-  const keyG = mergeGeometries(keyParts.map((g) => g.index ? g.toNonIndexed() : g).map((g) => { g.deleteAttribute('uv'); return g; }), false);
-  const key = new THREE.Mesh(keyG, new THREE.MeshStandardMaterial({ color: brass, roughness: 0.4, metalness: 0.6, name: 'npc_tinker_key' }));
-  key.name = 'tinker_key'; key.castShadow = true;
-  return { cloth, hat, key, hatY: 0.24, eyes: [V(0.046, 0.128, 0.132), V(-0.046, 0.128, 0.132)] };
-}
-// replace weights on the vertices where fn returns an object
-function reweight(geo, fn, bones) {
-  const P = geo.attributes.position, SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight, p = V();
-  for (let i = 0; i < P.count; i++) {
-    p.fromBufferAttribute(P, i);
-    const w = fn(p); if (!w) continue;
-    const e = Object.entries(w).filter(([k]) => bones[k] !== undefined).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const s = e.reduce((a, [, x]) => a + x, 0) || 1;
-    for (let j = 0; j < 4; j++) { SI.setComponent(i, j, e[j] ? bones[e[j][0]] : 0); SW.setComponent(i, j, e[j] ? e[j][1] / s : 0); }
-  }
-  SI.needsUpdate = SW.needsUpdate = true;
-}
-
 // --------------------------------------------------------------- Scrivener
 // A ghost of a scribe. Silhouette: a tall peaked cowl over a dark face
 // opening, wide bell sleeves that hang at the wrist, and a full robe that
@@ -619,7 +485,7 @@ export function lanternPole(lamp) {
 // Reshape the rig's head on a private copy of its geometry: its spiky hair
 // would poke through a hat brim or a hood, so above the brow it is pressed
 // into one smooth dome (a hair mass that reads as a shape, Humanoit's hair
-// rule; the Tinker's brass skull, under hat and hood the hair's outline).
+// rule; under a hood, the hair's outline).
 // `dark` also darkens the whole head with a vertex colour (the ghost has no
 // face, only eyes in the dark of the cowl); the rest stays white so the body
 // material's colour shows.

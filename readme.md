@@ -75,6 +75,7 @@ stop), `?view=map` / `?view=wide` (map camera, wide is higher), `?time=day|dusk|
   that knight re-dressed in code (`js/ronin.js`): a conical straw hat with
   radial UVs, lacquered armour, red cord lacing, a katana and sash tails.
 - Sword cut and jog clips: "Universal Animation Library" by Quaternius, CC0 (retargeted, `tools/knight/retarget_ual.py`)
+- The Tinker (Runemere's gentleman in the top hat, `runemere/models/life/tinker.glb`): made from [MakeHuman](http://www.makehumancommunity.org)'s base mesh, targets, suit, shoes and skin texture, CC0; re-posed onto the knight's rig, cut into a tailcoat, hatted and painted by script (`tools/npc/tinker/`, sources in `runemere/models/life/CREDITS.txt`)
 - Medieval buildings: [KayKit](https://kaylousberg.com) by Kay Lousberg, CC0
   (`assets/medieval/LICENSE.txt`).
 - Ground, stone, roof and wood textures (`assets/tex/`): [Poly Haven](https://polyhaven.com), CC0; resized to at most 1k and stored as WebP (`tools/compress/textures.mjs`).
