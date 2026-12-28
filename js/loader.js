@@ -154,6 +154,9 @@ void main() {
   // glyph counts per device: a phone takes 16k tiny glyphs at 60 fps, an older
   // one 9k; a desktop 36k (?glyphs=N to test)
   const N = Math.max(500, Math.min(80000, +(/[?&]glyphs=(\d+)/.exec(location.search) || [])[1] || (small ? (lowEnd ? 9000 : 16000) : (lowEnd ? 20000 : 36000))));
+  // the low tiers (9k / 20k glyphs, which headless browsers also get): the
+  // shapes put more of their glyphs on their outlines, so they still read
+  const LOW = N < 24000;
   const INK = [7, 8, 12];
   const GLYPHS = RUNE ? '|/\\<>^vXY+*=:;#%01' : '01{}[]()<>=+-*/;:#%';
 
@@ -278,7 +281,10 @@ import { Knight3D } from './knight.js';`],
     const area = (opt.oneFace ? 1 : 2) * nf + side;
     return { ...opt, stage, pal, area: area / 2800, sample(out) {
       if (!nf) return;
-      if (R2() * area < side && ne) {
+      if (opt.rim && ne && R2() < opt.rim) {   // the outline, on the front face: a crisp silhouette
+        const k = (R2() * ne | 0) * 4;
+        out((edge[k] + 0.5) / 128 - 1, (edge[k + 1] + 0.5) / 128 - 1, z + d / 2, 0, 0, 1);
+      } else if (R2() * area < side && ne) {
         const k = (R2() * ne | 0) * 4, l = Math.hypot(edge[k + 2], edge[k + 3]);
         out(edge[k] / 128 - 1, edge[k + 1] / 128 - 1, z + (R2() - 0.5) * d, edge[k + 2] / l, edge[k + 3] / l, 0);
       } else {
@@ -318,6 +324,14 @@ import { Knight3D } from './knight.js';`],
     const F = [[dy * dz, 0], [dy * dz, 1], [dx * dz, 2], [opt.bottom ? dx * dz : 0, 3], [dx * dy, 4], [dx * dy, 5]];
     const tot = F.reduce((a, f) => a + f[0], 0);
     return { ...opt, stage, pal, area: tot * 1.1, sample(out) {
+      if (opt.edge && R2() < opt.edge) {   // the vertical corners and the top rim: a crisp silhouette
+        const cx = R2() < 0.5 ? x0 : x1, cz = R2() < 0.5 ? z0 : z1, top = R2() < 0.3;
+        const x = top && R2() < 0.5 ? x0 + R2() * dx : cx, z = top && x === cx ? z0 + R2() * dz : cz, y = top ? y0 : y0 + R2() * dy;
+        const nx = x === x0 ? -0.7 : x === x1 ? 0.7 : 0, nz = z === z0 ? -0.7 : z === z1 ? 0.7 : 0;
+        if (opt.skip && opt.skip(x, y, z, nz > 0 ? 5 : nz < 0 ? 4 : nx < 0 ? 0 : 1)) return;
+        out(x, y, z, nx, top ? -0.5 : 0, nz);
+        return;
+      }
       let r = R2() * tot, f = 0; while (f < 5 && r > F[f][0]) r -= F[f++][0];
       let x = x0 + R2() * dx, y = y0 + R2() * dy, z = z0 + R2() * dz, n;
       if (f === 0) { x = x0; n = [-1, 0, 0]; } else if (f === 1) { x = x1; n = [1, 0, 0]; }
@@ -489,13 +503,16 @@ import { Knight3D } from './knight.js';`],
         const a = -T + 0.045 + i * (2 * T - 0.09) / 3;
         merlons.push([a, -T - 0.02], [a, T + 0.02], [-T - 0.02, a], [T + 0.02, a]);
       }
+      // (the rock is kept low and narrow, so the tower, not the rock, takes
+      // most of the glyphs; its corners and rim and the merlons are drawn
+      // crisp, so the battlements read even at 9k glyphs)
       return { pitch: 0.16, parts: [
-        blob(0, 'stone', 0, 0.86, 0, 0.86, 0.24, 0.62, 0.14, 0.96, { ord: leftRight, tex: rock, off: [0, 0.38, 0] }),
-        boxs(1, 'stone', -T, T, TOP, BASE, -T, T, { skip: slit, ord: (x, y) => 1 - (y - TOP) / (BASE - TOP), tex: courses(0.07, 0.14), off: [0, 0.02, 0] }),
+        blob(0, 'stone', 0, 0.84, 0, LOW ? 0.66 : 0.78, LOW ? 0.2 : 0.23, 0.5, LOW ? 0.08 : 0.12, 0.96, { ord: leftRight, tex: rock, off: [0, 0.38, 0] }),
+        boxs(1, 'stone', -T, T, TOP, BASE, -T, T, { skip: slit, edge: LOW ? 0.24 : 0.1, ord: (x, y) => 1 - (y - TOP) / (BASE - TOP), tex: LOW ? courses(0.1, 0.18) : courses(0.07, 0.14), off: [0, 0.02, 0] }),
         pts(1, 'brass', 0.06, (out) => { const x = (R2() - 0.5) * 0.15, y = 0.4 + R2() * 0.22; if (y < 0.46 && Math.hypot(x, y - 0.46) > 0.075) return; out(x, y, T - 0.03, 0, 0, 1); }, { tex: (x) => 0.55 + 0.45 * (Math.sin(x * 120) > -0.3), off: [0, 0.02, 0] }),   // the door
         boxs(2, 'stone', -T - 0.04, T + 0.04, TOP - 0.06, TOP + 0.02, -T - 0.04, T + 0.04, { bottom: true, ord: (x, y, z) => round(x, y, z), tex: (x, y, z) => 0.6 + 0.4 * hash(Math.floor((x + z) * 20), 1), off: [0, -0.42, 0] }),
-        pts(2, 'stone', 0.45, (out) => {   // the merlons
-          const [mx, mz] = merlons[R2() * merlons.length | 0], f = R2() * 5 | 0, h = 0.1, w = 0.045;
+        pts(2, 'stone', LOW ? 0.7 : 0.45, (out) => {   // the merlons
+          const [mx, mz] = merlons[R2() * merlons.length | 0], f = R2() * 5 | 0, h = LOW ? 0.13 : 0.1, w = LOW ? 0.05 : 0.045;
           let x = mx + (R2() - 0.5) * 2 * w, y = TOP - 0.06 - R2() * h, z = mz + (R2() - 0.5) * 2 * w, n = [0, -1, 0];
           if (f === 0) { y = TOP - 0.06 - h; } else if (f === 1) { x = mx - w; n = [-1, 0, 0]; } else if (f === 2) { x = mx + w; n = [1, 0, 0]; } else if (f === 3) { z = mz - w; n = [0, 0, -1]; } else { z = mz + w; n = [0, 0, 1]; }
           out(x, y, z, n[0], n[1], n[2]);
@@ -533,11 +550,20 @@ import { Knight3D } from './knight.js';`],
       }, { off: [0, 0, -0.35] }),
     ] }),
     // the ronin: the hakama, the robe, the kasa, then the katana
+    // (the outlines are drawn crisp, the legs split wide and the sleeves stand
+    // off the robe, so he reads as a figure, not a block, at 9k glyphs)
     ronin: () => ({ pitch: 0.1, parts: [
-      ex(0, 'stone', 0.3, 0, (c) => { poly(c, [88, 168, 168, 168, 184, 248, 72, 248]); c.globalCompositeOperation = 'destination-out'; poly(c, [128, 208, 122, 250, 134, 250]); c.globalCompositeOperation = 'source-over'; }, { ord: bottomUp, tex: (x) => 0.6 + 0.4 * (Math.sin(x * 60) > -0.2), off: [0, 0.35, 0] }),
-      ex(1, 'straw', 0.34, 0, (c) => { poly(c, [100, 92, 156, 92, 170, 168, 86, 168]); poly(c, [100, 94, 84, 104, 78, 160, 90, 160, 98, 116]); poly(c, [156, 94, 172, 104, 178, 160, 166, 160, 158, 116]); box(c, 116, 74, 140, 94); }, { ord: bottomUp, tex: (x, y) => (Math.abs(x + (y + 0.2) * 0.4) < 0.02 ? 0.35 : 0.75 + 0.3 * Math.sin(y * 40)) }),
+      ex(0, 'stone', 0.3, 0, (c) => { poly(c, [88, 168, 168, 168, 184, 248, 72, 248]); c.globalCompositeOperation = 'destination-out'; poly(c, [128, 196, 117, 250, 139, 250]); c.globalCompositeOperation = 'source-over'; }, { rim: LOW ? 0.3 : 0.12, ord: bottomUp, tex: (x) => 0.6 + 0.4 * (Math.sin(x * 60) > -0.2), off: [0, 0.35, 0] }),
+      ex(1, 'straw', 0.34, 0, (c) => {
+        poly(c, [100, 92, 156, 92, 168, 168, 88, 168]); box(c, 116, 74, 140, 94);
+        poly(c, [98, 94, 80, 104, 72, 160, 86, 160, 92, 118]); poly(c, [158, 94, 176, 104, 184, 160, 170, 160, 164, 118]);
+        c.globalCompositeOperation = 'destination-out'; c.lineWidth = LOW ? 4 : 3;   // a gap between the sleeves and the robe
+        c.beginPath(); c.moveTo(97, 112); c.lineTo(90, 162); c.moveTo(159, 112); c.lineTo(166, 162); c.stroke();
+        c.globalCompositeOperation = 'source-over';
+      }, { rim: LOW ? 0.3 : 0.12, ord: bottomUp, tex: (x, y) => (Math.abs(x + (y + 0.2) * 0.4) < 0.02 ? 0.35 : 0.75 + 0.3 * Math.sin(y * 40)) }),
       ex(1, 'brass', 0.36, 0, (c) => box(c, 88, 146, 168, 156), { oneFace: true }),
       lathe(2, 'straw', 0, 0, -0.84, -0.42, (s) => 0.03 + s * 0.6, { rmax: 0.63, ord: round, tex: (x, y, z) => 0.6 + 0.45 * (Math.sin(Math.atan2(z, x) * 40) > 0.5 ? 0.4 : 1) * (0.7 + 0.3 * Math.sin(y * 70)), off: [0, -0.4, 0] }),
+      pts(2, 'brass', LOW ? 0.3 : 0.12, (out) => { const a = R2() * TAU; out(Math.cos(a) * 0.635, -0.42 + (R2() - 0.5) * 0.012, Math.sin(a) * 0.635, Math.cos(a) * 0.6, -0.8, Math.sin(a) * 0.6); }, { ord: round, off: [0, -0.4, 0] }),   // the brim's edge
       tube(3, 'silver', [[0.22, 0.18, 0.2], [0.82, -0.08, -0.1]], 0.022, { ord: leftRight, off: [0.35, 0, 0.35] }),
       tube(3, 'gold', [[0.08, 0.24, 0.24], [0.22, 0.18, 0.2]], 0.03, { tex: (x) => 0.55 + 0.45 * (Math.sin(x * 200) > 0), off: [0.35, 0, 0.35] }),
       glint(3, 'silver', 0.6, 0.02, -0.02, 0.18, { off: [0.35, 0, 0.35] }),
@@ -774,19 +800,24 @@ import { Knight3D } from './knight.js';`],
     dpr = Math.min(2, devicePixelRatio || 1);
     W = innerWidth; H = innerHeight;
     LH = H < 640 ? 14 : 16;
-    ROWS = Math.max(5, Math.min(13, Math.floor((H * (W > H ? 0.36 : 0.33) - 84) / LH)));
+    // (a landscape screen keeps fewer code rows, so the stage above gets about
+    // two thirds of the height: at 1280 x 720 the object had only ~45% of it)
+    ROWS = W > H ? Math.max(4, Math.min(8, Math.floor((H * 0.36 - 173) / LH))) : Math.max(5, Math.min(13, Math.floor((H * 0.33 - 84) / LH)));
     elCode.style.setProperty('--lh', LH + 'px');
     renderCode(true);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     gl.viewport(0, 0, cv.width, cv.height);
     regionB = col.getBoundingClientRect().top || H * 0.66;
-    // the finished object fills ~84% of the stage's height (or 90% of its
-    // width), as long as the exploded view still fits inside it
+    // the finished object's longer side fills ~84% of the stage's smaller
+    // side, as long as the exploded view still fits inside it with a margin
+    // on every side (the glyphs and their glow reach past the points: on a
+    // phone the ronin's hat touched the left edge and the koi's tail the right)
     // (the finished object sits in the middle unless the exploded one needs it nudged)
-    RS = Math.min(regionB * 0.84 / FIT.h, W * 0.9 / FIT.w, regionB * 0.97 / (FIT.u + FIT.d), W * 0.97 / (FIT.l + FIT.r));
+    const mx = Math.max(16, W * 0.05), my = Math.max(12, regionB * 0.04);
+    RS = Math.min(Math.min(W, regionB) * 0.84 / Math.max(FIT.w, FIT.h), (W - 2 * mx) / (FIT.l + FIT.r), (regionB - 2 * my) / (FIT.u + FIT.d));
     const fitIn = (mid, lo, hi) => Math.min(Math.max(mid, lo), Math.max(lo, hi));
-    cxS = fitIn(W / 2, FIT.l * RS + W * 0.015, W * 0.985 - FIT.r * RS);
-    cyS = fitIn(regionB / 2, FIT.u * RS + regionB * 0.015, regionB * 0.975 - FIT.d * RS);
+    cxS = fitIn(W / 2, FIT.l * RS + mx, W - mx - FIT.r * RS);
+    cyS = fitIn(regionB / 2, FIT.u * RS + my, regionB - my - FIT.d * RS);
     gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uDpr, dpr);
     // the glyph's cell: about 5 px on phones, 7 on desktop (the glyph itself is two thirds of that)
     // (the low tiers' sparser clouds take a slightly bigger glyph, so the object still reads)

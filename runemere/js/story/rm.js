@@ -72,13 +72,23 @@ export default async function init(RM) {
     heroBox() {
       const P = RM.player, cam = RM.camera, g = P?.position;
       if (!g || !cam || P.object?.visible === false) return null;
-      const box = { hero: true, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      const box = { hero: true, pad: 16, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
       const add = (q) => { q.project(cam); if (q.z > 1) return; const x = (q.x * 0.5 + 0.5) * innerWidth, y = (-q.y * 0.5 + 0.5) * innerHeight; box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y); };
-      const kasa = P.kasa, top = kasa ? kasa.getWorldPosition(v(0, 0, 0)).y : g.y + 1.9;
+      // the kasa by its own world box (its brim in local units was a guess
+      // that came out narrower than the hat, and "follow ›" sat on his
+      // shoulder), the body as a 0.45 m post (shoulders, sleeves, the sword)
+      const kasa = P.kasa;
+      let top = g.y + 1.9;
+      if (kasa) {
+        const kb = (world._kb ||= new THREE.Box3()).setFromObject(kasa);
+        if (!kb.isEmpty()) {
+          top = kb.max.y;
+          for (let i = 0; i < 8; i++) add(v(i & 1 ? kb.max.x : kb.min.x, i & 2 ? kb.max.y : kb.min.y, i & 4 ? kb.max.z : kb.min.z));
+        }
+      }
       for (let a = 0; a < 6.283; a += 0.785) {
         const c = Math.cos(a), s = Math.sin(a);
-        if (kasa) add(kasa.localToWorld(v(c * 0.72, 0, s * 0.72)));
-        add(v(g.x + c * 0.32, g.y, g.z + s * 0.32)); add(v(g.x + c * 0.32, top + 0.3, g.z + s * 0.32));
+        add(v(g.x + c * 0.45, g.y, g.z + s * 0.45)); add(v(g.x + c * 0.45, top, g.z + s * 0.45));
       }
       return box.x1 > box.x0 ? box : null;
     },

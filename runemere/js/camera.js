@@ -86,6 +86,7 @@ function isCollider(o) {
 }
 
 const _v = new THREE.Vector3(), _hn = new THREE.Vector3(), _to = new THREE.Vector3(), _dir = new THREE.Vector3();
+const _aim = new THREE.Vector3(), _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3();
 const _ad = new THREE.Vector3(), _ar = new THREE.Vector3(), _au = new THREE.Vector3();
 const _ft = new THREE.Vector3(), _q = new THREE.Vector3(), _M = new THREE.Matrix4(), _cp = new THREE.Vector3(), _cq = new THREE.Quaternion(), _cs = new THREE.Vector3();
 
@@ -154,7 +155,7 @@ export class CameraRig {
     this.overridden = false;    // a story camera (its intro) has had the screen
     this.punch = { deg: 0, t: 1, ms: 1 };
     this.driftT = Math.random() * 100;
-    this.colliders = []; this.colliderRoots = [];
+    this.colliders = []; this.colliderRoots = []; this.props = []; this.propSpots = null;
     addEventListener('slash', (e) => this.punchLens(e.detail?.deg ?? -4, e.detail?.ms ?? 280));
   }
   fovFor(f) { return this.portrait() ? f[1] : f[0]; }
@@ -185,8 +186,14 @@ export class CameraRig {
     if (this.reducedMotion || (this.mode === 'key' && f && f.dur <= 0.01 && !this.overridden)) {   // (reduced motion: always a cut)
       this.blendBack = null; this.snapNext = true;
     } else {
-      // ease back into the follow camera from wherever we are
-      this.blendBack = { from: this.pose(), t: 0, dur: Math.max(0.001, duration), fit: duration > 0.1 };
+      // ease back into the follow camera from wherever we are. The blend runs
+      // on the wall clock, not the frame's clamped step: the intro's settle
+      // beat hands over this way, and on a slow frame rate a blend counted in
+      // 0.1 s steps was still on its way down from 11 m when the intro ended,
+      // so the first frames he was free to walk showed only his hat. During
+      // the intro its length is fixed (the beat's own), so it lands with it.
+      const intro = !!globalThis.Runemere?.intro?.running;
+      this.blendBack = { from: this.pose(), t: 0, t0: performance.now(), dur: Math.max(0.001, duration), fit: duration > 0.1, exact: intro };
     }
     this.mode = 'follow'; this.flight = null; this.heldKey = null; this.followInit = false;
   }
@@ -254,10 +261,26 @@ export class CameraRig {
   collectColliders() {
     const out = [];
     for (const r of this.colliderRoots) r.traverse((o) => { if (isCollider(o)) out.push(o); });
-    // and the scenery's solid trees: the cherry trunks, the groves
-    const parts = globalThis.Runemere?.scenery?.parts || {};
+    // and the scenery's solid things: the cherry trunks, the groves, and the
+    // roadside lanterns and stones (props: low enough that the ray from his
+    // head passes over them while they still hide his legs, so keepClear also
+    // looks past them from his knees and hips)
+    const parts = globalThis.Runemere?.scenery?.parts || {}, props = [];
     for (const k of ['cherries', 'groves']) for (const o of parts[k]?.meshes || []) if (isCollider(o)) out.push(o);
-    this.colliders = out;
+    for (const k of ['lanterns', 'stones']) for (const o of parts[k]?.meshes || []) if (o.isMesh && o.visible && o.count > 0) { out.push(o); props.push(o); }
+    this.colliders = out; this.props = props;
+    // each prop as [x, z, radius, top] (world), for propsClear
+    const sp = [];
+    for (const m of props) {
+      const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox, hx = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2;
+      for (let i = 0; i < (m.isInstancedMesh ? m.count : 1); i++) {
+        if (m.isInstancedMesh) m.getMatrixAt(i, _M); else _M.identity();
+        _M.premultiply(m.matrixWorld); _M.decompose(_cp, _cq, _cs);
+        sp.push(_cp.x, _cp.z, hx * Math.max(_cs.x, _cs.z), _cp.y + b.max.y * _cs.y);
+      }
+    }
+    this.propSpots = new Float32Array(sp);
   }
 
   // the stop's shot weight, the dolly and the framing for this frame
@@ -357,17 +380,53 @@ export class CameraRig {
   // the camera stops just in front of the first solid thing in the way: in
   // fast (25 m/s), out slowly (4 m/s); brought close, it lifts over his head
   keepClear(pos, head, dt) {
-    const best = this.clearAlong(head, pos), len = pos.distanceTo(head);
+    let best = this.clearAlong(head, pos);
+    const len = pos.distanceTo(head);
     if (len < 0.3) return;
-    const want = best >= len ? len : Math.max(0.6, best - 0.35);
+    const pc = this.propsClear(pos, head, len);
+    const want = Math.min(best >= len ? len : Math.max(0.6, best - 0.35), pc.len);
     this.clampLen = want < this.clampLen ? Math.max(want, Math.min(this.clampLen, len) - dt * 25) : Math.min(want, this.clampLen + dt * 4);
-    let lift = 0;
+    let lift = pc.lift;
     if (this.clampLen < len) {
       { _dir.subVectors(pos, head).normalize(); pos.copy(head).addScaledVector(_dir, this.clampLen); }   // (the direction first: copying head into pos first left it zero, and the camera sat on his head)
-      if (this.clampLen < 2.2) lift = (2.2 - this.clampLen) * 1.8;
+      if (this.clampLen < 2.2) lift = Math.max(lift, (2.2 - this.clampLen) * 1.8);
     }
     this.clampLift += THREE.MathUtils.clamp(lift - this.clampLift, -dt * 8, dt * 8);
     pos.y += this.clampLift;
+  }
+  // The roadside lanterns and stones: at 86, 108 at night a lantern stood
+  // just in front of a phone's lens, its roof and glowing 'o' filling the
+  // bottom third over his legs, and the ray from his head passed over it. Any
+  // prop between him and the lens, in the frame and either near the lens
+  // (under 4.5 m) or across his body: the camera comes in past it, or, if
+  // that would bring it in too close (the prop stands near him), rises until
+  // the line from his knees to the lens clears its top.
+  // Returns { len: the length along the head ray to keep to, lift: metres up }.
+  propsClear(pos, head, len) {
+    const r = this._pc || (this._pc = { len: Infinity, lift: 0 });
+    r.len = Infinity; r.lift = 0;
+    const S = this.propSpots;
+    if (!S || !S.length) return r;
+    const hx = pos.x - head.x, hz = pos.z - head.z, hl = Math.hypot(hx, hz);
+    if (hl < 1.5) return r;
+    const ux = hx / hl, uz = hz / hl;
+    const fovV = D2R(this.camera.fov), tanH = Math.tan(fovV / 2) * this.camera.aspect;
+    const knee = head.y - 1.0;
+    for (let i = 0; i < S.length; i += 4) {
+      const dx = S[i] - head.x, dz = S[i + 1] - head.z, rad = S[i + 2];
+      if (Math.abs(dx) > hl + 4 || Math.abs(dz) > hl + 4) continue;
+      const along = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux);
+      if (along < 0.8 || along > hl + rad) continue;              // beside or ahead of him, or behind the lens
+      const dc = hl - along;                                       // in front of the lens by
+      if (lat > dc * tanH + rad) continue;                         // out of the frame
+      if (dc > 4.5 && lat > rad + 0.5) continue;                   // far from the lens and clear of him
+      const pull = (along - rad - 0.7) / hl * len;                 // just past it
+      if (pull >= len * 0.55) { r.len = Math.min(r.len, pull); continue; }
+      const top = S[i + 3] + 0.2, k = along / hl;                  // else over it
+      const need = knee + (top - knee) / Math.max(0.15, k) - pos.y;
+      r.lift = Math.max(r.lift, THREE.MathUtils.clamp(need, 0, 2.5));
+    }
+    return r;
   }
   // The cherry crowns as discs (crownDiscs below), read from the world once it exists.
   collectCrowns() {
@@ -474,11 +533,25 @@ export class CameraRig {
       const b = this.blendBack;
       if (b.fit) {   // far to turn: take longer over it rather than whip round
         const A = lookOf(b.from), B = lookOf(pose);
-        b.dur = Math.max(b.dur, Math.hypot(angleTo(A.yaw, B.yaw), B.el - A.el) * 1.5 / TURN_MAX); b.fit = false;
+        if (!b.exact) b.dur = Math.max(b.dur, Math.hypot(angleTo(A.yaw, B.yaw), B.el - A.el) * 1.5 / TURN_MAX);
+        b.fit = false;
         b.via = this.viaPoint(b.from.p, pose.p);
       }
-      b.t = Math.min(1, b.t + dt / b.dur);
-      pose = this.lerpPose(b.from, pose, b.t * b.t * (3 - 2 * b.t), b.via);
+      b.t = Math.min(1, (performance.now() - b.t0) / 1000 / b.dur);
+      const e = b.t * b.t * (3 - 2 * b.t);
+      pose = this.lerpPose(b.from, pose, e, b.via);
+      // and the view turns onto him early in the move, so he comes into the
+      // frame within its first half instead of rising into it at the end
+      // (the folio shot ends 11 m up, looking past him at the plinth)
+      // (and hands back to the plain blend over the last stretch, which ends
+      // on the follow pose's own aim)
+      const w = THREE.MathUtils.smoothstep(e, 0, 0.55) * (1 - THREE.MathUtils.smoothstep(e, 0.8, 1));
+      if (w > 0) {
+        const r = pose.at.distanceTo(pose.p);
+        this.aimAt(pose.p, this.rig.look, this.ch.sx, this.ch.sy, pose.fov, _aim);
+        _d1.subVectors(pose.at, pose.p).normalize(); _d2.subVectors(_aim, pose.p).normalize();
+        pose.at.copy(pose.p).addScaledVector(_d1.lerp(_d2, w).normalize(), r);
+      }
       if (this.crowns) outOfCrowns(pose.p, this.crowns, 0.6);   // (the way in never runs through the blossom)
       if (b.t >= 1) this.blendBack = null;
     }

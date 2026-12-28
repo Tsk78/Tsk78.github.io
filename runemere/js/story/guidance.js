@@ -28,7 +28,7 @@ export function clearSpot(spots, w, h, boxes, { W = innerWidth, H = innerHeight,
   return spots.find(([x, y]) => {
     const x0 = x - w / 2, x1 = x + w / 2, y0 = y - h, y1 = y;
     if (x0 < edge || y0 < edge || x1 > W - edge || y1 > H - edge) return false;
-    return boxes.every((b) => x1 < b.x0 - pad || x0 > b.x1 + pad || y1 < b.y0 - pad || y0 > b.y1 + pad);
+    return boxes.every((b) => { const q = b.pad ?? pad; return x1 < b.x0 - q || x0 > b.x1 + q || y1 < b.y0 - q || y0 > b.y1 + q; });
   }) || null;
 }
 
@@ -65,7 +65,7 @@ export function createWorldPrompt({ root = document.body, text = '', className =
         const boxes = labelRules.avoid(), hero = boxes.find((b) => b.hero);
         x += offset[0]; y += offset[1];
         const spots = [[x, y], [x, y - offset[1] * 2 + h]];
-        if (hero) { const mid = (hero.y0 + hero.y1) / 2; spots.push([hero.x1 + 14 + w / 2, mid], [hero.x0 - 14 - w / 2, mid], [(hero.x0 + hero.x1) / 2, hero.y0 - 12]); }
+        if (hero) { const mid = (hero.y0 + hero.y1) / 2, q = (hero.pad ?? 6) + 8; spots.push([(hero.x0 + hero.x1) / 2, hero.y0 - q], [hero.x1 + q + w / 2, mid], [hero.x0 - q - w / 2, mid]); }
         const at = clearSpot(spots, w, h, boxes);
         if (at) [x, y] = at; else off = true;   // no clear place: better unsaid than on his hat
       }
