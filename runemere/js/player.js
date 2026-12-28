@@ -23,24 +23,37 @@ const angleLerp = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 const _wind = new THREE.Vector3();
 
 // Runemere's ronin wears the reference's colours (docs/plans/runemere-dusk-look):
-// navy-blue lacquered armour printed with small pale stitch glyphs, a royal
-// blue hakama, a woven straw kasa (tan, not yellow), a red waist band, and a
-// big red scarf knotted at the neck with its tails down his back. Glyph sets
+// navy-blue lacquered armour printed with dense small pale stitch glyphs, a
+// dark navy hakama hatched with pale strokes, a woven kasa in dark golden-brown
+// straw with gold strokes (not cream), a red waist band, and a red scarf
+// wrapped at the neck with one short tail thrown over a shoulder. Glyph sets
 // follow (js/ronin.js KIND): the plate prints - = # rows instead of 0 8 &
-// digits, like laced scales, in a pale ink (main.js heroGlyphs reads `ink`).
-// [colour, emissive, glyph kind or null to keep, ink (main.js uSgInk) or undefined]
+// digits, like laced scales, in a pale ink (main.js heroGlyphs reads `ink`),
+// on a finer cell (`cell`, a multiple of heroGlyphs' cell) so the stitches
+// sit close; the scarf is solid cord red (no glyph reads as a digit on it).
+// [colour, emissive, glyph kind or null to keep, ink (main.js uSgInk), cell, ink brightness (uSgInkBr); the last three optional]
 const HERO_COLOURS = {
-  kasa: [0xb48a48, 0x2a1c08, null],
-  steel: [0x24346e, 0x080c22, 6, -0.35], lacquerPlate: [0x22326a, 0x080c22, 6, -0.35], lacquer: [0x1e2c60, 0x070a1e, 6, -0.35], iron: [0x283872, 0x080c22, 6, -0.35],
+  kasa: [0xa87632, 0x2a1a08, 1, 0.9, undefined, 1.2], kasaRing: [0xb4803a, 0x2c1c0a, 1, 0.9, undefined, 1.2],
+  steel: [0x1c2a5c, 0x060a1c, 6, -0.6, 0.85, 1.6], lacquerPlate: [0x1a2858, 0x060a1c, 6, -0.6, 0.85, 1.6], lacquer: [0x18244e, 0x050818, 6, -0.6, 0.85, 1.6], iron: [0x1e2c60, 0x060a1c, 6, -0.6, 0.85, 1.6],
   engrave: [0xc8362a, 0x4a0e08, 6],
-  trim: [0x3a5ab0, 0x0c1640, null, -0.2],
-  chain: [0x2a46a8, 0x0c1a50, 5, 0.1], mail: [0x203c96, 0x0a1644, 5, 0.1],
-  hakama: [0x2a4cbc, 0x0e1c58, 5, 0.55], hakamaLeg: [0x2646b0, 0x0c1a50, 5, 0.55],
+  sash: [0xc41e18, 0x3a0604, 4],   // the hip sash solid red like the scarf (its cloth glyphs read as "s" / "2" from behind)
+  trim: [0x34509c, 0x0a1238, null, -0.3, 0.8],
+  chain: [0x22388a, 0x0a1440, 5, 0.1], mail: [0x1c3280, 0x08123a, 5, 0.1],
+  hakama: [0x2a44a0, 0x0a1438, 1, -0.3, 0.8], hakamaLeg: [0x28419a, 0x091336, 1, -0.3, 0.8],
 };
+// matte straw: the kasa's top is seen at a grazing angle with the low dusk sun
+// ahead, and the standard material's specular lobe there washed any straw
+// colour out to cream; a physical material with no specular keeps it brown
+function matteStraw(x) {
+  const m = new THREE.MeshPhysicalMaterial({ name: x.name, color: x.color, emissive: x.emissive, roughness: 1, metalness: 0, vertexColors: x.vertexColors, specularIntensity: 0 });
+  m.userData = { ...x.userData };
+  return m;
+}
 function dressColours(root) {
   const seen = new Set();
   root.traverse((m) => {
     if (!m.isMesh) return;
+    if (m.name === 'Kasa' && Array.isArray(m.material)) m.material = m.material.map(matteStraw);
     for (const x of [].concat(m.material)) {
       if (!x || seen.has(x) || !x.color) continue;
       seen.add(x);
@@ -49,23 +62,26 @@ function dressColours(root) {
       x.color.setHex(c[0]); if (x.emissive) x.emissive.setHex(c[1]);
       if (c[2] !== null) x.userData.sgKind = c[2];
       if (c[3] !== undefined) x.userData.rmInk = c[3];
+      if (c[4] !== undefined) x.userData.rmCell = c[4];
+      if (c[5] !== undefined) x.userData.rmInkBr = c[5];
     }
   });
 }
 
-// the red scarf (the reference): a thick roll round the neck and two tails
-// hung from a knot at the back of the neck, simulated like the hip sash
+// the red scarf (the reference): a thick roll wrapped round the neck and one
+// short tail from a knot at the side of the neck, thrown back over the
+// shoulder, simulated like the hip sash. Solid cord red (kind 4): on a ribbon
+// this narrow any cloth glyph prints a single big character (it read as "2").
 function addScarf(k) {
   const neck = k.bone('Pescoco');
   if (!neck) return null;
-  // deep red cloth printed in its own red ink, so it reads as one accent from behind
-  const mat = RONIN_MAT.sash.clone(); mat.name = 'scarf'; mat.color.setHex(0xc41e18); mat.emissive.setHex(0x3a0604); mat.userData.sgKind = 5; mat.userData.rmInk = 0.95;
-  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.04, 6, 16), mat);
+  const mat = RONIN_MAT.sash.clone(); mat.name = 'scarf'; mat.color.setHex(0xc41e18); mat.emissive.setHex(0x3a0604); mat.userData.sgKind = 4;
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.045, 6, 16), mat);
   roll.geometry.rotateX(Math.PI / 2);
-  roll.scale.set(1.05, 1, 1.12);
+  roll.scale.set(1.08, 1, 1.15);
   k.attach('Pescoco', roll, { y: 0.0, fwd: -0.005, faceFwd: true });
   roll.userData.fine = true;
-  const tails = [new Sash(12, 0.13, 0.58, mat, 0.6), new Sash(10, 0.11, 0.44, mat, 2.7)];
+  const tails = [new Sash(7, 0.12, 0.3, mat, 0.6)];
   for (const t of tails) { t.mesh.userData.fine = true; k.extras.add(t.mesh); }
   return { neck, tails, frame: k.frame(neck), chest: k.bone('Peito') };
 }
@@ -75,11 +91,10 @@ function stepScarf(k, sc, dt, wind) {
   const fw = new THREE.Vector3(Math.sin(k.group.rotation.y), 0, Math.cos(k.group.rotation.y));
   sc.chest.getWorldPosition(_c);
   _air.set(wind.x + fw.x, wind.y * 0.6, wind.z + fw.z);
-  _side.copy(r).transformDirection(sc.neck.matrixWorld);
-  sc.tails.forEach((t, i) => {
-    const pin = sc.neck.localToWorld(_pin.copy(up).multiplyScalar(-0.01 * s).addScaledVector(r, (i ? -0.02 : 0.05) * s).addScaledVector(f, -0.12 * s));
-    t.step(dt, pin, _side, _air, { c: _c, f: fw, ground: k.group.position.y, lim: -0.19 });
-  });
+  _side.copy(f).transformDirection(sc.neck.matrixWorld);
+  // the knot over the right shoulder, the tail lying back across it
+  const pin = sc.neck.localToWorld(_pin.copy(up).multiplyScalar(0.01 * s).addScaledVector(r, 0.11 * s).addScaledVector(f, -0.03 * s));
+  sc.tails[0].step(dt, pin, _side, _air, { c: _c, f: fw, ground: k.group.position.y, lim: -0.19 });
 }
 
 export class Player {

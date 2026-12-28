@@ -156,10 +156,12 @@ function glyphs(root, { cell = 0.035, density = 0.7 } = {}) {
 // the hero prints glyphs on every surface but his glowing ones (the main site's heroGlyphs)
 // (Runemere's hero keeps more of his own colours under the glyphs: navy plate, blue hakama, red scarf and lacing, straw kasa)
 // (a material's userData.rmInk sets its own ink mix (player.js): the navy plate prints pale stitches, not blue on blue)
+// (userData.rmCell scales its glyph cell: the plate's stitches print finer and denser than the cloth's;
+//  userData.rmInkBr its ink brightness: the kasa's gold strokes stay dark gold, not cream)
 // (the ink and the ground under it take the material's own hue, not the light's, so dusk's violet light leaves him blue, red, white and straw)
 const HERO_SG = { uSgBase: { value: 0.8 }, uSgInk: { value: 0.8 } };
 const HERO_HUE = ['vec3 hue = outgoingLight / max(mx, 1e-4);', 'vec3 hue = mix(outgoingLight / max(mx, 1e-4), diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4), 0.75 * hero);\n        outgoingLight = mix(outgoingLight, hue * lum * 1.2, 0.6 * hero);'];
-const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => { if (!x || x.userData.sg) return; surfaceGlyphs(x, cell, density, m); if (!x.userData.sg) return; const prev = x.onBeforeCompile; x.onBeforeCompile = (sh, r) => { prev(sh, r); Object.assign(sh.uniforms, HERO_SG); if (x.userData.rmInk !== undefined) sh.uniforms.uSgInk = { value: x.userData.rmInk }; sh.fragmentShader = sh.fragmentShader.replace(...HERO_HUE); }; const key = x.customProgramCacheKey(); x.customProgramCacheKey = () => key + '|rmhero'; }); }); };
+const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => { if (!x || x.userData.sg) return; surfaceGlyphs(x, cell * (x.userData.rmCell || 1), density, m); if (!x.userData.sg) return; const prev = x.onBeforeCompile; x.onBeforeCompile = (sh, r) => { prev(sh, r); Object.assign(sh.uniforms, HERO_SG); if (x.userData.rmInk !== undefined) sh.uniforms.uSgInk = { value: x.userData.rmInk }; if (x.userData.rmInkBr !== undefined) sh.uniforms.uSgInkBr = { value: x.userData.rmInkBr }; sh.fragmentShader = sh.fragmentShader.replace(...HERO_HUE); }; const key = x.customProgramCacheKey(); x.customProgramCacheKey = () => key + '|rmhero'; }); }); };
 progress(0.1);
 
 // ------------------------------------------------------------------- world

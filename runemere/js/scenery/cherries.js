@@ -2,12 +2,15 @@
 // paths on both sides, from the arrival on, with a band of red and orange
 // autumn shrubs behind them and petals in the air round the reader.
 //
-// Pilgrim and approach paths run up an avenue: two tight, regular rows paired
-// across the path, crowns meeting over it (the reference's vanishing point).
+// Pilgrim and approach paths (and the first leg of every other path) run up
+// an avenue: two regular rows paired across the path, closing toward the
+// vanishing point with the sky left open over the road, and big orange
+// autumn shrubs where the avenue bends or ends.
 //
 // Trunks fork low and again under the crown; they are dark and printed with
-// pale glyph strokes that brighten toward the silhouette. The crowns are a few
-// hundred blossom cards printed from a flower atlas (clusters of five-petal
+// pale glyph strokes that brighten toward the silhouette, with branch stubs
+// running up into the crown. The crowns are some three hundred small blossom
+// cards on the shell of the clump spheres, printed from a flower atlas (clusters of five-petal
 // flowers: pink petals, light outlines, dark gaps), alpha-tested, lit as one
 // volume (normals from the clump centre), pink in the light and magenta in
 // shade by day and dusk, violet and blue under the moon (sky.js look). Crowns
@@ -38,23 +41,34 @@ function trunk(r, seed) {
     return from.clone().addScaledVector(dir, len);
   };
   const lean = (r() - 0.5) * 0.25;
-  const h0 = 1.5 + r() * 0.45;
-  const top = limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-Math.sin(lean), Math.cos(lean), 0), h0, 0.27, 0.18);
+  const h0 = 1.35 + r() * 0.4;
+  const top = limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-Math.sin(lean), Math.cos(lean), 0), h0, 0.28, 0.19);
   const n = 3 + Math.floor(r() * 2);
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + r() * 0.8, tilt = 0.45 + r() * 0.4, len = 1.15 + r() * 0.55;
+    const a = (i / n) * Math.PI * 2 + r() * 0.8, tilt = 0.4 + r() * 0.35, len = 1.25 + r() * 0.5;
     const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt));
-    const mid = limb(top, dir, len, 0.15, 0.1);
+    const mid = limb(top, dir, len, 0.16, 0.1);
     // two twigs from each limb's end, splayed apart
     for (const sgn of [-1, 1]) {
-      const a2 = a + sgn * (0.45 + r() * 0.35), t2 = Math.min(1.3, tilt + 0.15 + r() * 0.3), l2 = 0.85 + r() * 0.55;
+      const a2 = a + sgn * (0.45 + r() * 0.35), t2 = Math.min(1.2, tilt + 0.1 + r() * 0.3), l2 = 0.8 + r() * 0.5;
       const d2 = new THREE.Vector3(Math.cos(a2) * Math.sin(t2), Math.cos(t2), Math.sin(a2) * Math.sin(t2));
       const end = limb(mid, d2, l2, 0.09, 0.045);
-      clumps.push({ c: end.clone().add(new THREE.Vector3(0, 0.25, 0)), r: 0.85 + r() * 0.3 });
+      clumps.push({ c: end.clone().add(new THREE.Vector3(0, 0.4, 0)), r: 1.0 + r() * 0.3 });
     }
-    clumps.push({ c: mid.clone().add(new THREE.Vector3(0, 0.5, 0)), r: 0.8 + r() * 0.25 });
+    clumps.push({ c: mid.clone().add(new THREE.Vector3(0, 0.95, 0)), r: 1.0 + r() * 0.25 });
   }
-  clumps.push({ c: top.clone().add(new THREE.Vector3(0, 2.3, 0)), r: 1.15 });
+  // branch stubs: thinner limbs from lower on the trunk that run up into the
+  // underside of the crown, so the fork shows between trunk and blossom
+  const ns = 2 + Math.floor(r() * 2);
+  for (let i = 0; i < ns; i++) {
+    const a = r() * Math.PI * 2, tilt = 0.6 + r() * 0.3, len = 1.1 + r() * 0.5;
+    const from = new THREE.Vector3(-Math.sin(lean) * h0 * 0.72, h0 * 0.72, 0);
+    limb(from, new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt)), len, 0.1, 0.035);
+  }
+  // the crown's core, so the clumps join into one rounded mass
+  const cc = new THREE.Vector3();
+  clumps.forEach((k) => cc.add(k.c)); cc.divideScalar(clumps.length);
+  clumps.push({ c: cc.add(new THREE.Vector3(0, 0.35, 0)), r: 1.75 });
   const g = mergeGeometries(parts.map((p) => p.toNonIndexed()));
   g.deleteAttribute('uv');
   g.computeVertexNormals();
@@ -92,10 +106,10 @@ function barkMaterial(look) {
         vec2 g = suv / vec2(0.075, 0.12);
         float h = rmHash(floor(g) + (an.x > an.z ? 7.0 : 0.0));
         float gi = uBarkG[int(h * 5.99)];
-        float ink = glyphG(gi, vec2(fract(g.x), 1.0 - fract(g.y)), g) * step(0.3 - 0.25 * rim, fract(h * 13.7));
-        vec3 bark = vec3(0.045, 0.035, 0.05) * (0.7 + 0.6 * l);
-        vec3 ic = mix(vec3(0.8, 0.76, 0.84), uLit, 0.25) * (0.12 + 0.3 * l + 0.7 * rim) + uKeyCol * 0.05 * l;
-        vec3 c = mix(bark, ic, ink * 0.8 * smoothstep(60.0, 25.0, vDepth));
+        float ink = glyphG(gi, vec2(fract(g.x), 1.0 - fract(g.y)), g) * step(0.55 - 0.4 * rim, fract(h * 13.7));
+        vec3 bark = vec3(0.03, 0.022, 0.032) * (0.7 + 0.6 * l);
+        vec3 ic = mix(vec3(0.62, 0.56, 0.66), uLit, 0.25) * (0.06 + 0.16 * l + 0.55 * rim) + uKeyCol * 0.03 * l;
+        vec3 c = mix(bark, ic, ink * 0.55 * smoothstep(60.0, 25.0, vDepth));
         gl_FragColor = vec4(rmFog(c * uLight, vDepth), 1.0);
       }`,
   });
@@ -161,23 +175,39 @@ function flowerAtlas() {
   return flowerTex;
 }
 
-// blossom cards round clump spheres: position, a crown normal, uv, a per-card
-// seed, and how far out in its clump the card sits (inner cards are shaded)
+// blossom cards on the shell of the clump spheres: each card sits on its
+// clump's surface facing outward (a little jittered), and a card that would
+// fall inside a neighbouring clump is dropped, so the crown is one rounded
+// skin of small cards (the union of the clumps) rather than overlapping
+// layers: little overdraw, no scraps floating past the silhouette. Position,
+// a crown normal, uv, a per-card seed, and how far out in the crown the card
+// sits (cards low and inside the crown are shaded).
 function cards(clumps, per, size, r, flat = 1) {
   const pos = [], nor = [], uv = [], seed = [], inn = [];
   const centre = new THREE.Vector3();
   clumps.forEach((k) => centre.add(k.c)); centre.divideScalar(clumps.length);
-  const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  let far = 0; clumps.forEach((k) => { far = Math.max(far, k.c.distanceTo(centre) + k.r); });
+  const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v = new THREE.Vector3(), n = new THREE.Vector3(), f = new THREE.Vector3();
+  const Z = new THREE.Vector3(0, 0, 1), SQ = new THREE.Vector3(1, 0.7, 1);
   const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
   for (const k of clumps) {
-    for (let i = 0; i < per; i++) {
-      // biased toward the clump's surface, so the crown reads as a volume
-      const d = new THREE.Vector3(r() * 2 - 1, (r() * 2 - 1) * flat, r() * 2 - 1).normalize();
-      const out = 0.35 + 0.65 * Math.sqrt(r());
-      const p = k.c.clone().addScaledVector(d, k.r * out);
-      n.copy(p).sub(centre).multiply(new THREE.Vector3(1, 0.7, 1)).normalize().addScaledVector(d, 0.6).addScaledVector(UP, 0.35).normalize();
-      e.set(r() * 6.28, r() * 6.28, r() * 6.28); q.setFromEuler(e);
-      const s = size * (0.75 + r() * 0.5), sd = r();
+    // cards in proportion to the clump's surface
+    const want = Math.round(per * (k.r * k.r) / 1.1), tries = want * 6;
+    for (let i = 0, got = 0; i < tries && got < want; i++) {
+      const d = new THREE.Vector3(r() * 2 - 1, (r() * 2 - 1) * flat, r() * 2 - 1);
+      if (d.lengthSq() > 1 || d.lengthSq() < 0.01) continue;
+      d.normalize();
+      const p = k.c.clone().addScaledVector(d, k.r * (0.86 + 0.14 * r()));
+      let inside = false;
+      for (const o of clumps) if (o !== k && p.distanceTo(o.c) < o.r * 0.9) { inside = true; break; }
+      if (inside) continue;
+      got++;
+      n.copy(p).sub(centre).multiply(SQ).normalize().addScaledVector(d, 0.6).addScaledVector(UP, 0.3).normalize();
+      // facing out along the shell, tilted a little and turned about itself
+      f.copy(d).add(v.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(0.9)).normalize();
+      q.setFromUnitVectors(Z, f); q2.setFromAxisAngle(Z, r() * 6.283); q.multiply(q2);
+      const s = size * (0.8 + r() * 0.4), sd = r();
+      const out = THREE.MathUtils.clamp(p.distanceTo(centre) / far, 0, 1) * (0.75 + 0.25 * (0.5 + 0.5 * d.y));
       const vs = corners.map(([a, b]) => v.set(a * s, b * s, 0).applyQuaternion(q).add(p).toArray());
       for (const j of [0, 1, 2, 0, 2, 3]) {
         pos.push(...vs[j]); nor.push(n.x, n.y, n.z); uv.push(corners[j][0] + 0.5, corners[j][1] + 0.5); seed.push(sd); inn.push(out);
@@ -197,7 +227,7 @@ function cards(clumps, per, size, r, flat = 1) {
 // from the flower field (alpha-tested, no blending), lit as one volume. Deep
 // magenta in shade, pink where the light falls, pale outlines; the holes show
 // the branches and the sky.
-const FLOWER_PX = 22;   // the largest a flower draws on screen, in device pixels
+const FLOWER_PX = 13;   // the largest a flower draws on screen, in device pixels
 function bloomMaterial(look, { lit, shade, kind = 0 }) {
   return rawMaterial({
     uniforms: { uLit: lit, uShade: shade, uKeyDir: look.uKeyDir, uKeyCol: look.uKeyCol, uKind: { value: kind }, tFlower: { value: flowerAtlas() } },
@@ -220,12 +250,10 @@ function bloomMaterial(look, { lit, shade, kind = 0 }) {
       uniform vec3 uLit, uShade, uKeyDir, uKeyCol; uniform float uKind; uniform sampler2D tFlower;
       varying vec2 vUv; varying vec3 vN; varying float vSeed, vDepth, vTint, vOut; varying vec3 vWP;
       void main() {
-        // the card's outline: a round, five-lobed clump, not a square
-        // (cos 5a from the direction by Chebyshev, turned per card: no atan)
+        // the card's outline: a plain disc (round crowns, no torn lobes)
         vec2 cq = vUv - 0.5;
-        float cl = length(cq), cs = vSeed * 40.0;
-        float cx = dot(cq, vec2(cos(cs), sin(cs))) / max(cl, 1e-4), cx2 = cx * cx;
-        if (cl * 2.0 > 0.82 + 0.12 * cx * (16.0 * cx2 * cx2 - 20.0 * cx2 + 5.0)) discard;
+        float cl = length(cq) * 2.0;
+        if (cl > 0.94) discard;
         // flower repeats: 1, 2 or 4 across the card, so a flower stays under
         // FLOWER_PX on screen; patches of the coarser level dither into the
         // finer one across the change, so there is no seam
@@ -290,21 +318,28 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   // taken from the path's visible half-width), far enough apart that the
   // crowns leave the sky open over the road, with a second, sparser row
   // staggered behind and the shrub band behind that
+  // (every other path gets the avenue along its first leg)
   const AVENUE = { approach: 1, pilgrim: 1 };
-  const aStep = mobile ? 8.4 : 7.2;
+  const aStep = mobile ? 7.6 : 6.6;
   for (const [name, P] of Object.entries(PATHS)) {
     if (name === 'row' || name === 'jetty') continue;
-    const ave = !!AVENUE[name];
-    const row0 = Math.max(ave ? 6.2 : 6.0, P.w / 2 + PATH_VIS + (ave ? 3.8 : 3.6));
     for (let i = 1; i < P.pts.length; i++) {
+      const ave = !!AVENUE[name] || i === 1;
+      const row0 = Math.max(ave ? 6.2 : 6.0, P.w / 2 + PATH_VIS + (ave ? 3.8 : 3.6));
       const [x0, y0] = P.pts[i - 1], [x1, y1] = P.pts[i];
       const L = Math.hypot(x1 - x0, y1 - y0), tx = (x1 - x0) / L, ty = (y1 - y0) / L;
+      // autumn trees where the avenue bends or ends (the reference's orange
+      // at the vanishing point): big orange shrubs either side, behind the row
+      if (ave) for (const side of [-1, 1]) for (const lat of [row0 + 2.5, row0 + 7]) {
+        const x = x1 - tx * 1.5 - ty * lat * side, y = y1 - ty * 1.5 + tx * lat * side;
+        if (placer.ok(x, y, { path: PATH_VIS + 2.5, slope: 0.5, landmark: 1 })) shrubs.push([x, y, 1.9 + r() * 0.6, r()]);
+      }
       const st = ave ? aStep : step;
       for (let s = ave ? st * 0.5 : r() * step; s < L; s += ave ? st : step * (0.8 + r() * 0.4)) {
         for (const side of [-1, 1]) {
           const rows = [[row0, 'tree'], [row0 + 6, 'tree2'], [row0 + 11, 'shrub']];
           for (const [lat0, kind] of rows) {
-            if (kind === 'tree2' && r() < (ave ? (mobile ? 0.65 : 0.4) : (mobile ? 0.75 : 0.5))) continue;
+            if (kind === 'tree2' && r() < (ave ? (mobile ? 0.6 : 0.4) : (mobile ? 0.75 : 0.5))) continue;
             const lat = lat0 + r() * (ave && kind === 'tree' ? 0.4 : 2.0);
             const al = kind === 'tree2' && ave ? st * 0.5 : ave ? (r() - 0.5) * 0.5 : (r() - 0.5) * step * 0.5;
             const x = x0 + tx * (s + al) - ty * lat * side, y = y0 + ty * (s + al) + tx * lat * side;
@@ -323,7 +358,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   }
   const out = [];
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Cc = new THREE.Color();
-  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 8 : 11, mobile ? 1.55 : 1.45, rr) }; });
+  const variants = (mobile ? [1, 2] : [1, 2, 3]).map((s) => { const rr = rng(100 + s * 17); const t = trunk(rr, s); return { ...t, crown: cards(t.clumps, mobile ? 22 : 30, mobile ? 0.8 : 0.74, rr) }; });
   const crownMat = bloomMaterial(look, { lit: look.bl, shade: look.bs });
   const barkMat = barkMaterial(look);
   barkMat.name = 'cherry-bark';
@@ -345,7 +380,7 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   // the autumn shrub band
   if (shrubs.length) {
     const sr = rng(55);
-    const sg = cards([{ c: new THREE.Vector3(0, 0.55, 0), r: 0.75 }, { c: new THREE.Vector3(0.55, 0.45, 0.2), r: 0.55 }, { c: new THREE.Vector3(-0.5, 0.4, -0.15), r: 0.55 }], mobile ? 7 : 11, 0.75, sr, 0.7);
+    const sg = cards([{ c: new THREE.Vector3(0, 0.55, 0), r: 0.75 }, { c: new THREE.Vector3(0.55, 0.45, 0.2), r: 0.55 }, { c: new THREE.Vector3(-0.5, 0.4, -0.15), r: 0.55 }], mobile ? 20 : 30, 0.42, sr, 0.7);
     const hedgeLit = { value: new THREE.Color() }, hedgeShade = { value: new THREE.Color() };
     const sm = bloomMaterial(look, { lit: hedgeLit, shade: hedgeShade, kind: 1 });
     const hm = new THREE.InstancedMesh(sg, sm, shrubs.length);
@@ -357,7 +392,13 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
     hm.instanceMatrix.needsUpdate = true; hm.computeBoundingSphere();
     hm.name = 'autumn-shrubs'; hm.userData.raw = true; hm.userData.scenery = true;
     out.push(hm);
-    out.update = () => { hedgeLit.value.copy(look.hedge.value); hedgeShade.value.copy(look.hedge.value).multiplyScalar(0.35).lerp(look.bs.value, 0.3); };
+    // the sky's hedge colour turned toward orange (it reads red over the grass)
+    const hsl = {};
+    out.update = () => {
+      look.hedge.value.getHSL(hsl);
+      hedgeLit.value.setHSL(0.072, Math.min(1, hsl.s * 1.05), Math.min(0.6, hsl.l * 1.12)).lerp(look.hedge.value, 0.15);
+      hedgeShade.value.copy(hedgeLit.value).multiplyScalar(0.3).lerp(look.bs.value, 0.12);
+    };
   }
   return { meshes: out, count: spots.length, shrubs: shrubs.length, spots, update: out.update || (() => {}) };
 }
