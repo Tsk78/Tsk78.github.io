@@ -22,21 +22,33 @@ import { makeGrass } from './grass.js';
 import { GU, glyphAtlas, index as gIndex, rawMaterial, refreshAtlasWhenFontsLoad } from './glyphs.js';
 import { UI } from './ui.js';
 import { buildScenery } from './scenery/index.js';
-import { upgrade } from '../../js/lite.js';
+import { upgrade, standIns } from '../../js/lite.js';
+import { warmUp, nextFrame } from '../../js/warmup.js';   // (nextFrame: a frame between long steps, so the loader keeps drawing)
 
 const params = new URLSearchParams(location.search);
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const portrait = () => innerWidth < innerHeight;
 const t0 = performance.now();
-// the loading screen (../js/loader.js) reads these: progress 0..1 and the step
-// its gate pass is on
-const LD_STEPS = [[0, 'Raising the hills'], [0.35, 'Filling the Mere'], [0.6, 'Lighting the runes'], [0.85, 'Waking the ronin']];
-const progress = (k) => { window.__loadP = k; window.__loadMsg = LD_STEPS.filter(([at]) => k >= at).pop()[1]; };
+// The loading screen (../js/loader.js) reads these: progress 0..1 and the step
+// it is on. It stays up until the whole valley is ready, so the first frame
+// anyone sees is the finished world, with nothing popping in after it:
+//   Raising the hills    the terrain, water, sky, grass and scenery (built here)
+//   Raising the halls    every file: the landmarks (full models), the ronin, the
+//                        folk; progress is their bytes (see `load` below)
+//   Lighting the runes   textures uploaded and shaders compiled, a chunk at a time
+//   Waking the ronin     a few frames drawn behind the loader (warmUp)
+// A slow line gets LOAD_CAP seconds (?loadcap=N); then the valley opens with
+// what has arrived, and the rest rises into place as it comes (growIn).
+const LD_STEPS = [[0, 'Raising the hills'], [0.12, 'Raising the halls'], [0.8, 'Lighting the runes'], [0.94, 'Waking the ronin']];
+const progress = (k) => { k = Math.max(window.__loadP || 0, Math.min(1, k)); window.__loadP = k; window.__loadMsg = LD_STEPS.filter(([at]) => k >= at).pop()[1]; };
 progress(0);
-// lift it once the ronin and the arch are in (and before the intro plays)
+const LOAD_CAP = +(params.get('loadcap') || 45) * 1000;
+let revealed = false;
+// lift it once the valley is ready (or the cap has passed), before the intro plays
 function liftLoader() {
   const el = document.getElementById('loader');
+  revealed = true;
   if (!el || el.classList.contains('done')) return;
   window.__loadP = 1; window.__loadMsg = 'Waking the ronin';   // (the last step shows before the panel says rendering)
   requestAnimationFrame(() => el.classList.add('done'));
@@ -162,13 +174,15 @@ function glyphs(root, { cell = 0.035, density = 0.7 } = {}) {
 const HERO_SG = { uSgBase: { value: 0.8 }, uSgInk: { value: 0.8 } };
 const HERO_HUE = ['vec3 hue = outgoingLight / max(mx, 1e-4);', 'vec3 hue = mix(outgoingLight / max(mx, 1e-4), diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4), 0.75 * hero);\n        outgoingLight = mix(outgoingLight, hue * lum * 1.2, 0.6 * hero);'];
 const heroGlyphs = (root, cell, density = 1) => { if (SG.on.value) root.traverse((m) => { if (m.isMesh && !m.userData.raw) [].concat(m.material).forEach((x) => { if (!x || x.userData.sg) return; surfaceGlyphs(x, cell * (x.userData.rmCell || 1), density, m); if (!x.userData.sg) return; const prev = x.onBeforeCompile; x.onBeforeCompile = (sh, r) => { prev(sh, r); Object.assign(sh.uniforms, HERO_SG); if (x.userData.rmInk !== undefined) sh.uniforms.uSgInk = { value: x.userData.rmInk }; if (x.userData.rmInkBr !== undefined) sh.uniforms.uSgInkBr = { value: x.userData.rmInkBr }; sh.fragmentShader = sh.fragmentShader.replace(...HERO_HUE); }; const key = x.customProgramCacheKey(); x.customProgramCacheKey = () => key + '|rmhero'; }); }); };
-progress(0.1);
+progress(0.02);
+await nextFrame();
 
 // ------------------------------------------------------------------- world
 window.__boot = {};
 let tb = performance.now();
 const terrain = new Terrain({ mobile });
-window.__boot.field = Math.round(performance.now() - tb); tb = performance.now();
+window.__boot.field = Math.round(performance.now() - tb);
+progress(0.04); await nextFrame(); tb = performance.now();
 scene.add(terrain.buildGround(params));
 // the ground prints its own glyphs (they stick to it, like the clip's grass
 // and stone); ?ground=screen gives it the composite's screen-space glyphs instead
@@ -176,16 +190,48 @@ if (params.get('ground') !== 'screen' && SG.on.value) {
   terrain.ground.userData.ground = false;
   surfaceGlyphs(terrain.ground.material, +(params.get('gcell') || 0.16), +(params.get('gden') || 0.55), terrain.ground);
 }
-window.__boot.ground = Math.round(performance.now() - tb); tb = performance.now();
+window.__boot.ground = Math.round(performance.now() - tb);
+progress(0.06); await nextFrame(); tb = performance.now();
 scene.add(terrain.buildWater());
 window.__boot.water = Math.round(performance.now() - tb);
-progress(0.3);
+progress(0.07);
 
+// ------------------------------------------------------------------ files
+// What the loading screen waits for, weighed in bytes. Every file a three.js
+// loader fetches goes through the default LoadingManager (the landmarks, the
+// ronin, the folk, the boat, the horse, and anything a module adds later), so
+// its start and end are seen here; a landmark also reports its bytes as they
+// arrive. A file of unknown size counts as EST bytes until it is done.
+const load = { w: new Map(), url: new Map(), inflight: new Set(), EST: 400e3 };
+{
+  const dm = THREE.DefaultLoadingManager, start = dm.itemStart, end = dm.itemEnd;
+  const skip = (u) => /^(blob|data):/.test(u);
+  dm.itemStart = function (u) { if (!skip(u)) { load.inflight.add(u); if (!load.url.has(u) && !load.w.has(u)) load.w.set(u, { w: load.EST, f: 0 }); } start.call(this, u); };
+  dm.itemEnd = function (u) {
+    load.inflight.delete(u);
+    const k = load.url.get(u), e = load.w.get(k || u); if (e) e.f = 1;
+    end.call(this, u); filesProgress();
+  };
+}
+const loadFrac = () => { let a = 0, b = 0; for (const e of load.w.values()) { a += e.w * e.f; b += e.w; } return b ? a / b : 0; };
+const filesProgress = () => { if (!revealed) progress(0.12 + 0.68 * loadFrac()); };
+// the decoder works in two workers, so unpacking a model never blocks the page
+try { MeshoptDecoder.useWorkers(2); } catch (e) { /* no workers: decoded on the page, as before */ }
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);   // the models are Meshopt-compressed (tools/compress/models.sh)
 const landmarks = new Landmarks({
   scene, terrain, loader, glyphs, blockoutOnly: params.get('blockout') === '1',
-  onSlot: (ev, slot) => { if (ev === 'modelLoaded') { setupLights(slot); emit('modelLoaded', slot); } },
+  onSlot: (ev, slot) => { if (ev === 'modelLoaded') { setupLights(slot); if (revealed) growIn(slot); emit('modelLoaded', slot); } },
+  // a landmark's own bytes (its file's size, once the response says it)
+  onProgress: (slot, got, total, url) => {
+    const k = 'lm:' + slot.id;
+    if (url && !load.url.has(url)) { load.url.set(url, k); load.w.delete(url); }
+    const e = load.w.get(k) || { w: 900e3, f: 0 };
+    if (total > 0) { e.w = total; e.f = Math.max(e.f, Math.min(0.92, got / total)); }   // (the rest when it is parsed and placed)
+    load.w.set(k, e); filesProgress();
+  },
 });
+// each listed landmark counts from the start, before its file is asked for
+landmarks.index.then(() => { for (const s of landmarks.list) if (!landmarks.available || landmarks.available.has(s.model)) if (!load.w.has('lm:' + s.id)) load.w.set('lm:' + s.id, { w: 900e3, f: 0 }); });
 terrain.landmarks = landmarks;
 
 const sky = new Sky(scene, { mobile });
@@ -214,7 +260,7 @@ function setupLights(slot) {
   }
 }
 landmarks.list.forEach(setupLights);
-progress(0.4);
+progress(0.08);
 
 // the reader
 const player = new Player({ terrain, landmarks });
@@ -231,12 +277,14 @@ if (params.get('grass') !== '0') {
   tb = performance.now();
   const field = grassField = terrain.fieldTexture(blockers);
   window.__boot.grassField = Math.round(performance.now() - tb);
+  progress(0.09); await nextFrame();
   grass = makeGrass({ field, count: +(params.get('grassn') || (mobile ? 30000 : 110000)), tile: GRASS_TILE });
   ascii.fxScene.add(grass.mesh);
   grass.uniforms.uBase = sky.look.grass; grass.uniforms.uTip = sky.look.tip;   // the time of day's grass (sky.js)
 }
 // what fills the valley between the stops: far ranges, groves, stones,
 // lanterns, mist, tufts, contours (scenery/, docs/plans/runemere-landscape.md)
+progress(0.1); await nextFrame();
 tb = performance.now();
 const scenery = buildScenery({ scene, fxScene: ascii.fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field: grassField, tile: GRASS_TILE });
 window.__boot.scenery = Math.round(performance.now() - tb);
@@ -258,7 +306,7 @@ player.lookTargets = () => {
 // solid landmark meshes keep the camera's view of him clear (foliage never pulls it in)
 const refreshColliders = () => rig.setColliders(landmarks.list.map((s) => s.group));
 on('modelLoaded', () => { refreshColliders(); for (const k in standCache) delete standCache[k]; });
-progress(0.5);
+progress(0.11);
 
 // ------------------------------------------------------------- the RM API
 const updates = new Set();
@@ -628,29 +676,33 @@ function nextUnread() {
   if (performance.now() - nextUnreadAt > 500) { nextUnreadAt = performance.now(); nextUnreadCache = STOP_IDS.map((id) => landmarks.get(id)).find((s) => !s.lit) || null; }
   return nextUnreadCache;
 }
-// stop rendering while the tab is hidden
-document.addEventListener('visibilitychange', () => { if (document.hidden) renderer.setAnimationLoop(null); else { clock.getDelta(); renderer.setAnimationLoop(frame); } });
+// stop rendering while the tab is hidden (and, until the valley is ready, at all)
+let looping = false;
+document.addEventListener('visibilitychange', () => { if (document.hidden) renderer.setAnimationLoop(null); else if (looping) { clock.getDelta(); renderer.setAnimationLoop(frame); } });
+const startLoop = () => { if (looping) return; looping = true; clock.getDelta(); renderer.setAnimationLoop(frame); };
 
 // ---------------------------------------------------------------- boot
-// first frame now (terrain, water and sky need no downloads), then stream
+// Nothing is drawn while the loading screen is up: the page's time goes to
+// the downloads and the set-up, and the loader's glyphs keep moving. Every
+// file is asked for at once (the ronin, all the landmarks, the modules and
+// their folk); once they are all in, the valley is warmed up behind the loader
+// (textures uploaded, shaders compiled, a few frames drawn) and only then shown.
 ascii.collect();
 rig.apply(rig.keyPose('K0'));
-renderer.setAnimationLoop(frame);
 document.body.classList.remove('booting');
 emit('ready', RM);
-progress(0.6);
+progress(0.12);
 
-// zone 0: the reader and the arch; then everything else on idle (§8.5)
-const zone0 = Promise.allSettled([
-  player.load(loader.manager).then(() => {
+const hero = player.load(loader.manager).then(() => {
     heroGlyphs(player.object, +(params.get('sgk') || 0.03));
     // single-layer cloth (robe, hakama) casts no shadow when only back faces go into the shadow map
     player.object.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((x) => { if (x) x.shadowSide = THREE.DoubleSide; }); });
-  }),
-  landmarks.loadModels('models/', ['A']),
-]).then(() => progress(0.9));
+  });
+// the arch first (the intro opens on it), then the rest nearest first, four at a time
+const order = landmarks.list.slice().sort((a, b) => (a.id === 'A' ? -1 : b.id === 'A' ? 1 : a.position.distanceToSquared(player.position) - b.position.distanceToSquared(player.position))).map((s) => s.id);
+const models = landmarks.loadModels('models/', order).then(() => { for (const s of landmarks.list) { const e = load.w.get('lm:' + s.id); if (e) e.f = 1; } filesProgress(); });
 
-// story and life modules (optional): loaded once the world is up
+// story and life modules (optional): loaded alongside
 async function loadModule(name) {
   if (params.get(name) === '0') return;
   try {
@@ -664,24 +716,67 @@ async function loadModule(name) {
     if (!/Failed to fetch|Importing a module script failed|error loading dynamically imported module/i.test(String(e && e.message))) console.error(`[runemere] ${name} module`, e);
   }
 }
-const intro = (async () => {
-  await loadModule('story');
-  await loadModule('life');
-  emit('modulesReady', RM);
-  // the intro opens on the arch and the ronin: wait for them (a slow line gets
-  // a 25 s cap, then the intro plays with whatever has arrived)
-  await Promise.race([zone0, new Promise((r) => setTimeout(r, 25000))]);
-  liftLoader();
-  await playIntro();
-})();
-await zone0;
+const mods = (async () => { await loadModule('story'); await loadModule('life'); emit('modulesReady', RM); })();
+// every file in: the ronin, the landmarks, the modules, and whatever they
+// fetched themselves (the folk's rig, the boat, the horse) once no loader has
+// a file in flight for a moment
+const files = Promise.allSettled([hero, models, mods]).then(async () => {
+  for (let quiet = 0; quiet < 3;) { await new Promise((r) => setTimeout(r, 60)); quiet = load.inflight.size ? 0 : quiet + 1; }
+});
+
+// Warm up behind the loader (../../js/warmup.js: textures uploaded, shaders
+// compiled and linked, the scene drawn a part at a time with nothing culled),
+// then two ordinary frames from the intro's opening pose. Then the first frame
+// anyone sees has nothing left to do.
+async function warmUpValley() {
+  const w = await warmUp({ renderer, scene, camera, ascii, extra: [ascii.fxScene], target: composer.renderTarget2, report: (k) => progress(0.8 + 0.16 * k), deadline: LOAD_CAP });
+  for (let i = 0; i < 2 && performance.now() < LOAD_CAP; i++) { await nextFrame(); rig.apply(rig.keyPose('K0')); frame(); progress(0.97 + 0.01 * i); }
+  window.__warm = w;
+}
+
+// A landmark that arrives after the valley opened (a slow line hit the cap):
+// compiled first, out of sight, then it rises out of the ground over 0.9 s
+// instead of popping in.
+function growIn(slot) {
+  const h = slot.modelRoot;
+  if (!h) return;
+  const s = h.scale.y;
+  h.visible = false;
+  renderer.compileAsync(h, camera, scene).catch(() => {}).then(() => {
+    h.visible = true;
+    if (reducedMotion) return;
+    const t = performance.now(), base = h.scale.clone();
+    h.scale.set(base.x * 0.94, s * 0.001, base.z * 0.94);
+    const step = () => {
+      const k = Math.min(1, (performance.now() - t) / 900), e = 1 - (1 - k) ** 3;
+      h.scale.set(base.x * (0.94 + 0.06 * e), s * Math.max(0.001, e), base.z * (0.94 + 0.06 * e));
+      if (k < 1) requestAnimationFrame(step); else h.scale.copy(base);
+    };
+    requestAnimationFrame(step);
+  });
+  window.__lateModels = (window.__lateModels || 0) + 1;
+}
+
+// the valley opens when it is ready, or at the cap with what has arrived
+const capped = new Promise((r) => setTimeout(() => r('cap'), Math.max(0, LOAD_CAP - performance.now())));
+const why = await Promise.race([files.then(() => 'ready'), capped]);
+if (why !== 'ready') await mods;   // (the story and life scripts are small: the intro needs them)
 ascii.collect();
-const rest = landmarks.list.filter((s) => s.id !== 'A').sort((a, b) => a.position.distanceToSquared(player.position) - b.position.distanceToSquared(player.position)).map((s) => s.id);   // nearest first
-(window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => landmarks.loadModels('models/', rest).then(() => { ascii.collect(); return upgradeLandmarks(); }), { timeout: 2500 });
-// the landmarks arrive as stand-ins (manifest "file": 256 px textures); then,
+refreshColliders();
+if (why === 'ready') await warmUpValley();
+else console.info('[runemere] the valley opens at the load cap; the rest rises in as it arrives');
+window.__rmReady = { why, at: Math.round(performance.now()) };
+startLoop();
+liftLoader();
+// a slow line: the rest of the world keeps coming in behind the intro
+if (why !== 'ready') files.then(() => { ascii.collect(); refreshColliders(); window.__allLoaded = true; });
+else window.__allLoaded = true;
+const intro = playIntro();
+if (standIns) models.then(upgradeLandmarks);   // (?lite=1: the stand-ins get their textures)
+// the landmarks came as stand-ins (?lite=1, manifest "file": 256 px textures);
 // nearest first, each gets the textures of its full model ("full", js/lite.js)
 async function upgradeLandmarks() {
-  const slots = landmarks.list.filter((s) => s.real && s.manifest && s.manifest.full && s.modelRoot);
+  const slots = landmarks.list.filter((s) => s.real && s.loadedLite && s.manifest && s.manifest.full && s.modelRoot);
   slots.sort((a, b) => a.position.distanceToSquared(player.position) - b.position.distanceToSquared(player.position));
   for (const s of slots) await upgrade(loader, s.modelRoot, 'models/' + s.manifest.full).catch((e) => console.warn('[runemere] full textures', s.model, e));
   window.__fullTextures = true;

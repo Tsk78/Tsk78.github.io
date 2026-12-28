@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { toWorld, facingToYaw, PLOTS, ROW, STOPS } from './geo.js';
 import { GU } from './glyphs.js';
+import { standIns } from '../../js/lite.js';
 
 // By day the props and landmarks were flat black shapes with a few pale marks
 // (holes in the frame); the reference has nothing pure black, its dark things
@@ -266,8 +267,11 @@ export class Landmarks {
     this.ctx.onSlot('shape', slot);
   }
 
-  // probe models/<model>.json, then load the glb; keep the blockout on failure
-  async loadModels(base, order) {
+  // probe models/<model>.json, then load the glb; keep the blockout on failure.
+  // Up to `parallel` files download at once (the loading screen waits for all
+  // of them); each is placed in its own task, a frame apart, so no two
+  // models' set-up land in one long task.
+  async loadModels(base, order, { parallel = 4 } = {}) {
     // models/index.json lists the models that exist (no 404s for the rest);
     // without it every slot's manifest is probed
     if (this.available === undefined) await this.index;
@@ -277,17 +281,27 @@ export class Landmarks {
     }
     let slots = order ? order.map((id) => this.get(id)).filter(Boolean) : this.list;
     if (this.available) slots = slots.filter((s) => this.available.has(s.model));
-    for (const slot of slots) {
-      try { await this.loadModel(slot, base); } catch (e) { console.warn('[runemere] model', slot.model, e.message || e); }
-      if (!slot.real) this.showBlockout(slot);
-    }
+    const queue = slots.slice();
+    const worker = async () => {
+      for (let slot; (slot = queue.shift());) {
+        try { await this.loadModel(slot, base); } catch (e) { console.warn('[runemere] model', slot.model, e.message || e); }
+        if (!slot.real) this.showBlockout(slot);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(parallel, queue.length)) }, worker));
   }
   async loadModel(slot, base) {
     if (this.ctx.blockoutOnly) return;
     const res = await fetch(`${base}${slot.model}.json`, { cache: 'no-cache' }).catch(() => null);
     if (!res || !res.ok) return;
     const man = await res.json();
-    const gltf = await this.ctx.loader.loadAsync(`${base}${man.file || slot.model + '.glb'}`);
+    // the full file straight away; the 256 px stand-in only with ?lite=1 (js/lite.js)
+    const file = standIns ? man.file : man.full || man.file;
+    slot.loadedLite = standIns && !!man.full;
+    const prog = this.ctx.onProgress;
+    const url = `${base}${file || slot.model + '.glb'}`;
+    const gltf = await this.ctx.loader.loadAsync(url, prog ? (e) => prog(slot, e.loaded, e.lengthComputable ? e.total : 0, url) : undefined);
+    await nextFrame();   // (a frame between the parse and the set-up)
     const model = gltf.scene;
     const holder = new THREE.Group(); holder.name = 'model_' + slot.model;
     holder.add(model);
@@ -344,6 +358,11 @@ export class Landmarks {
     }
     return best;
   }
+}
+
+// after the next frame (or 50 ms, in a hidden tab, where frames stop)
+function nextFrame() {
+  return new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; setTimeout(r, 0); } }; requestAnimationFrame(go); setTimeout(go, 50); });
 }
 
 function disposeTree(o) {

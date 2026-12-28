@@ -6,9 +6,17 @@
 // materials, so nothing in the scene is rebuilt: meshes, colliders, glyph
 // patches and material settings all stay as they are.
 
+// Stand-ins only help when the world shows before everything is in. Both
+// worlds now hold the loading screen until the whole world is ready (full
+// models, uploaded textures, compiled shaders), so by default the full files
+// load straight away: liteUrl() hands back the full URL and upgrade() has
+// nothing to do. ?lite=1 brings the stand-in path back (for comparison).
+export let standIns = /[?&]lite=1(&|$)/.test(location.search);
+export function useStandIns(on) { standIns = !!on; }
+
 const SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap'];
 
-export const liteUrl = (url) => url.replace(/\.glb$/, '.lite.glb');
+export const liteUrl = (url) => (standIns ? url.replace(/\.glb$/, '.lite.glb') : url);
 export const fullUrl = (url) => url.replace(/\.lite\.glb$/, '.glb');
 
 // the materials of a loaded model, unique, in traversal order (the stand-in
@@ -44,7 +52,9 @@ export function takeTextures(liteMats, fullMats) {
 }
 
 // loads the full model behind `liteRoot` and moves its textures over
-export async function upgrade(loader, liteRoot, url, mats = materialsOf(liteRoot)) {
+export async function upgrade(loader, liteRoot, url, mats) {
+  if (!standIns) return true;   // (the full file was loaded in the first place)
+  mats = mats || materialsOf(liteRoot);
   const g = await loader.loadAsync(url);
   const ok = takeTextures(mats, materialsOf(g.scene));
   g.scene.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
