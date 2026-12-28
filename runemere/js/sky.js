@@ -12,14 +12,17 @@
 // The glyph clouds: one cell per glyph on an azimuth/elevation grid fixed to
 // the sky (odd rows offset half a cell, so the glyphs pack like bricks), so
 // turning the camera never moves or pops them. The cloud field is evaluated
-// once per cell into a small map (cloudRT, about 600 x 105 texels) by
-// render(), not per pixel; the dome reads a cell's distance into the cloud,
+// once per cell (fieldRT, about 600 x 105 texels), then a second pass reads it
+// round each cell into the cell map (cloudRT), both by render(), not per
+// pixel; the dome reads a cell's distance into the cloud,
 // sunlit share, outward edge direction and light-facing side from it and
 // draws: an arc per outline cell bulging outward (they chain into scallops),
-// a band of bold glyphs inside it, thick and gold on the sun side, and mixed
-// glyphs inside, big and bright toward the light, small and faint deep in.
-// Anchored billows (FORMS) put a cumulus tower and a second bank over the
-// pilgrim path toward the low sun; clumps and wisps too small to read are dropped.
+// a burning band of bold glyphs inside it, thick and gold on the sun side,
+// and glyphs of mixed kind and size inside, jittered in their cells, a quarter
+// of the cells left empty, bright toward the light and faint deep in.
+// Anchored billows (FORM_GROUPS) put a huge mass and a long bank over the
+// pilgrim path toward the low sun and cumulus heaps round the rest of the sky;
+// clumps and wisps too small to read are dropped.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { rawMaterial, GU, index as gIndex } from './glyphs.js';
@@ -43,15 +46,15 @@ const KEYS = [
     grass: C(0x345a2c), tip: C(0xd89060), bl: C(0xe878c0), bs: C(0x6a2070), hedge: C(0xb83a22), gG: C(0x5a6a3a), gP: C(0x5a4038), rN: C(0x40285a), rF: C(0x7a5288) },
   { t: 0.34, top: C(0x030820), mid: C('nightSky'), hor: C(0x1c3070), glow: C(0x9ab4ff), fog: C(0x121c3a), fogD: 0.0020, mist: 0.6,
     amb: [C(0x4a64b8), C(0x0a1820), 1.5], key: [C(0xb8ccff), 2.5], cLit: C(0xc8d8ff), cK: 0.85, cShade: C(0x101a3c), cFill: 0.32, cover: 0.2, forms: 0.75, burn: 0.25,
-    stars: 1, night: 1, sun: [48, -20], moon: [65, 19.8],
+    stars: 1, night: 1, sun: [48, -20], moon: [58.5, 17.5],
     grass: C(0x1a4a48), tip: C(0x6ae0c8), bl: C(0xa090ff), bs: C(0x3a2a9a), hedge: C(0x6a2a3a), gG: C(0x2a4a4a), gP: C(0x2c3442), rN: C(0x141c38), rF: C(0x2a3460) },
   { t: 0.62, top: C(0x030820), mid: C('nightSky'), hor: C(0x1a2c66), glow: C(0x9ab4ff), fog: C(0x121c3a), fogD: 0.0020, mist: 0.6,
     amb: [C(0x4a64b8), C(0x0a1820), 1.5], key: [C(0xc0d0ff), 2.6], cLit: C(0xc8d8ff), cK: 0.85, cShade: C(0x101a3c), cFill: 0.32, cover: 0.2, forms: 0.75, burn: 0.25,
-    stars: 1, night: 1, sun: [60, -30], moon: [57, 21],
+    stars: 1, night: 1, sun: [60, -30], moon: [52.5, 19],
     grass: C(0x1a4a48), tip: C(0x6ae0c8), bl: C(0xa090ff), bs: C(0x3a2a9a), hedge: C(0x6a2a3a), gG: C(0x2a4a4a), gP: C(0x2c3442), rN: C(0x141c38), rF: C(0x2a3460) },
   { t: 0.82, top: C(0x0c1036), mid: C(0x2a2a66), hor: C(0x9a6a9a), glow: C(0xffa888), fog: C(0x2e2a4a), fogD: 0.0026, mist: 1.0,
     amb: [C(0x6a6aa8), C(0x1a1418), 1.45], key: [C(0xb0b8e8), 1.9], cLit: C(0xf0c8d8), cK: 1.3, cShade: C(0x22224a), cFill: 0.35, cover: 0.22, forms: 0.8, burn: 0.6,
-    stars: 0.4, night: 0.7, sun: [70, -6], moon: [62, 8],
+    stars: 0.4, night: 0.7, sun: [70, -6], moon: [55, 8],
     grass: C(0x2a4a44), tip: C(0xa0a8c0), bl: C(0xd08ad8), bs: C(0x50307a), hedge: C(0x8a3a3a), gG: C(0x4a5a4a), gP: C(0x4a3c44), rN: C(0x302c50), rF: C(0x6a5a80) },
   { t: 1.0, top: C(0x0c3aa8), mid: C(0x2a6ede), hor: C(0x88bcf0), glow: C(0xfff0d0), fog: C(0x82a4d6), fogD: 0.0008, mist: 0.1,
     amb: [C(0xb0ccff), C(0x5a6a2a), 1.4], key: [C(0xfff0d6), 2.7], cLit: C(0xffffff), cK: 0.95, cShade: C(0xa4b6dc), cFill: 0.36, cover: 0.24, forms: 0.85, burn: 0.3,
@@ -68,18 +71,55 @@ const dirOf = (az, el, out) => {
   return out.set(Math.cos(a) * Math.cos(e), Math.sin(e), -Math.sin(a) * Math.cos(e)).normalize();
 };
 
-// the anchored cloud forms, seen down the pilgrim path toward the low sun
-// (sun at -1, 18.8): a cumulus tower of billows rising from the ridge on the
-// left to the top of the frame, an arm reaching right from its middle, and a
-// second bank low on the right. [x, y, radius] in the forms() units.
-const FORMS = [
-  [13, 20.5, 2.8], [10.5, 22, 3.6], [7.5, 24, 3.0], [9, 27.5, 3.6], [6, 29, 3.0], [7, 33, 3.8], [3.5, 34.5, 3.0],
-  [5, 38.5, 4.2], [1.5, 40, 3.2], [4, 44.5, 4.6], [0, 47.5, 3.8], [3, 53, 5.2],
-  [2, 28.2, 2.4], [-0.5, 29.2, 2.2], [-3, 28.6, 2.1], [-5.2, 29.8, 2.0], [-7, 28.8, 1.8],
-  [-5.5, 21.8, 2.2], [-7.8, 22.8, 2.6], [-10.5, 22.2, 2.3], [-13, 23.2, 2.2], [-9, 25.2, 2.0],
-];
-// the cloud field, shared by the cell map
-const CLOUD_GLSL = /* glsl */`
+// The anchored cloud forms: groups of round billows fixed in the sky. Each
+// group: [azimuth (deg CCW from east), bounding radius (deg), billows], the
+// billows [x, y, radius] in degrees, x = (azimuth - the group's) * cos(el),
+// +x to the left, y the elevation.
+// The first, seen down the pilgrim path toward the low sun (at -1, 18.8): one
+// huge billowing mass over the left and the top of the sky, its lower edge
+// arching over the sun, and a long bank rising from the ridge on the right.
+const DUSK_FORM = [58, 62, [
+  // the main mass: a lumpy underside low on the left, swelling up and over the sun
+  [8.5, 13, 3], [12.5, 16.5, 3.8], [7.5, 19.5, 3],
+  [38, 15, 5.5], [31, 16.5, 5.5], [24, 18.5, 5.2], [17, 21, 4.6], [11, 23.5, 4.2], [5, 26, 3.8], [0, 28, 3.6], [-5, 30, 3.4], [-9.5, 33, 3.2],
+  [35, 24, 7], [27, 26, 7], [19, 29, 6.5], [12, 32, 6], [5, 35, 5.5], [-1, 37.5, 5], [-6.5, 40, 4.4],
+  [33, 35, 8], [24, 38, 8], [15, 41, 7.5], [7, 45, 6.5], [0, 48, 5.5],
+  [29, 47, 8.5], [19, 51, 8], [10, 55, 7], [24, 59, 7.5], [40, 42, 7],
+  // the bank on the right, low and long, its top billowing up toward the right edge
+  [-13, 14.5, 3.6], [-18, 15.5, 4.2], [-24, 15, 4.8], [-30, 16.5, 5.2], [-37, 16, 5.4], [-44, 17.5, 5.6],
+  [-21, 20, 3.8], [-27, 22, 4.6], [-34, 23.5, 5.2], [-41, 24.5, 5.6], [-31, 28.5, 4.2], [-38, 30.5, 4.8], [-46, 29, 5.4],
+]];
+// a cumulus heap for the rest of the sky: a flat-ish base row at el0, rows
+// of bigger billows stacked over it, narrowing and leaning (seeded, so it never changes)
+function heap(az, el0, w, rows, lean, seed) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out = [];
+  let y = el0, cx = 0, rw = w;
+  for (let k = 0; k < rows; k++) {
+    const r = 3.2 + 0.9 * k + rnd() * 1.2, n = Math.max(1, Math.round(rw / (r * 1.5)));
+    for (let i = 0; i < n; i++) out.push([+(cx + (n === 1 ? 0 : (i / (n - 1) - 0.5) * rw) + (rnd() - 0.5) * r * 0.6).toFixed(1), +(y + (rnd() - 0.5) * r * 0.5).toFixed(1), +(r * (0.85 + 0.3 * rnd())).toFixed(1)]);
+    y += r * 0.95; cx += lean * r + (rnd() - 0.5) * r * 0.8; rw *= 0.62 + 0.18 * rnd();
+  }
+  let ext = 0; for (const [x, yy, r] of out) ext = Math.max(ext, Math.hypot(x, yy - el0 - (y - el0) / 2) + r * 2.6);
+  return [az, ext, out];
+}
+const FORM_GROUPS = [DUSK_FORM,
+  heap(152, 13, 40, 5, 0.5, 11), heap(232, 11, 48, 4, -0.45, 23), heap(318, 15, 36, 5, 0.35, 37),
+  heap(8, 27, 22, 3, -0.3, 41), heap(108, 31, 22, 3, 0.4, 53), heap(275, 34, 24, 2, 0.2, 67)];
+// flattened for the shader: the billows, and per group (azimuth, bounding radius, end index)
+const FORMS = FORM_GROUPS.flatMap((g) => g[2]);
+let _end = 0;
+const FORM_GRP = FORM_GROUPS.map(([az, ext, b]) => new THREE.Vector3(az, ext, (_end += b.length)));
+// sky direction -> the cloud plane: distance from the zenith in proportion to
+// the zenith angle (no seam, and clouds keep their size from the horizon up)
+const LAYER_GLSL = /* glsl */`
+  const mat2 TURN = mat2(0.342, -0.940, 0.940, 0.342);
+  vec2 layer(vec3 d) { float z = acos(clamp(d.y, -1.0, 1.0)); return TURN * normalize(d.xz + 1e-5) * z * 7.5; }
+  vec3 unlayer(vec2 p) { vec2 v = transpose(TURN) * p / 7.5; float z = max(length(v), 1e-4); v /= z; return vec3(v.x * sin(z), cos(z), v.y * sin(z)); }
+`;
+// the cloud field (pass 1 of the cell map)
+const CLOUD_GLSL = LAYER_GLSL + /* glsl */`
   float ch(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float cn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + vec2(1, 1)), f.x), f.y); }
@@ -95,23 +135,22 @@ const CLOUD_GLSL = /* glsl */`
     }
     return 1.0 - d;
   }
-  // sky direction -> the cloud plane: distance from the zenith in proportion to
-  // the zenith angle (no seam, and clouds keep their size from the horizon up)
-  const mat2 TURN = mat2(0.342, -0.940, 0.940, 0.342);
-  vec2 layer(vec3 d) { float z = acos(clamp(d.y, -1.0, 1.0)); return TURN * normalize(d.xz + 1e-5) * z * 7.5; }
-  vec3 unlayer(vec2 p) { vec2 v = transpose(TURN) * p / 7.5; float z = max(length(v), 1e-4); v /= z; return vec3(v.x * sin(z), cos(z), v.y * sin(z)); }
   float seg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
-  // the big forms: a union of round billows (FORMS, below) placed in the sky,
-  // in degrees: (azimuth - 58, the dusk sun's side) * cos(elevation), and
-  // elevation. A ring of clear sky round them, so they stand alone.
-  uniform vec3 uForm[NFORM];
+  // the big forms: unions of round billows (FORM_GROUPS, above) placed in the
+  // sky in degrees. A ring of clear sky round them, so they stand alone.
+  uniform vec3 uForm[NFORM]; uniform vec3 uFormGrp[NGRP];
   float formX(vec3 d) {
-    float el = asin(clamp(d.y, -1.0, 1.0)), az = degrees(atan(-d.z, d.x));
-    vec2 q = vec2((az - 58.0) * cos(el), degrees(el));
-    if (q.y > 75.0 || abs(q.x) > 60.0) return 9.0;
-    q += (vec2(cn(q * 0.45 + 2.3), cn(q * 0.45 + 9.7)) - 0.5) * 1.6;   // (a little warped: billows, not circles)
-    float x = 9.0;
-    for (int i = 0; i < NFORM; i++) x = min(x, length(q - uForm[i].xy) / uForm[i].z);
+    float el = asin(clamp(d.y, -1.0, 1.0)), az = degrees(atan(-d.z, d.x)), ce = cos(el), x = 9.0;
+    int i0 = 0;
+    for (int g = 0; g < NGRP; g++) {
+      vec3 G = uFormGrp[g]; int i1 = int(G.z + 0.5);
+      vec2 q = vec2((mod(az - G.x + 180.0, 360.0) - 180.0) * ce, degrees(el));
+      if (abs(q.x) < G.y && q.y < 85.0) {
+        q += (vec2(cn(q * 0.3 + 2.3 + float(g)), cn(q * 0.3 + 9.7)) - 0.5) * 3.2 + (vec2(cn(q * 0.8 + 5.1), cn(q * 0.8 - 3.3)) - 0.5) * 1.2;   // (warped: billows, not circles)
+        for (int i = 0; i < NFORM; i++) { if (i < i0) continue; if (i >= i1) break; x = min(x, length(q - uForm[i].xy) / uForm[i].z); }
+      }
+      i0 = i1;
+    }
     return x;
   }
   // (broad shape, lobe detail): > 0 inside a cloud. Big billowing masses
@@ -121,11 +160,11 @@ const CLOUD_GLSL = /* glsl */`
     vec2 p = layer(d);
     vec2 q = p + vec2(uTime * 0.004, uTime * 0.0015);
     vec2 w = vec2(cn(q * 0.3 + 3.7), cn(q * 0.3 - 8.3)) - 0.5;
-    float s = fbm(q * 0.24 + w * 1.0, 2);
-    float broad = (s - 0.5) * 2.0 + uCover - 0.55 - smoothstep(8.3, 3.7, length(p)) * 0.45;
+    float s = fbm(q * 0.17 + w * 1.2, 2);
+    float broad = (s - 0.5) * 2.2 + uCover - 0.74 - smoothstep(6.5, 2.5, length(p)) * 0.35;
     // inside the forms the cloud is solid (the noise only shades it); round them, a ring of clear sky
     float fx = formX(d), fw = smoothstep(1.3, 0.6, fx) * uForms;
-    broad = mix(broad, 0.45 + (s - 0.5) * 0.5, fw) - 0.25 * uForms * smoothstep(1.2, 1.6, fx) * smoothstep(3.2, 2.2, fx);
+    broad = mix(broad, 0.45 + (s - 0.5) * 0.5, fw) - 0.3 * uForms * smoothstep(1.15, 1.45, fx) * smoothstep(2.6, 1.9, fx);
     float det = oct > 3 ? lobes(q * 0.9 + w * 0.5) * 0.7 + lobes(q * 2.2 + 5.0) * 0.3 : 0.45;
     return vec2(broad, (det - 0.45) * 0.8);
   }
@@ -166,11 +205,10 @@ export class Sky {
     // right on screen (decreasing azimuth), y up.
     this.cloudRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
     this.cellU = { uCell: { value: new THREE.Vector2(0.0105, 0.0165) }, uGrid: { value: new THREE.Vector2(4, 4) }, uPx: { value: 0.0012 } };
-    this.cloudQuad = new FullScreenQuad(new THREE.ShaderMaterial({
-      uniforms: { ...this.cellU, uTime: GU.uTime, uCover: this.look.cover, uForms: this.look.forms, uForm: { value: FORMS.map(([x, y, r]) => new THREE.Vector3(x, y, r)) }, uSunD: { value: this.sunDir }, uMoonD: { value: this.moonDir }, uSunK: this.look.uSun, uMoonK: this.look.uMoon },
-      defines: { OCT: mobile ? 4 : 5, NFORM: FORMS.length },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: CLOUD_GLSL + /* glsl */`
+    // pass 1, the field: the cloud shape (broad, lobe detail) at every cell
+    // centre, evaluated once per cell; pass 2 reads its neighbours from it
+    this.fieldRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    const SKY_CELL = /* glsl */`
         uniform vec2 uCell, uGrid; uniform vec3 uSunD, uMoonD; uniform float uSunK, uMoonK; varying vec2 vUv;
         vec3 cellDir(vec2 g) {
           float e = -0.05 + g.y * uCell.y;
@@ -181,9 +219,33 @@ export class Sky {
         float gapAt(vec3 d) {
           float s = acos(clamp(dot(d, normalize(uSunD)), -1.0, 1.0)), m = acos(clamp(dot(d, normalize(uMoonD)), -1.0, 1.0));
           return (smoothstep(0.1, 0.045, s) * 0.8 + smoothstep(0.26, 0.08, s) * 0.15) * uSunK + smoothstep(0.075, 0.045, m) * uMoonK * 0.5;
-        }
-        float dens(vec2 g) { vec3 d = cellDir(g); return cloudD(d, OCT) - gapAt(d); }
-        float broadAt(vec2 g) { vec3 d = cellDir(g); return cloudParts(d, 2).x - gapAt(d); }
+        }`;
+    const cellUniforms = { ...this.cellU, uSunD: { value: this.sunDir }, uMoonD: { value: this.moonDir }, uSunK: this.look.uSun, uMoonK: this.look.uMoon };
+    const quadVS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+    this.fieldQuad = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { ...cellUniforms, uTime: GU.uTime, uCover: this.look.cover, uForms: this.look.forms, uForm: { value: FORMS.map(([x, y, r]) => new THREE.Vector3(x, y, r)) }, uFormGrp: { value: FORM_GRP } },
+      defines: { OCT: mobile ? 4 : 5, NFORM: FORMS.length, NGRP: FORM_GRP.length },
+      vertexShader: quadVS,
+      fragmentShader: CLOUD_GLSL + SKY_CELL + /* glsl */`
+        void main() {
+          vec3 d = cellDir(floor(vUv * uGrid) + 0.5);
+          vec2 c = cloudParts(d, OCT);
+          gl_FragColor = vec4(c.x - gapAt(d), c.y, 0.0, 0.0);
+        }`,
+      depthTest: false, depthWrite: false,
+    }));
+    // pass 2, the cell map: per glyph cell (odd rows half a cell over) its distance
+    // into the cloud, light, outline direction and the side facing the light
+    this.cloudQuad = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { ...cellUniforms, tField: { value: this.fieldRT.texture } },
+      vertexShader: quadVS,
+      fragmentShader: LAYER_GLSL + SKY_CELL + /* glsl */`
+        uniform sampler2D tField;
+        vec2 F(vec2 g) { return texture2D(tField, g / uGrid).xy; }
+        float dens(vec2 g) { vec2 c = F(g); return min(c.x + c.y, c.x + 0.05); }
+        float broadAt(vec2 g) { return F(g).x; }
+        vec2 gridOf(vec3 d) { float e = asin(clamp(d.y, -1.0, 1.0)); return vec2(-atan(-d.z, d.x) * cos(e) / uCell.x + uGrid.x * 0.5, (e + 0.05) / uCell.y); }
+        float broadDir(vec3 d) { return max(0.0, broadAt(gridOf(d))); }
         void main() {
           vec2 g = floor(vUv * uGrid) + 0.5;
           g.x += 0.5 * mod(floor(g.y), 2.0);   // (odd rows sit half a cell over: the glyphs pack like bricks, not a grid)
@@ -191,14 +253,13 @@ export class Sky {
           float az = -(g.x - uGrid.x * 0.5) * uCell.x / max(cos(e), 0.05);
           if (abs(az) > 3.1416 || e > 1.25) { gl_FragColor = vec4(-9.0, 0.0, 0.0, 0.0); return; }
           vec3 d = cellDir(g);
-          float gp = gapAt(d);
-          vec2 c0 = cloudParts(d, OCT);
-          float D = min(c0.x + c0.y, c0.x + 0.05) - gp;
+          vec2 c0 = F(g);
+          float D = min(c0.x + c0.y, c0.x + 0.05);
           // the edge direction on screen: density one cell right and one cell up
           vec2 gr = vec2(dens(g + vec2(1.0, 0.0)) - D, dens(g + vec2(0.0, 1.0)) - D);
           // drop small clumps and wisps: a lone blob's broad shape barely tops the threshold
           // anywhere within three cells; a thin wisp has few of those cells inside it
-          float pk = c0.x - gp, n = 0.0;
+          float pk = c0.x, n = 0.0;
           for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854, b = broadAt(g + vec2(cos(a), sin(a)) * 3.2); pk = max(pk, b); n += step(0.0, b); }
           D = mix(D, min(D, -0.02), max(smoothstep(0.08, 0.035, pk), smoothstep(2.6, 1.6, n) * smoothstep(0.2, 0.12, pk)));
           // (as a distance in cells: the rim band and the outline keep their width whatever the gradient)
@@ -210,7 +271,7 @@ export class Sky {
           vec3 L3 = normalize(mix(uMoonD, uSunD, uSunK));
           vec2 p = layer(d), lp = layer(vec3(L3.x, max(L3.y, 0.02), L3.z));
           vec2 L = normalize(lp - p + 1e-4);
-          float o = max(0.0, cloudD(unlayer(p + L * 0.5), 3)) + max(0.0, cloudD(unlayer(p + L * 1.3), 3)) * 0.8 + max(0.0, cloudD(unlayer(p + L * 2.8), 3)) * 0.6 + max(0.0, D) * 0.4;
+          float o = broadDir(unlayer(p + L * 0.5)) + broadDir(unlayer(p + L * 1.3)) * 0.8 + broadDir(unlayer(p + L * 2.8)) * 0.6 + max(0.0, D) * 0.4;
           float lit = exp(-o * 0.7);
           // the side facing the light gets the rim (gs points into the cloud)
           float azB = atan(-L3.z, L3.x), elB = asin(clamp(L3.y, -1.0, 1.0));
@@ -230,15 +291,21 @@ export class Sky {
       tCloud: { value: this.cloudRT.texture }, ...this.cellU,
       uMoonG: { value: [gIndex('.'), gIndex(':'), gIndex('c'), gIndex('s'), gIndex('o'), gIndex('8'), gIndex('#'), gIndex('@')] },
       // inside the clouds, small to big; the bold glyphs of the lit rim
-      uFill: { value: [gIndex('.'), gIndex('·'), gIndex(':'), gIndex('*'), gIndex('c'), gIndex('s'), gIndex('o'), gIndex('0'), gIndex('8')] },
-      uBold: { value: [gIndex('0'), gIndex('8'), gIndex('o'), gIndex('@'), gIndex('0'), gIndex('8'), gIndex('0'), gIndex('s')] },
+      uFill: { value: [...".:*~cs()o08@"].map(gIndex) },
+      uBold: { value: [..."08o@()cs69Oe"].map(gIndex) },
     };
     const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), rawMaterial({
       uniforms: this.uni, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: /* glsl */`varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */`
         uniform vec3 uTop, uMid, uHor, uFogC, uGlow, uMoon, uSun, uCLit, uCShade; uniform float uDawn, uSunK, uMoonK, uStars, uCK, uCFill, uBurn;
-        uniform float uMoonG[8]; uniform float uFill[9]; uniform float uBold[8];
+        uniform float uMoonG[8]; uniform float uFill[12]; uniform float uBold[12];
+        // a glyph scaled by sc and nudged by up to a third of a cell, kept inside its own cell (r: two hashes)
+        float cellGlyph(float gi, vec2 f, vec2 gC, float sc, vec2 r) {
+          vec2 lim = max(vec2(0.0), 0.5 - vec2(0.27, 0.34) * sc);
+          vec2 fg = (vec2(f.x, 1.0 - f.y) - 0.5 - clamp((r - 0.5) * 0.7, -lim, lim)) / sc + 0.5;
+          return glyphG(gi, fg, gC / sc) * step(0.0, fg.x) * step(fg.x, 1.0) * step(0.0, fg.y) * step(fg.y, 1.0);
+        }
         uniform sampler2D tCloud; uniform vec2 uCell, uGrid; uniform float uPx;
         varying vec3 vD;
         // a moon mare: a soft blob in disc units
@@ -330,16 +397,22 @@ export class Sky {
             float fw = pow(max(0.0, dot(d, bd)), 12.0) * smoothstep(-0.05, 0.1, bd.y);
             float body = smoothstep(-0.3, 2.5, s.x) * fade;
             vec3 rose = mix(uCShade * 3.0, uHor, 0.45);   // the middle tone: rose at dusk, pale blue by day
-            vec3 bc = mix(uCShade * 1.5 + uGlow * 0.04, mix(rose, uCLit * uCK, 0.45), clamp(s.y * s.w * 1.3, 0.0, 1.0) * (1.0 - nearSun));
+            vec3 bc = mix(mix(uCShade * 1.5 + uGlow * 0.04, rose, 0.3), mix(rose, uCLit * uCK, 0.45), clamp(s.y * s.w * 1.3, 0.0, 1.0) * (1.0 - nearSun));
             col = mix(col, bc, body * uCFill);
             col += uCLit * fw * smoothstep(-1.5, 0.0, s.x) * (1.0 - smoothstep(0.0, 1.5, s.x)) * 0.18 * fade * uSunK * (1.0 - nearSun);   // a silver lining next to the light
+            // the burning rim: a continuous band of light just inside the outline on the side toward the light, under the glyphs
+            float sideS = clamp(s.y * (0.2 + 0.8 * s.w) * 1.15, 0.0, 1.0);
+            float band = smoothstep(-0.8, 0.3, s.x) * (1.0 - smoothstep(0.8, 1.6 + 4.0 * sideS, s.x));
+            col += uCLit * uCK * band * sideS * sideS * (0.06 + 0.12 * uBurn) * fade * (1.0 - nearSun);
             if (c.x > -0.45 && fade > 0.0) {
-              float h = rmHash(cid + 0.37), h2 = rmHash(cid + 9.1), h3 = rmHash(cid + 4.7);
+              float h = rmHash(cid + 0.37), h2 = rmHash(cid + 9.1), h3 = fract(h * 7.31 + h2 * 3.17), h5 = fract(h2 * 11.37 + h * 5.3);
+              vec2 hj = fract(vec2(h, h2) * vec2(17.13, 23.71) + h3);
               float lit = c.y, face = c.w, dc = c.x;
               // 0 in shade .. 1 on the side toward the light
               float sunSide = clamp(lit * (0.2 + 0.8 * face) * 1.15, 0.0, 1.0);
               // the rim: a band of bold glyphs inside the outline, thick toward the light
-              float rimW = 1.2 + 3.8 * smoothstep(0.05, 0.5, sunSide);
+              float rimS = max(sunSide, (face - 0.35) * 1.3 * smoothstep(0.02, 0.2, lit));   // (the light-facing side burns a few cells deep, not only its first row)
+              float rimW = 1.4 + 4.6 * smoothstep(0.05, 0.5, rimS);
               vec3 gold = uCLit * uCK;
               float ink = 0.0, tone = 0.0, br = 0.0;
               if (dc < 0.55) {
@@ -347,38 +420,33 @@ export class Sky {
                 // neighbouring cells chain into scallops
                 float na = c.z + (h3 - 0.5) * 0.9; vec2 n = vec2(cos(na), sin(na));   // (turned a little at random: drawn by hand)
                 vec2 P = vec2(f.x - 0.5, (f.y - 0.5) * 1.2);
-                vec2 q = P + n * 0.22 - (vec2(h, h2) - 0.5) * 0.06;
-                float R = 0.4 + 0.04 * h3;
-                float w = 0.065 + 0.07 * sunSide;
+                vec2 q = P + n * 0.22 - (vec2(h, h2) - 0.5) * 0.1;
+                float R = 0.38 + 0.08 * h3;
+                float w = 0.06 + 0.12 * sunSide;
                 float aa = length(fwidth(gC)) * 0.7 + 1e-4;
-                ink = (1.0 - smoothstep(w - aa, w + aa, abs(length(q) - R))) * smoothstep(0.2, 0.45, dot(normalize(q), n));
+                ink = (1.0 - smoothstep(w - aa, w + aa, abs(length(q) - R))) * smoothstep(0.1, 0.4, dot(normalize(q), n));
                 tone = 0.15 + 0.85 * sunSide;
-                br = 0.5 + 0.9 * sunSide;
+                br = 0.55 + 1.0 * sunSide;
               } else {
-                float inRim = 1.0 - smoothstep(rimW - 0.5, rimW + 0.5, dc);
+                float inRim = 1.0 - smoothstep(rimW - 0.5, rimW + 0.5, dc + (h5 - 0.5) * 1.5);
                 float deep = smoothstep(rimW, rimW + 9.0, dc);
+                float gi = -1.0, sc = 1.0;
                 if (inRim > 0.5) {
-                  // big bold glyphs, burning on the lit side
-                  if (h < 0.9) {
-                    float sc = 0.68 + 0.22 * sunSide * (0.6 + 0.4 * h3);
-                    vec2 jit = (vec2(h3, rmHash(cid + 2.9)) - 0.5) * (1.0 - sc) * 0.9;
-                    vec2 fg = (vec2(f.x, 1.0 - f.y) - 0.5 - jit) / sc + 0.5;
-                    ink = glyphG(uBold[int(h2 * 7.99)], fg, gC / sc) * step(0.0, fg.x) * step(fg.x, 1.0) * step(0.0, fg.y) * step(fg.y, 1.0);
-                    tone = 0.2 + 0.8 * sunSide;
-                    br = 0.6 + 0.9 * sunSide;
-                  }
+                  // big bold glyphs of every kind, packed, burning on the lit side
+                  float sr = clamp(rimS * 1.35 + 0.08, 0.0, 1.0);
+                  if (h < 0.93) gi = uBold[int(h2 * 11.99)];
+                  sc = 0.62 + 0.38 * h5;
+                  tone = (0.2 + 0.8 * sr) * (0.85 + 0.15 * h3);
+                  br = 0.6 + 1.1 * sr;
                 } else {
-                  // the inside: mixed glyphs, bigger and brighter toward the light, small and faint deep in
-                  float qv = clamp(lit * (0.3 + 0.45 * face) * (1.0 - 0.45 * deep) + 0.3 + (h2 - 0.5) * 0.35, 0.0, 1.0);
-                  if (h < 0.66 + 0.3 * qv) {
-                    float sc = 0.48 + 0.44 * qv;
-                    vec2 jit = (vec2(h3, rmHash(cid + 2.9)) - 0.5) * (1.0 - sc) * 0.9;
-                    vec2 fg = (vec2(f.x, 1.0 - f.y) - 0.5 - jit) / sc + 0.5;
-                    ink = glyphG(uFill[int(clamp(qv * 6.0 + h2 * 3.0 - 0.5, 0.0, 8.0))], fg, gC / sc) * step(0.0, fg.x) * step(fg.x, 1.0) * step(0.0, fg.y) * step(fg.y, 1.0);
-                    tone = qv * 0.85;
-                    br = 0.2 + 0.75 * qv;
-                  }
+                  // the inside: glyphs of mixed kind and size, a quarter of the cells empty (more deep in), brighter toward the light
+                  float qv = clamp(lit * (0.3 + 0.45 * face) * (1.0 - 0.45 * deep) + 0.3 + (h3 - 0.5) * 0.35, 0.0, 1.0);
+                  if (h < 0.68 + 0.14 * qv) gi = uFill[int(clamp(qv * 6.0 + h2 * 7.0 - 1.5, 0.0, 11.0))];
+                  sc = 0.45 + 0.55 * h5 * (0.55 + 0.45 * qv);
+                  tone = qv * 0.85;
+                  br = 0.2 + 0.75 * qv;
                 }
+                if (gi >= 0.0) ink = cellGlyph(gi, f, gC, sc, hj);
               }
               if (ink > 0.0) {
                 vec3 cc = tone < 0.32 ? mix(uCShade * 2.2 + uCLit * 0.08, rose, smoothstep(0.0, 0.32, tone)) : mix(rose, gold, smoothstep(0.32, 0.75, tone));
@@ -409,7 +477,7 @@ export class Sky {
     this.cellU.uCell.value.set(cx, cy); this.cellU.uPx.value = radPerPx;
     const nx = Math.ceil(2 * Math.PI / cx), ny = Math.ceil(1.32 / cy);
     this.cellU.uGrid.value.set(nx, ny);
-    this.cloudRT.setSize(nx, ny);
+    this.cloudRT.setSize(nx, ny); this.fieldRT.setSize(nx, ny);
     this.cloudAge = 1e9;
   }
 
@@ -420,6 +488,8 @@ export class Sky {
     if (this.cloudAge < (this.k < 1 ? 1 : 4)) return;
     this.cloudAge = 0;
     const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.fieldRT);
+    this.fieldQuad.render(renderer);
     renderer.setRenderTarget(this.cloudRT);
     this.cloudQuad.render(renderer);
     renderer.setRenderTarget(prev);
