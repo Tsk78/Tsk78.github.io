@@ -173,6 +173,23 @@ class Cape {
 }
 
 // ------------------------------------------------------------------ knight
+// scale the twist (rotation about the bone's own Y, along the spine) of some
+// bones' quaternion keys by k, keeping the rest of each key's swing
+function tameTwist(clip, bones, k) {
+  const q = new THREE.Quaternion(), tw = new THREE.Quaternion(), sw = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  for (const tr of clip.tracks) {
+    if (!bones.some((b) => tr.name === b + '.quaternion')) continue;
+    const v = tr.values;
+    for (let i = 0; i < v.length; i += 4) {
+      q.fromArray(v, i);
+      let ang = 2 * Math.atan2(q.y, q.w);                      // swing-twist: q = swing * twist(Y)
+      if (ang > Math.PI) ang -= 2 * Math.PI; else if (ang < -Math.PI) ang += 2 * Math.PI;
+      tw.setFromAxisAngle(Y, ang);
+      sw.copy(q).multiply(tw.invert());
+      sw.multiply(tw.setFromAxisAngle(Y, ang * k)).normalize().toArray(v, i);
+    }
+  }
+}
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3();
 const _cb = new THREE.Vector3(), _ct = new THREE.Vector3();
 // the cut's beats, in seconds (draw: on the cut's clock; the rest: clip time of ual_sword_attack)
@@ -195,10 +212,33 @@ export class Knight3D {
     });
 
     this.mixer = new THREE.AnimationMixer(root);
+    // The body layers (stance, lean, breath, foot IK, look-at, the hands) turn
+    // the bones a little after every mixer step, trusting the mixer to write
+    // the clip's pose back next frame. three's mixer skips that write when a
+    // bone's blended value equals last frame's, so on a flat track (the jog's
+    // Coluna is all but constant) the stance's 3 degree spine bend piled up
+    // every frame and the torso somersaulted a full turn about every 2 s
+    // while running. Each step now starts from the mixer's own last pose.
+    {
+      const clean = []; root.traverse((o) => { if (o.isBone) clean.push([o, o.position.clone(), o.quaternion.clone()]); });
+      const step = this.mixer.update.bind(this.mixer);
+      this.mixer.update = (dt) => {
+        for (const [b, p, q] of clean) { b.position.copy(p); b.quaternion.copy(q); }
+        const r = step(dt);
+        for (const [b, p, q] of clean) { p.copy(b.position); q.copy(b.quaternion); }
+        return r;
+      };
+    }
     this.clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
     this.actions = {};
     // the retargeted jog (tools/knight/retarget_ual.py) leans and drives harder than the mocap run
     this.runClip = this.clips.ual_jog ? 'ual_jog' : CLIP.run;
+    // ...but its chest swings +-53 degrees about the spine every stride (the
+    // source's pelvis and chest counter-rotation all landed on Peito while the
+    // hips stay square), a 106 degree whip that added to the spinning look.
+    // Keep half of that twist (+-26), and the same share of the neck and
+    // head's counter-twist so the face still looks ahead.
+    if (this.clips.ual_jog) tameTwist(this.clips.ual_jog, ['Peito', 'Pescoco', 'Cabeca'], 0.5);
     const idle = this.action(CLIP.idle); idle.play(); this.mixer.update(0.01);
     this.current = idle;
 
