@@ -64,6 +64,7 @@ const KEYS = [
 const COLS = ['top', 'mid', 'hor', 'glow', 'fog', 'cLit', 'cShade', 'grass', 'tip', 'bl', 'bs', 'hedge', 'gG', 'gP', 'rN', 'rF'];
 const NUMS = ['fogD', 'mist', 'cK', 'cFill', 'stars', 'night', 'cover', 'forms', 'burn'];
 const ease = (x) => x * x * (3 - 2 * x);
+const _ld = new THREE.Vector3(), _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _ls = new THREE.Vector3();
 // named times for ?time= (main.js)
 export const TIMES = { dusk: 0, golden: 0, sunset: 0.16, night: 0.48, moon: 0.48, predawn: 0.82, dawn: 0.9, day: 1, noon: 1 };
 const dirOf = (az, el, out) => {
@@ -187,10 +188,19 @@ export class Sky {
     scene.add(this.hemi);
     this.key = new THREE.DirectionalLight(0xb8c8ff, 1.2);
     this.key.castShadow = true;
-    const S = mobile ? 1024 : 2048;
+    // the shadow box: 64 m across round the reader. The ronin is under half a
+    // metre thick, so his shadow needs fine texels to read at all: at the old
+    // 90 m box a phone's 1024 map gave 9 cm texels and the soft filter washed
+    // his legs out, leaving the kasa's oval floating beside him
+    const S = mobile ? 1536 : 2048, HALF = 32;
     this.key.shadow.mapSize.set(S, S);
-    const sc = this.key.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 400;
-    this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.04;
+    const sc = this.key.shadow.camera; sc.left = -HALF; sc.right = HALF; sc.top = HALF; sc.bottom = -HALF; sc.near = 1; sc.far = 400;
+    // bias in shadow depth (0..1 over 399 m): -0.0006 was 24 cm, so nothing
+    // within knee height of the ground cast a shadow and the ronin's shadow
+    // began well clear of his feet; 6 cm, with the normal offset keeping the
+    // terrain and walls clean at a low sun
+    this.key.shadow.bias = -0.00015; this.key.shadow.normalBias = 0.05;
+    this.shadowTexel = 2 * HALF / S;
     scene.add(this.key, this.key.target);
 
     // shared colour uniforms for the rest of the world (grass, ground, ranges, groves)
@@ -542,6 +552,13 @@ export class Sky {
       this.key.position.copy(focus).addScaledVector(this.keyDir, 160);
       // a lower sun or moon still lights from at least 14 degrees up, so shadows stay short
       if (this.key.position.y - focus.y < 40) this.key.position.y = focus.y + 40;
+      // snap the box to whole shadow texels across the light, so shadow edges
+      // hold still while the reader walks instead of crawling
+      const d = _ld.subVectors(this.key.position, focus).normalize();
+      _lx.set(0, 1, 0).cross(d).normalize(); _ly.crossVectors(d, _lx);
+      const t = this.shadowTexel, a = focus.dot(_lx), b = focus.dot(_ly);
+      _ls.copy(_lx).multiplyScalar(Math.round(a / t) * t - a).addScaledVector(_ly, Math.round(b / t) * t - b);
+      this.key.position.add(_ls); this.key.target.position.add(_ls);
     }
   }
 }
