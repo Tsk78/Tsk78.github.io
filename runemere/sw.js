@@ -11,7 +11,7 @@
 // The page also posts { type: 'warm', urls } with what it loaded before this
 // worker took control, so the first visit is enough to go offline.
 
-const VERSION = 'rm-2026-12-28c';
+const VERSION = 'rm-2026-12-28-load';
 const CACHE = `${VERSION}-shell`;
 const AUDIO_CACHE = 'rm-audio';
 const META = 'rm-meta';

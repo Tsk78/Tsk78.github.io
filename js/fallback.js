@@ -51,8 +51,9 @@
     return;
   }
 
-  // slow load: offer the plain version after a while
+  // slow load: offer the plain version after a while (the loader now holds
+  // until the whole valley is in, up to 45 s: js/main.js boot)
   var slowBtn = document.getElementById('loader-simple');
-  setTimeout(function () { if (!window.__worldReady && slowBtn) slowBtn.hidden = false; }, 12000);
+  setTimeout(function () { if (!window.__worldReady && slowBtn) slowBtn.hidden = false; }, 18000);
   if (slowBtn) slowBtn.addEventListener('click', function () { window.showSimple('The world is still loading in the background. You can go back to it once it is ready.'); });
 })();

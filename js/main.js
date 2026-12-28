@@ -26,6 +26,8 @@ import { buildingMatsReady, holdBuildingMats } from './buildings.js';
 import { addWaystone, WAYSTONE } from './waystone.js';
 import { prefetchRunemere } from './prefetch.js';
 import { upgradePieces } from './props.js';
+import { liteUrl } from './lite.js';
+import { warmUp, nextFrame as afterFrame } from './warmup.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
@@ -218,8 +220,21 @@ addEventListener('resize', resize);
 const manager = new THREE.LoadingManager();
 let progress = 0;
 const loads = { done: 0, total: 0, tick: null };   // file counts, for the background chip (loadTheRest)
-manager.onProgress = (_, done, total) => { progress = Math.max(progress, done / total); barEl.style.width = `${Math.round(progress * 100)}%`; loads.done = done; loads.total = total; loads.tick?.(); };
+// (file counts only: the loading screen's progress is boot's bar(), which follows the stages;
+// a count of files done out of those asked for so far reached 1 within two seconds)
+manager.onProgress = (_, done, total) => { loads.done = done; loads.total = total; loads.tick?.(); };
+// the decoder works in two workers, so unpacking a model never blocks the page (or the loading screen)
+try { MeshoptDecoder.useWorkers(2); } catch (e) { /* no workers: decoded on the page, as before */ }
 const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);   // the models are Meshopt-compressed (tools/compress/models.sh)
+// every file either loader fetches (the models here, the building textures
+// through the default manager), started and finished: the loading screen's
+// last stage follows them (boot)
+const files = { started: 0, ended: 0 };
+for (const m of [manager, THREE.DefaultLoadingManager]) {
+  const start = m.itemStart, end = m.itemEnd;
+  m.itemStart = function (u) { if (!/^(blob|data):/.test(u)) files.started++; start.call(this, u); };
+  m.itemEnd = function (u) { if (!/^(blob|data):/.test(u)) { files.ended++; files.tick?.(); } end.call(this, u); };
+}
 
 let world, knight, dayNight;
 const state = { mode: 'loading', t: 0, introT: 0, pendingStop: null, openStop: null };
@@ -1729,23 +1744,37 @@ async function boot() {
   const bar = (p) => { progress = Math.max(progress, p); window.__loadP = progress; barEl.style.width = `${Math.round(progress * 100)}%`; };
   const step = (m) => { window.__loadMsg = m; };
   step('Painting the sky');
+  // The loading screen stays up until the whole valley is in: the full models
+  // (no stand-ins: js/lite.js), the props and the buildings' textures, all
+  // uploaded and compiled, then it fades straight into the finished world
+  // (see "the valley opens" below). Its stages follow the work:
+  //   Painting the sky     the ground textures and the sky   0    - 0.15
+  //   Growing the grass    the terrain, roads, trees         0.15 - 0.35
+  //   Waking the knight    the knight, the stone, the arch   0.35 - 0.45
+  //   Dressing the valley  props and building textures (files in), then
+  //                        the warm-up                       0.45 - 1
+  // A slow line gets LOAD_CAP seconds (?loadcap=N), then the valley opens and
+  // the rest streams in behind the intro as before (loadTheRest).
+  //
   // Fetch order follows the intro (fast-loading, idea 3): what its first shots
-  // show (the knight, the stone, the arch, the fort and its door, as stand-ins)
-  // is fetched at once, side by side with the ground textures below, instead
-  // of one after another as each is reached. GLTFLoader then finds them in
-  // THREE.Cache. The buildings' photo textures wait until these are in, and
-  // the props and full textures stream in behind the intro (loadTheRest).
+  // show (the knight, the stone, the arch, the fort and its door) is fetched
+  // at once, side by side with the ground textures below, instead of one after
+  // another as each is reached. GLTFLoader then finds them in THREE.Cache. The
+  // buildings' photo textures wait until these are in.
   if (!params.has('flat')) {
-    const first = ['assets/knight/knight.glb', 'assets/real/boulder_01.glb', 'assets/waystone/waystone.lite.glb', 'assets/real/modular_fort_01.lite.glb', 'assets/real/large_castle_door.lite.glb'];
+    const first = ['assets/knight/knight.glb', 'assets/real/boulder_01.glb', liteUrl('assets/waystone/waystone.glb'), liteUrl('assets/real/modular_fort_01.glb'), liteUrl('assets/real/large_castle_door.glb')];
     const fl = new THREE.FileLoader().setResponseType('arraybuffer');
     holdBuildingMats(Promise.all(first.map((u) => new Promise((ok) => fl.load(u, ok, undefined, ok)))));
   }
-  if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.25)).catch((e) => console.warn('textures', e));
+  if (!params.has('flat')) await loadPremium(renderer, (p) => bar(p * 0.15)).catch((e) => console.warn('textures', e));
   step('Growing the grass');
-  world = await buildWorld(scene, loader, CONFIG.quality, (p) => { bar(0.25 + p * 0.55); if (p > 0.6) step('Calling the pixie'); });
+  world = await buildWorld(scene, loader, CONFIG.quality, (p) => bar(0.15 + p * 0.2));
   addWaystone(scene, loader, world);
+  // the rest of the valley starts coming in now, behind the knight
+  const rest = loadRest();
   step('Waking the knight');
   knight = await new Knight3D().load(loader);
+  bar(0.4);
   scene.add(knight.group, knight.extras);
   if (V2) {   // rain, petals and fireflies become glyphs drawn over the composite
     rawUniforms.uGlyphs.value = 1;
@@ -1854,24 +1883,75 @@ async function boot() {
   if (linked) { standAt(linked.node); openPanel(linked); }
   else followTargets(camPos, camLook);
   if (state.mode === 'intro') introCamera(camPos, camLook);
+  camera.position.copy(camPos); camera.lookAt(camLook); camera.updateMatrixWorld();
+
+  // the valley opens when everything is in and warmed up, or at the cap
+  step('Dressing the valley');
+  bar(0.45);
+  files.tick = () => { const n = files.started - rest.base, k = files.ended - rest.base; if (n > 0) bar(0.45 + 0.45 * Math.min(1, k / n)); };
+  files.tick();
+  const why = await Promise.race([rest.then(() => 'ready'), new Promise((r) => setTimeout(() => r('cap'), Math.max(0, LOAD_CAP - performance.now())))]);
+  files.tick = null;
+  if (why === 'ready') {
+    placeRest();
+    await warmUpValley((p) => bar(0.9 + 0.1 * p));
+  } else console.info('[valley] opening at the load cap; the rest streams in behind the intro');
+  window.__valleyReady = { why, at: Math.round(performance.now()) };
   loaderEl.classList.add('done');
   setTimeout(() => loaderEl.remove(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 700 : 1500);   // (the swarm loader holds its finished shape ~0.8 s, then fades)
   window.__worldReady = true;
-  renderer.compile(scene, camera);
+  if (why !== 'ready') renderer.compileAsync(scene, camera).catch(() => {});
   last = performance.now();
   requestAnimationFrame(frame);
-  loadTheRest();
+  if (why === 'ready') window.__allLoaded = true;
+  else loadTheRest(rest);
 }
 
-// The cutscene starts as soon as the valley's bones are in; the scanned props
-// and the buildings' textures (about 15 MB) stream in behind it, and the
-// ASCII masks and camera colliders are refreshed when they land.
+// how long the loading screen may wait for the whole valley (from the page's start)
+const LOAD_CAP = +(params.get('loadcap') || 45) * 1000;
+
+// The scanned props and the buildings' photo textures (about 18 MB) and the
+// stand-ins' full textures (none, unless ?lite=1: js/lite.js). Started as soon
+// as the valley's bones are in; the loading screen waits for it.
+function loadRest() {
+  const base = files.started;
+  const p = (async () => {
+    const props = world.more ? world.more().then(() => { worldGlyphs(); ascii.collect(); }) : null;
+    const full = Promise.all([props && props.then(() => upgradePieces(loader)), props && props.then(() => Promise.all((world.upgrades || []).map((f) => f())))]);
+    await Promise.all([props, buildingMatsReady, full]);
+  })().catch((e) => console.warn('extras', e));
+  p.base = base;
+  return p;
+}
+// once it is in: glyphs, masks, colliders and lights take the new things in
+function placeRest() {
+  worldGlyphs();
+  ascii.collect();
+  collectColliders();
+  collectLit(scene);
+  if (dayNight.env !== undefined) dayNight.update(0, knight.group.position);
+}
+
+// Warm up behind the loading screen (js/warmup.js: textures uploaded, shaders
+// compiled and linked, the scene drawn a part at a time with nothing culled),
+// then one ordinary frame from the opening shot.
+async function warmUpValley(report) {
+  const w = await warmUp({ renderer, scene, camera, ascii, extra: V2 ? [fxPass.scene] : [], target: composer.renderTarget2, report: (k) => report(0.9 * k), deadline: LOAD_CAP });
+  await afterFrame();
+  if (performance.now() < LOAD_CAP) composer.render(0);
+  window.__warm = w;
+}
+
+// Only on a slow line (the load cap passed before everything was in): the
+// cutscene starts with the valley's bones, the scanned props and the
+// buildings' textures stream in behind it, and the ASCII masks and camera
+// colliders are refreshed when they land.
 // The chip shows real progress (files in), then "placing", and steps aside
 // after CHIP_MAX s whatever happens: the valley is already walkable, and a
 // slow device (software WebGL can take minutes) or a stalled file must not
 // leave it up for good. The refresh below still runs when the extras land.
 const CHIP_MAX = 20;
-async function loadTheRest() {
+async function loadTheRest(rest) {
   const chip = Object.assign(document.createElement('p'), { className: 'bgload', textContent: 'Loading the valley' });
   chip.setAttribute('role', 'status');
   const pct = Object.assign(document.createElement('span'), { className: 'pct' });
@@ -1889,20 +1969,10 @@ async function loadTheRest() {
   };
   const hide = () => { if (chip.classList.contains('done')) return; chip.classList.add('done'); setTimeout(() => chip.remove(), 1200); };
   const cap = setTimeout(hide, CHIP_MAX * 1000);
-  try {
-    // props get their glyphs as soon as they are placed, without waiting for the building textures
-    const props = world.more ? world.more().then(() => { worldGlyphs(); ascii.collect(); }) : null;
-    // the stand-ins (fort, door, waystone: js/lite.js) get their full textures
-    const full = Promise.all([upgradePieces(loader), props && props.then(() => Promise.all((world.upgrades || []).map((f) => f())))]);
-    await Promise.all([props, buildingMatsReady, full]);
-  } catch (e) { console.warn('extras', e); }
+  await rest;   // (started in boot: loadRest)
   loads.tick = null;
   clearTimeout(cap);
-  worldGlyphs();
-  ascii.collect();
-  collectColliders();
-  collectLit(scene);
-  if (dayNight.env !== undefined) dayNight.update(0, knight.group.position);
+  placeRest();
   window.__allLoaded = true;
   hide();
 }

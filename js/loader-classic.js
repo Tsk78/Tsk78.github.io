@@ -71,8 +71,8 @@
   // the gate pass: each real step of the load writes itself down, and the pass
   // is stamped as the world opens. It only reports. #loader is a live region,
   // so .msg keeps saying the current step and the drawn list is hidden from it.
-  const STEPS = RUNE ? ['Raising the hills', 'Filling the Mere', 'Lighting the runes', 'Waking the ronin']
-    : ['Painting the sky', 'Growing the grass', 'Calling the pixie', 'Waking the knight'];
+  const STEPS = RUNE ? ['Raising the hills', 'Raising the halls', 'Lighting the runes', 'Waking the ronin']
+    : ['Painting the sky', 'Growing the grass', 'Waking the knight', 'Dressing the valley'];
   let read = 0, been = false;
   if (RUNE) { try { been = localStorage.getItem('rm-been') === '1'; localStorage.setItem('rm-been', '1'); } catch (e) { /* storage off */ } }
   else try { read = JSON.parse(localStorage.getItem('tsk78-visited') || '[]').length; been = read > 0 || localStorage.getItem('tsk78-intro-seen') === '1'; } catch (e) { /* storage off */ }

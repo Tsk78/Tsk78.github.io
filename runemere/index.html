@@ -33,10 +33,10 @@
   <link rel="stylesheet" href="css/runemere.css">
   <link rel="stylesheet" href="css/story.css">
   <style>html.has-story .nav-world, html.has-story #panel, html.has-story .title-card, html.has-story #prompt, html.has-story .skip-link, html.has-story #hint, html.has-story .ld-skip { display: none !important; }</style>
-  <!-- the world's assets, fetched early (zone 0: the reader and the arch) -->
+  <!-- the world's assets, fetched early (the reader and the arch, which the intro opens on) -->
   <link rel="modulepreload" href="../vendor/three/three.module.min.js">
   <link rel="preload" href="../assets/knight/knight.glb" as="fetch" crossorigin>
-  <link rel="preload" href="../assets/waystone/waystone.lite.glb" as="fetch" crossorigin>
+  <link rel="preload" href="../assets/waystone/waystone.glb" as="fetch" crossorigin>
   <noscript><style>#gl, .hud, .loader, .prompt, .nav-world { display: none !important; } #codex { display: block !important; position: static !important; }</style></noscript>
   <script type="importmap">
     { "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }
@@ -80,8 +80,8 @@
   </aside>
 
   <!-- the loading screen: the main site's glyph swarm (../js/loader.js) builds
-       one of Runemere's own objects; it lifts once the ronin and the arch are
-       in, and the intro plays from there -->
+       one of Runemere's own objects; it lifts once the whole valley is in and
+       warmed up (js/main.js boot), and the intro plays from there -->
   <div class="loader" id="loader" data-world="runemere" role="status" aria-live="polite">
     <div class="msg">Raising the hills</div>
     <div class="track"><div id="loader-bar"></div></div>

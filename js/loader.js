@@ -168,39 +168,39 @@ void main() {
   // glyphs, B the build, A the assembly.
   const STEPS = RUNE ? {
     file: 'runemere/boot.js',
-    at: [0, 0.35, 0.6, 0.85],
+    at: [0, 0.12, 0.8, 0.94],
     list: [
       ['Raising the hills', 'raise_hills', 'raising the hills', 18, `function raiseHills() {
   const terrain = new Terrain({ mobile }); @M
-  scene.add(terrain.ground);
-  // the ground prints glyphs too
-  surfaceGlyphs(terrain.ground.material);
+  scene.add(terrain.buildGround());
   scene.add(terrain.buildWater());
-  progress(0.3); @P
+  // grass, groves, stones, lanterns
+  buildScenery(world);
+  progress(0.12); @P
 }`],
-      ['Filling the Mere', 'fill_mere', 'filling the mere', 41, `function fillMere() {
-  const landmarks = new Landmarks(world);
-  landmarks.list.forEach(setupLights);
-  progress(0.4); @P
-  const player = new Player(world);
-  rig.setColliders(landmarks.groups);
-  progress(0.5); @L
+      ['Raising the halls', 'raise_halls', 'raising the halls', 41, `async function raiseHalls() {
+  // every file at once: the ronin, the
+  // landmarks (full models), the folk
+  player.load(loader.manager);
+  landmarks.loadModels('models/', order);
+  await loadModule('story'), loadModule('life');
+  progress(0.12 + 0.68 * bytesIn()); @P
 }`],
-      ['Lighting the runes', 'light_runes', 'lighting the runes', 67, `function lightRunes() {
-  ascii.collect();
-  rig.apply(rig.keyPose('K0'));
-  renderer.setAnimationLoop(frame);
-  progress(0.6); @P
-  // zone 0: the arch, its runes, its lantern
-  landmarks.loadModels('models/', ['A']); @G
+      ['Lighting the runes', 'light_runes', 'lighting the runes', 67, `async function lightRunes() {
+  for (const t of textures) {
+    renderer.initTexture(t); @L
+    await nextFrame();
+  }
+  for (const part of scene.children)
+    renderer.compile(part, camera, scene);
+  progress(0.94); @P
 }`],
       ['Waking the ronin', 'wake_ronin', 'waking the ronin', 92, `async function wakeRonin() {
-  await player.load(loader.manager);
-  heroGlyphs(player.object, 0.03);
-  progress(0.9); @P
-  await intro; @A
-  progress(1);
+  // a few frames behind the loader
+  frame(); frame(); frame(); @G
   liftLoader();
+  await playIntro(); @A
+  progress(1);
 }`],
     ],
     done: ['runemere/render.js', 'render_frame', 'rendering', 12, `function frame(t) {
@@ -210,7 +210,7 @@ void main() {
 }`],
   } : {
     file: 'valley/boot.js',
-    at: [0, 0, 0.25, 0.58, 0.8],
+    at: [0, 0, 0.15, 0.35, 0.45],
     list: [
       ['Opening the gate', 'fetch_three', 'fetching three.js', 1, `// three.js and the world's modules
 import * as THREE from 'three';
@@ -222,27 +222,30 @@ import { Knight3D } from './knight.js';`],
       ['Painting the sky', 'paint_sky', 'painting the sky', 24, `async function paintSky() {
   // the intro's first shots, fetched at once
   const first = ['knight.glb',
-    'boulder_01.glb', 'waystone.lite.glb',
-    'modular_fort_01.lite.glb'];
+    'boulder_01.glb', 'waystone.glb',
+    'modular_fort_01.glb'];
   holdMats(Promise.all(first.map(fetchGlb)));
   await loadPremium(renderer,
-    (p) => bar(p * 0.25)); @P
+    (p) => bar(p * 0.15)); @P
 }`],
       ['Growing the grass', 'grow_grass', 'growing the grass', 46, `async function growGrass() {
   world = await buildWorld(scene, loader,
     CONFIG.quality,
-    (p) => bar(0.25 + p * 0.55)); @P
-  addWaystone(scene, loader, world); @G
+    (p) => bar(0.15 + p * 0.2)); @P
+  addWaystone(scene, loader, world);
+  const rest = loadRest(); // props, textures
 }`],
-      ['Calling the pixie', 'call_pixie', 'calling the pixie', 61, `function callPixie(p) {
-  // past halfway through the world, she wakes
-  if (p > 0.6) step('Calling the pixie'); @L
-  bar(0.25 + p * 0.55); @P
-}`],
-      ['Waking the knight', 'wake_knight', 'waking the knight', 77, `async function wakeKnight() {
+      ['Waking the knight', 'wake_knight', 'waking the knight', 61, `async function wakeKnight() {
   knight = await new Knight3D().load(loader);
   scene.add(knight.group, knight.extras);
-  renderer.compile(scene, camera); @A
+  heroGlyphs(knight.group); @L
+  startIntro();
+  bar(0.45); @P
+}`],
+      ['Dressing the valley', 'dress_valley', 'dressing the valley', 77, `async function dressValley() {
+  await rest; // files in: @P
+  placeRest(); // glyphs, colliders
+  await warmUp(); // upload, compile, draw @A
   loaderEl.classList.add('done');
 }`],
     ],
