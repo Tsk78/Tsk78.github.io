@@ -27,6 +27,7 @@
   "runemere/js/scenery/mist.js",
   "runemere/js/scenery/tufts.js",
   "runemere/js/scenery/cherries.js",
+  "runemere/js/scenery/buildings.js",
   "runemere/js/story/index.js",
   "runemere/js/story/story.js",
   "runemere/js/story/content.js",

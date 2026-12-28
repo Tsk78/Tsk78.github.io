@@ -24,6 +24,7 @@ import { UI } from './ui.js';
 import { buildScenery } from './scenery/index.js';
 import { upgrade, standIns } from '../../js/lite.js';
 import { warmUp, nextFrame } from '../../js/warmup.js';   // (nextFrame: a frame between long steps, so the loader keeps drawing)
+import { dressBuildings } from './scenery/buildings.js';
 
 const params = new URLSearchParams(location.search);
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 700;
@@ -288,6 +289,7 @@ progress(0.1); await nextFrame();
 tb = performance.now();
 const scenery = buildScenery({ scene, fxScene: ascii.fxScene, terrain, landmarks, sky, camera, glyphs, mobile, params, field: grassField, tile: GRASS_TILE });
 window.__boot.scenery = Math.round(performance.now() - tb);
+dressBuildings({ scene, fxScene: ascii.fxScene, landmarks, on, glyphs, mobile, params });   // colour and dressing for the landmark buildings
 
 const rig = new CameraRig(camera, { terrain, portrait, reducedMotion, keyHold: params.get('keyhold') === '1' });
 rig.yaw = player.yaw + Math.PI;
