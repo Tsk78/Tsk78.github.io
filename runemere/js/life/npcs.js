@@ -5,20 +5,23 @@ import { GlyphSprites, G } from './glyphs.js';
 import { lin, mixed } from '../../../js/palette.js';
 import { createWorldPrompt, labelRules } from '../story/guidance.js';
 import { linesFor, nextProject } from './npc-lines.js';
-import { dressTinker, dressScrivener, dressFerrywoman, lanternPole } from './npc-dress.js';
+import { dressScrivener, dressFerrywoman, lanternPole } from './npc-dress.js';
+import { loadTinker, tinkerGlyphs } from './tinker.js';
 
-// The three townsfolk of plan §5.1, each a re-dressed copy of the reader's CC0
-// base rig (../assets/knight/body.glb: "Scitizia: people", its idle, walk,
-// wave, point and sit clips), printed with surface glyphs:
-//   Tinker      a brass clockwork figure in a top hat walking Guild Row's
-//               crescent with a ticking gait. Stops at the door of every
-//               project the reader has opened and lights a glyph flame there;
-//               tips its hat (waves) when the reader or Folio comes close.
+// The three townsfolk of plan §5.1, on the reader's CC0 base rig
+// (../assets/knight/body.glb: "Scitizia: people", its idle, walk, wave, point
+// and sit clips), printed with surface glyphs:
+//   Tinker      a gentleman in a tailcoat and top hat (his own realistic
+//               model on the same rig, tinker.js) strolling Guild Row's
+//               crescent. Stops at the door of every project the reader has
+//               opened and lights a glyph flame there; tips his hat (and
+//               waves) when the reader or Folio comes close.
 //   Scrivener   a pale robed ghost on the Chronicle Tower's gallery, writing;
 //               a quill scratches and pages flutter when an entry is chosen.
 //   Ferrywoman  hooded, seated in the moored boat at Hearth jetty with a
 //               lantern on a pole; the boat rocks, she turns to watch you.
-// Their clothes are cut in npc-dress.js: skinned garments on the same rig.
+// The other two are re-dressed copies of the rig itself; their clothes are
+// cut in npc-dress.js: skinned garments on the same rig.
 // Each has two short lines (npc-lines.js): one that is true of the reader's
 // progress, one of flavour. They float by them in the story's prompt style
 // when the reader comes near, one voice at a time. The Tinker also points at
@@ -54,27 +57,35 @@ export function createNPCs(RM, life, opts = {}) {
 
   // ------------------------------------------------------------- the rig
   const loader = new GLTFLoader();
-  const ready = loader.loadAsync('../assets/knight/body.glb').then((g) => {
-    for (const def of [tinker(), scrivener(), ferrywoman()]) {
+  // (the Tinker's own model loads alongside; without it he is left out)
+  const tinkerModel = loadTinker({ mobile }).catch((e) => { console.warn('[life] tinker model', e); return null; });
+  const ready = Promise.all([loader.loadAsync('../assets/knight/body.glb'), tinkerModel]).then(([g, tm]) => {
+    for (const def of [tm && tinker(tm), scrivener(), ferrywoman()]) {
+      if (!def) continue;
       try { build(g, def); } catch (e) { console.warn('[life] npc', def.name, e); }
     }
   }).catch((e) => console.warn('[life] npc rig', e));
 
   function build(g, def) {
-    const root = cloneRig(g.scene);
-    root.scale.setScalar((def.height || 1.8) / 1.82);
-    const mat = new THREE.MeshStandardMaterial({ color: def.color, roughness: def.rough ?? 0.8, metalness: def.metal ?? 0, emissive: def.emissive || new THREE.Color(0) });
-    mat.name = 'npc_' + def.name;
-    root.traverse((m) => { if (m.isMesh) { m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.fine = true; } });
+    // (a def with its own model brings its root, on the same bones, and keeps its materials)
+    const root = def.model ? def.model.root : cloneRig(g.scene);
+    root.scale.setScalar(def.model ? def.height / def.model.crown : (def.height || 1.8) / 1.82);
+    if (def.model) root.position.y = def.model.lift * root.scale.y;
+    else {
+      const mat = new THREE.MeshStandardMaterial({ color: def.color, roughness: def.rough ?? 0.8, metalness: def.metal ?? 0, emissive: def.emissive || new THREE.Color(0) });
+      mat.name = 'npc_' + def.name;
+      root.traverse((m) => { if (m.isMesh) { m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.fine = true; } });
+    }
     const group = new THREE.Group(); group.name = 'npc_' + def.name; group.add(root);
     const bone = (n) => root.getObjectByName(n);
     def.dress?.(root, bone, group);
     group.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.userData.fine = true; } });
     RM.scene.add(group);
-    RM.glyph.apply(group, { cell: 0.03, density: 0.9 });
+    RM.glyph.apply(group, { cell: def.cell || 0.03, density: def.density ?? 0.9 });
+    def.printed?.(group);
     const mixer = new THREE.AnimationMixer(root);
     const clips = Object.fromEntries(g.animations.map((c) => [c.name, c]));
-    const npc = { def, name: def.name, group, root, mixer, clips, act: {}, cur: null, bone, pos: group.position, yaw: 0, st: 'idle', t: 0, line: 0, lineCool: 0, animate: true, acc: 0 };
+    const npc = { def, name: def.name, group, root, mixer, clips, act: {}, cur: null, bone, pos: group.position, yaw: 0, st: 'idle', t: 0, line: 0, lineCool: 0, animate: true };
     npc.play = (name, { fade = 0.4, once = false, speed = 1 } = {}) => {
       const c = clips[name]; if (!c) return null;
       const a = npc.act[name] || (npc.act[name] = mixer.clipAction(c));
@@ -90,15 +101,17 @@ export function createNPCs(RM, life, opts = {}) {
 
   // two glyph glints for eyes, on the head bone (they read through the
   // glyph pass at any distance, where a modelled eye would be a pixel)
-  const _e = new THREE.Vector3(), EYE_BRASS = lin('amber'), EYE_GHOST = lin('moon');
+  const _e = new THREE.Vector3(), EYE_GHOST = lin('moon');
   function eyes(n, head, list, colour, k) {
     if (!head || !list || !n.group.visible) return;
     for (const e of list) { head.localToWorld(_e.copy(e)); S.push(_e.x, _e.y, _e.z, 0.07, colour, k, 1, G['·']); }
   }
 
   // --------------------------------------------------------------- Tinker
-  function tinker() {
+  function tinker(model) {
     const ROW = { cx: 178, cy: 230, r: 36 };
+    // the walk clip's planted foot travels 1.38 m a cycle at his size: 0.8 of its speed is a stroll of 1.1 m/s
+    const STEP = 0.8, WALK = 1.38 * STEP;
     const at = (deg) => planW(ROW.cx + ROW.r * Math.cos(deg * Math.PI / 180), ROW.cy + ROW.r * Math.sin(deg * Math.PI / 180));
     const A0 = 154, A1 = 52;
     const lit = new Set();      // halls whose door lantern the Tinker has lit
@@ -124,21 +137,19 @@ export function createNPCs(RM, life, opts = {}) {
     RM.on?.('story:open', onOpen);
     out._offs = (out._offs || []).concat(() => RM.off?.('story:open', onOpen));
     return {
-      name: 'tinker', height: 1.7,
-      color: mixed('gold', 'ash', 0.45), metal: 0.3, rough: 0.5, emissive: mixed('amber', 'ink', 0.9),
-      dress(root, bone) {
-        const d = dressTinker(root);
-        const head = bone('Cabeca'), chest = bone('Peito');
-        // the hat sits on the crown, set a touch back and tipped forward so it
-        // clears the hair at the nape
-        if (head) { head.add(d.hat); d.hat.position.set(0, d.hatY, -0.022); d.hat.rotation.x = 0.1; }
-        // the key comes out through the coat between the shoulder blades
-        if (chest) { chest.add(d.key); d.key.position.set(0, 0.12, -0.112); }
-        this.key = d.key; this.hat = d.hat; this.hatY = d.hatY; this.eyes = d.eyes; this.head = head;
+      // a man of 1.77 m to the crown (the hat stands 14 cm above that)
+      name: 'tinker', height: 1.77, model,
+      // printed in the hero's tier (density 1), then toned for a face and fine cloth (tinker.js)
+      cell: 0.02, density: 1,
+      dress() {
+        // the hat sits level on the brow, on a pivot at the middle of its brim
+        this.hat = model.hat; this.hatY = model.hat.position.y; this.hatZ = model.hat.position.z; this.hatRx = model.hat.rotation.x; this.head = model.head;
       },
+      printed() { tinkerGlyphs(model.material, { base: +(RM.params.get('tkb') || 0.9), ink: +(RM.params.get('tki') || 0.55) }); },
       init(n) {
-        n.a = A0; n.dirA = -1; n.speedA = 0.9 / (ROW.r * Math.PI / 180);   // degrees per second at 0.9 m/s
-        const p = at(n.a); n.pos.copy(p); n.yaw = 0; n.play('andar', { speed: 0.8 }); n.st = 'walk';
+        n.speedA = WALK / (ROW.r * Math.PI / 180);   // degrees per second
+        n.a = A0; n.dirA = -1;
+        const p = at(n.a); n.pos.copy(p); n.yaw = 0; n.play('andar', { speed: STEP }); n.st = 'walk';
         n.def.doors = doors; n.def.lit = lit; n.def.want = want;
       },
       update(n, dt, now) {
@@ -170,19 +181,17 @@ export function createNPCs(RM, life, opts = {}) {
             n.pos.set(p.x, ground(p.x, p.z), p.z);
             const yaw = Math.atan2(q.x - p.x, q.z - p.z);
             n.yaw += angTo(n.yaw, yaw) * Math.min(1, dt * 4);
-            n.play('andar', { speed: 0.8 });
+            n.play('andar', { speed: STEP });
           }
         } else {
           if (n.face) n.yaw += angTo(n.yaw, Math.atan2(n.face.x - n.pos.x, n.face.z - n.pos.z)) * Math.min(1, dt * 3);
-          if (n.st === 'tip' && this.hat) this.hat.position.y = this.hatY + Math.max(0, Math.sin((1.6 - n.t) / 1.6 * Math.PI)) * 0.12;
+          if (n.st === 'tip' && this.hat) this.tip(Math.max(0, Math.sin((1.6 - n.t) / 1.6 * Math.PI)));
           if ((n.t -= dt) <= 0) {
             if (n.st === 'light' && n.target) { lit.add(n.target.L.hall); n.target = null; life.magic?.runeBurst?.(n.face.clone(), { count: 14, radius: 0.4, speed: 1.2 }); }
-            if (this.hat) this.hat.position.y = this.hatY;
-            n.st = 'walk'; n.face = null; n.play('andar', { speed: 0.8, fade: 0.5 });
+            if (this.hat) this.tip(0);
+            n.st = 'walk'; n.face = null; n.play('andar', { speed: STEP, fade: 0.5 });
           }
         }
-        if (this.key) this.key.rotation.z = Math.floor(now * 4) * 0.5;   // the key turns in ticks
-        eyes(n, this.head, this.eyes, EYE_BRASS, 1.5);
         // the lit door lanterns: a small glyph flame at each
         for (const L of doors().list) if (lit.has(L.hall)) {
           const f = 0.85 + 0.15 * Math.sin(now * 11 + L.pos.x);
@@ -191,8 +200,16 @@ export function createNPCs(RM, life, opts = {}) {
         }
         n.moving = true;
       },
-      // the clockwork gait: the pose advances in ticks
-      tick: 1 / 12,
+      // (k 0..1: the hat off the crown and tilted forward, a tip of the hat as he waves)
+      tip(k) { const h = this.hat; h.position.y = this.hatY + k * 0.045; h.position.z = this.hatZ + k * 0.035; h.rotation.x = this.hatRx + k * 0.42; },
+      // after the mixer: his head turns a little toward whoever he greets or the door he lights
+      post(n, dt) {
+        if (!this.head) return;
+        let want = 0;
+        if (n.face) { const l = n.group.worldToLocal(_e.copy(n.face)); want = Math.max(-0.6, Math.min(0.6, Math.atan2(l.x, l.z))); }
+        n.look = (n.look || 0) + (want - (n.look || 0)) * Math.min(1, dt * 4);
+        this.head.rotation.y += n.look * 0.6;
+      },
       lineAt: (n) => n.pos, lineRadius: 6,
       // naming a dark lamp, it turns and points at that door
       onLine(n) {
@@ -356,8 +373,7 @@ export function createNPCs(RM, life, opts = {}) {
       const animate = mobile ? n === nearest : n.dist < 160;
       if (!animate) continue;
       n.def.update(n, dt, now);
-      if (n.def.tick) { n.acc += dt; if (n.acc >= n.def.tick) { n.mixer.update(n.acc); n.acc = 0; } }
-      else n.mixer.update(dt);
+      n.mixer.update(dt);
       n.def.post?.(n, dt, now);
       if (n.group.parent === RM.scene) { n.group.position.copy(n.pos); n.group.rotation.y = n.yaw; }
       if (n.moving && n.group.visible) moving.set(n.name, n.pos.clone());
