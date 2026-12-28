@@ -13,6 +13,7 @@ import { mixed, glsl } from '../../../js/palette.js';
 import { PATHS } from '../geo.js';
 import { GU, GLYPH_GLSL, glyphAtlas, index as gIndex } from '../glyphs.js';
 import { bakePools, GROUND } from './ground.js';
+import { dayLift } from '../landmarks.js';
 
 function body() {
   const parts = [
@@ -48,7 +49,7 @@ export function makeLanterns({ placer, glyphs, mobile }) {
       carry = s - L;
     }
   }
-  const mat = new THREE.MeshStandardMaterial({ color: mixed('ash', 'haze', 0.5).multiplyScalar(0.6), roughness: 1, metalness: 0, flatShading: true });
+  const mat = new THREE.MeshStandardMaterial({ color: mixed('ash', 'haze', 0.5).multiplyScalar(0.75), roughness: 1, metalness: 0, flatShading: true });
   mat.name = 'lanterns';
   const m = new THREE.InstancedMesh(body(), mat, Math.max(1, spots.length));
   m.count = spots.length;
@@ -61,7 +62,8 @@ export function makeLanterns({ placer, glyphs, mobile }) {
   });
   m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere();
   m.name = 'lanterns'; m.receiveShadow = true; m.userData.scenery = true;
-  glyphs(m, { cell: 0.05, density: 0.7 });
+  dayLift(m, 0.9);   // by day: weathered grey stone printed with glyphs, not a black cut-out
+  glyphs(m, { cell: 0.05, density: 0.85 });
   bakePools(spots.map((s) => [s[0], s[1]]), 5.5);
   GROUND.uPoolAmt.value = 2.2;
 

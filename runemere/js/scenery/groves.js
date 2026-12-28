@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lin, mixed } from '../../../js/palette.js';
 import { rng, fbm } from './place.js';
+import { dayLift } from '../landmarks.js';
 
 // stand points and the landmark each one faces (plan), as runemere/js/main.js STAND
 const STOPS = { A: [64, 51], B: [124, 174], C: [178, 252], D: [320, 280], E: [400, 222], F: [412, 118] };
@@ -92,7 +93,10 @@ export function makeGroves({ placer, landmarks, glyphs, mobile, avoid = [] }) {
   }
   // repoussoir: big near trees framing each stop
   const framing = [];
+  // (not at the arch, stop A: the cherry rows frame it, and a big dark cone
+  // there stood at the right of the opening view like a hole in the frame)
   for (const [id, [sx, sy]] of Object.entries(STOPS)) {
+    if (id === 'A') continue;
     const slot = landmarks && landmarks.get(id);
     if (!slot) continue;
     const lx = slot.plan ? slot.plan.x : slot.position.x, ly = slot.plan ? slot.plan.y : -slot.position.z;
@@ -103,7 +107,7 @@ export function makeGroves({ placer, landmarks, glyphs, mobile, avoid = [] }) {
         for (const lat of [10, 13, 8, 16]) {
           const x = sx + dx * fwd - dy * lat * side, y = sy + dy * fwd + dx * lat * side;
           if (!placer.ok(x, y, { path: 2.5, tall: false, slope: 0.5, landmark: 2 })) continue;
-          add(placer.height(x, y) < 7 ? 'b' : 'c', x, y, 1.7 + r() * 0.4, 0.05);
+          add(placer.height(x, y) < 7 ? 'b' : 'c', x, y, 1.15 + r() * 0.2, 0.05);
           framing.push({ id, x, y }); done = true; break;
         }
         if (done) break;
@@ -121,14 +125,16 @@ export function makeGroves({ placer, landmarks, glyphs, mobile, avoid = [] }) {
       e.set((r() - 0.5) * 0.06, r() * 6.283, (r() - 0.5) * 0.06); q.setFromEuler(e);
       P.set(x, placer.height(x, y) - 0.2 * s, -y); S.set(s, s * (0.9 + r() * 0.25), s);
       m.setMatrixAt(i, M.compose(P, q, S));
-      // repoussoir trees (tint ~0) are the darkest; the rest vary a little
-      C.setRGB(1, 1, 1).lerp(dark, tint < 0.1 ? 0.5 : tint * 0.25); m.setColorAt(i, C);
+      // repoussoir trees (tint ~0) a little darker; the rest vary a little
+      // (at 0.5 toward ink they went near black and printed few glyphs)
+      C.setRGB(1, 1, 1).lerp(dark, tint < 0.1 ? 0.2 : tint * 0.25); m.setColorAt(i, C);
     });
     m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
     m.computeBoundingSphere();
     m.name = name; m.receiveShadow = true; m.castShadow = false;
     m.userData.scenery = true;
-    glyphs(m, { cell: 0.11, density: 0.6 });
+    dayLift(m, 0.45);   // by day a little of their own green as light, so shaded crowns still print glyphs
+    glyphs(m, { cell: 0.11, density: 0.85 });
     out.push(m);
   };
   build(conifer(), trees.c, 'groves-conifer');
