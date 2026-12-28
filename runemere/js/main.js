@@ -642,7 +642,11 @@ progress(0.6);
 
 // zone 0: the reader and the arch; then everything else on idle (§8.5)
 const zone0 = Promise.allSettled([
-  player.load(loader.manager).then(() => { heroGlyphs(player.object, +(params.get('sgk') || 0.03)); }),
+  player.load(loader.manager).then(() => {
+    heroGlyphs(player.object, +(params.get('sgk') || 0.03));
+    // single-layer cloth (robe, hakama) casts no shadow when only back faces go into the shadow map
+    player.object.traverse((m) => { if (m.isMesh) [].concat(m.material).forEach((x) => { if (x) x.shadowSide = THREE.DoubleSide; }); });
+  }),
   landmarks.loadModels('models/', ['A']),
 ]).then(() => progress(0.9));
 
