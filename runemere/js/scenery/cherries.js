@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PATHS } from '../geo.js';
+import { PATH_VIS } from '../terrain.js';
 import { rawMaterial, index as gIndex } from '../glyphs.js';
 import { rng } from './place.js';
 
@@ -286,14 +287,15 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
   // the avenue (the reference): from the arrival up to Hearthstead the path
   // runs between two rows of separate trees, paired across the path at even
   // spacing, trunks well clear of the walking surface (the row's offset is
-  // taken from the path's half-width), with a second, sparser row staggered
-  // behind and the shrub band behind that
+  // taken from the path's visible half-width), far enough apart that the
+  // crowns leave the sky open over the road, with a second, sparser row
+  // staggered behind and the shrub band behind that
   const AVENUE = { approach: 1, pilgrim: 1 };
   const aStep = mobile ? 8.4 : 7.2;
   for (const [name, P] of Object.entries(PATHS)) {
     if (name === 'row' || name === 'jetty') continue;
     const ave = !!AVENUE[name];
-    const row0 = Math.max(ave ? 5.0 : 5.2, P.w / 2 + (ave ? 3.6 : 3.8));
+    const row0 = Math.max(ave ? 6.2 : 6.0, P.w / 2 + PATH_VIS + (ave ? 3.8 : 3.6));
     for (let i = 1; i < P.pts.length; i++) {
       const [x0, y0] = P.pts[i - 1], [x1, y1] = P.pts[i];
       const L = Math.hypot(x1 - x0, y1 - y0), tx = (x1 - x0) / L, ty = (y1 - y0) / L;
@@ -312,8 +314,8 @@ export function makeCherries({ placer, glyphs, mobile, look }) {
               if (!mobile && r() < 0.7) { const x2 = x + tx * 2.2, y2 = y + ty * 2.2; if (placer.ok(x2, y2, { path: 1.5, slope: 0.5, landmark: 1 })) shrubs.push([x2, y2, 0.7 + r() * 0.5, r()]); }
               continue;
             }
-            if (!placer.ok(x, y, { path: 3.0, slope: 0.45, landmark: 3 }) || !free(x, y, ave ? 5.2 : 5.0)) continue;
-            spots.push([x, y, ave ? 0.95 + r() * 0.12 : 0.85 + r() * 0.3, r()]); mark(x, y);
+            if (!placer.ok(x, y, { path: PATH_VIS + 2.8, slope: 0.45, landmark: 3 }) || !free(x, y, ave ? 5.2 : 5.0)) continue;
+            spots.push([x, y, ave ? 0.88 + r() * 0.12 : 0.85 + r() * 0.3, r()]); mark(x, y);
           }
         }
       }
