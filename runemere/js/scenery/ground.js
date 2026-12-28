@@ -40,11 +40,19 @@ export function tintGround(look) { GROUND.uGG = look.gG; GROUND.uGP = look.gP; G
 // faint marks on a dark mass. Elsewhere nothing changes.
 const DASH = [
   ['vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod);',
-   'float rmPathK = step(0.5, rmGP), rmHillK = smoothstep(14.0, 30.0, vCtW.y) * (1.0 - rmPathK);\n        vec2 g = suv / (vec2(uSgCell, uSgCell * 1.6) * sgLod * mix(1.0, 0.5, rmPathK) * mix(1.0, 0.7, rmHillK));\n        g.x += rmPathK * fract(floor(g.y) * 0.618034);   // the path\'s rows staggered, so the flecks scatter instead of lining up'],
+   'float rmPathK = step(0.5, rmGP), rmHillK = smoothstep(14.0, 30.0, vCtW.y) * (1.0 - rmPathK);\n' +
+   // off the path the cells are sized per axis, from how fast each axis of the
+   // glyph plane runs across the screen: one size for both (from the faster
+   // axis) stretched the glyphs on the foreshortened field and the steep fells
+   // into long dashes and slashes; now they stay short, fine marks to the horizon
+   '        vec2 rmC0 = vec2(uSgCell, uSgCell * 1.6) * mix(1.0, 0.5, rmHillK), rmSd = max(abs(dFdx(suv)), abs(dFdy(suv)));\n' +
+   '        vec2 rmCell = rmC0 * exp2(clamp(ceil(log2(uSgPx * mix(0.8, 0.6, rmHillK) * rmSd / rmC0)), -1.0, 12.0));\n' +
+   '        vec2 g = suv / mix(rmCell, vec2(uSgCell, uSgCell * 1.6) * sgLod * 0.5, rmPathK);\n' +
+   '        g.x += rmPathK * fract(floor(g.y) * 0.618034);   // the path\'s rows staggered, so the flecks scatter instead of lining up'],
   ['vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);',
-   'if (rmPathK > 0.5) { float hk = fract(h * 7.13); gi = hk < 0.34 ? 1.0 : hk < 0.6 ? 2.0 : hk < 0.84 ? 34.0 : 5.0; }   // small flecks: . , \' -\n        else if (rmHillK > 0.5) { float hk = fract(h * 5.31); gi = hk < 0.3 ? 19.0 : hk < 0.6 ? 20.0 : hk < 0.82 ? 34.0 : 1.0; }\n        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);'],
+   'if (rmPathK > 0.5) { float hk = fract(h * 7.13); gi = hk < 0.34 ? 1.0 : hk < 0.6 ? 2.0 : hk < 0.84 ? 34.0 : 5.0; }   // small flecks: . , \' -\n        else if (rmHillK > 0.5) { float hk = fract(h * 5.31); gi = hk < 0.22 ? 19.0 : hk < 0.42 ? 20.0 : hk < 0.7 ? 34.0 : hk < 0.86 ? 1.0 : 2.0; }   // short marks: / \\ \' . , (more slashes chained into zigzags)\n        vec2 auv = vec2((gi + sf.x) / uSgN, 1.0 - sf.y);'],
   ['ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);',
-   'float gaPath = ga * step(fract(h * 91.7 + 0.37), 0.62), gaHill = ga * step(fract(h * 91.7 + 0.37), 0.3);\n        ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);'],
+   'float gaPath = ga * step(fract(h * 91.7 + 0.37), 0.62), gaHill = ga * step(fract(h * 91.7 + 0.37), 0.5);\n        ga *= v4 ? 1.0 : v3 ? smoothstep(0.08, 0.2, lt) : smoothstep(uSgBlack, uSgBlack + 0.12, lv);'],
   ['gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;',
    'gl_FragColor.rgb = base * (1.0 - 0.5 * ga) + ink * br * ga;\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * (1.0 - 0.2 * gaPath) + mix(uSgBone, hue, 0.2) * (0.45 - 0.2 * uNight + 0.8 * lt) * gaPath, rmPathK);\n          { float rmGrassK = (1.0 - smoothstep(0.05, 0.3, rmGP)) * (1.0 - rmHillK) * uGTint; vec3 dh = diffuseColor.rgb / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 1e-4);\n            gl_FragColor.rgb = mix(gl_FragColor.rgb, dh * dot(gl_FragColor.rgb, vec3(0.333)) * 1.2, 0.55 * rmGrassK); }   // the field between blades stays green under violet light\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, base * 0.75 * (1.0 - 0.3 * gaHill) + mix(vec3(0.85), hue, 0.6) * (0.12 + 0.4 * lt) * gaHill, rmHillK);   // the fells: a dark mass with sparse, faint marks\n          gl_FragColor.rgb = max(mix(vec3(dot(gl_FragColor.rgb, vec3(0.333))), gl_FragColor.rgb, 1.0 + 0.5 * rmHillK), 0.0);   // the ridge keeps a saturated hue (blue-teal by day)'],
 ];

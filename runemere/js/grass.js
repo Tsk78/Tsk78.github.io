@@ -22,8 +22,10 @@ import { GU, GLYPH_GLSL, glyphAtlas, index as gIndex } from './glyphs.js';
 const TRAIL = 10;          // wake points behind the reader
 const PF_RANGE = 4;        // terrain.js path field: a byte encodes -4..4 m
 
-export function makeGrass({ field, count = 40000, tile = 80 }) {
-  const phone = count < 20000;
+// the mid ring (beyond the blade tile): RING times the tile, fewer and taller blades
+const RING = 2.4;
+
+function bladeGeo(count) {
   const quad = new THREE.PlaneGeometry(1, 1, 1, 2); quad.translate(0, 0.5, 0);
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = quad.index; geo.attributes.position = quad.attributes.position; geo.attributes.uv = quad.attributes.uv;
@@ -35,6 +37,15 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
   }
   geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 4));
   geo.instanceCount = count;
+  return geo;
+}
+
+// ringCount: blades in the mid ring, which carries the grass's texture on from
+// where the near tile fades (about 30 m on desktop, 20 m on a phone) out to
+// RING times that, so the field doesn't turn into a flat green slab
+export function makeGrass({ field, count = 40000, tile = 80, ringCount = Math.round(count * 0.3) }) {
+  const phone = count < 20000;
+  const geo = bladeGeo(count);
   const trail = Array.from({ length: TRAIL }, () => new THREE.Vector4(1e5, 1e5, 0, 0));
   const uni = {
     ...GU, tGlyph: { value: glyphAtlas() },
@@ -56,8 +67,12 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
       void main() {
         // two in five blades crowd a small square round the reader (it wraps
         // with him too), so the near field is a thick carpet to the path's edge
-        float inner = step(h1(aSeed.y * 57.3 + 3.1), 0.4);
-        float tl = uTile * mix(1.0, 0.3, inner);
+        #ifdef RING
+          float inner = 0.0, tl = uTile * ${RING.toFixed(2)};
+        #else
+          float inner = step(h1(aSeed.y * 57.3 + 3.1), 0.4);
+          float tl = uTile * mix(1.0, 0.3, inner);
+        #endif
         vec2 off = (fract(aSeed.xy * mix(1.0, 3.7, inner) - uCenter / tl + 0.5) - 0.5) * tl;
         vec2 wxz = uCenter + off;
         vec2 fuv = vec2((wxz.x - uField.x) / uField.z, (-wxz.y - uField.y) / uField.w);
@@ -65,6 +80,10 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         float dist = length(off);
         float dens = f.g * step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
         vFade = smoothstep(uTile * 0.5, uTile * 0.36, dist);
+        #ifdef RING
+          // takes over as the near tile fades out, and fades itself at its own edge
+          vFade = smoothstep(uTile * 0.36, uTile * 0.5, dist) * smoothstep(tl * 0.5, tl * 0.36, dist);
+        #endif
         // none on the path (its full width and a margin) or a landmark's threshold: the
         // field texture is too coarse (2 m) to hold that edge, the path field (0.5 m) does
         float gap = uPath.z > 0.0 ? texture2D(tPath, (vec2(wxz.x, -wxz.y) - uPath.xy) / uPath.zw).g * ${(2 * PF_RANGE).toFixed(1)} - ${PF_RANGE.toFixed(1)} : 9.0;
@@ -72,6 +91,9 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         vEdge = 1.0 - smoothstep(0.6, 2.6, gap);    // the blades along the path's edge catch the light (the reference's bright rim)
         // fine, knee-high blades (about half a metre, the odd one taller)
         float hgt = (0.2 + 0.3 * h1(aSeed.x * 91.7) + 0.12 * step(0.92, h1(aSeed.y * 7.7))) * (0.7 + 0.45 * dens) * keep;
+        #ifdef RING
+          hgt *= 1.9;   // fewer blades, each taller and wider, so far off they still print as strokes
+        #endif
         // the reader parts the blades in a small circle; his wake lies them
         // over along the way he came, and they rise again as it fades
         vec2 away = wxz - uReader.xz; float ad = length(away);
@@ -84,7 +106,11 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
           lie = max(lie, w * 0.4);
         }
         hgt *= 1.0 - lie;
-        float wid = hgt * 0.42;      // a narrow cell: the glyph's stroke reads as a fine blade
+        #ifdef RING
+          float wid = hgt * 0.55;
+        #else
+          float wid = hgt * 0.42;
+        #endif      // a narrow cell: the glyph's stroke reads as a fine blade
         // billboard around the vertical axis
         vec3 base = vec3(wxz.x, f.r - 0.03, wxz.y);
         vec3 toCam = cameraPosition - base; toCam.y = 0.0;
@@ -109,12 +135,20 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
         float a = glyph(vGi, vec2(vUv.x, 1.0 - vUv.y));
         if (a < 0.3) discard;
         // lush blades, darker at the root, the top third catching the light (sunlit yellow tips by day and dusk)
-        float tip = smoothstep(0.5, 1.0, vH);
-        vec3 c = uBase * (0.35 + 0.85 * vH) + uTip * tip * (0.3 + 0.6 * tip) * (0.75 + vLit * 0.6 + vEdge * 0.9);
+        // (by day, a lime tip, the blades go a deeper green and only the tips and the path's rim catch the sun)
+        float dayG = clamp((uTip.g - uTip.r) * 4.0, 0.0, 1.0) * (1.0 - uNight);
+        vec3 baseC = mix(uBase, uBase * vec3(0.5, 0.78, 0.45), dayG);
+        vec3 tipC = mix(uTip, mix(uTip, uBase * vec3(0.9, 1.3, 0.6), 0.45), dayG * (1.0 - vEdge * 0.7));
+        float tip = smoothstep(mix(0.5, 0.62, dayG), 1.0, vH);
+        vec3 c = baseC * (0.35 + 0.85 * vH) + tipC * tip * (0.3 + 0.6 * tip) * (0.75 + vLit * 0.6 + vEdge * 0.9);
         // under the moon: darker and greyer, not a teal slab
         float gl = dot(c, vec3(0.3, 0.55, 0.15));
         c = mix(c, vec3(gl) * vec3(0.74, 0.86, 0.95), 0.7 * uNight) * (1.0 - 0.5 * uNight);
-        c *= uBright * (0.35 + 0.65 * vFade);
+        #ifdef RING
+          c *= uBright * 0.85;
+        #else
+          c *= uBright * (0.35 + 0.65 * vFade);
+        #endif
         c += vec3(1.0, 0.6, 0.25) * vLit * vLit * 0.06 * tip;
         gl_FragColor = vec4(rmFog(c, vDepth), a * vFade);
       }`,
@@ -122,6 +156,13 @@ export function makeGrass({ field, count = 40000, tile = 80 }) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false; mesh.name = 'grass';
   mesh.userData.raw = true; mesh.userData.glyphFx = true;
+  if (ringCount > 0) {
+    const rmat = new THREE.ShaderMaterial({ uniforms: uni, vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader, transparent: true, depthTest: false, depthWrite: false, defines: { RING: 1 } });
+    const ring = new THREE.Mesh(bladeGeo(ringCount), rmat);
+    ring.frustumCulled = false; ring.name = 'grass-ring';
+    ring.userData.raw = true; ring.userData.glyphFx = true;
+    mesh.add(ring);
+  }
 
   // main.js adds `mesh` to the fx scene: the reeds and bamboo ride along as children
   const plants = field.plants ? makePlants(field.plants, uni, phone) : [];

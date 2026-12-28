@@ -15,7 +15,7 @@ const CENTRE = [240, 180];   // the valley's middle (plan)
 // way up the sky from a near-level camera; the ranges behind only show in its
 // notches, a little paler, instead of standing up as a second ridge)
 const LAYERS = [
-  { r: 600, h0: 30, h1: 175, f: 9.0, s: 3 },
+  { r: 600, h0: 30, h1: 150, f: 9.0, s: 3 },   // (175 climbed to the top tenth of a desktop frame)
   { r: 800, h0: 40, h1: 170, f: 6.0, s: 11 },
   { r: 960, h0: 50, h1: 180, f: 4.0, s: 23 },
 ];
@@ -95,14 +95,14 @@ export function makeRanges({ sky, mobile }) {
         // fine glyph hatching over the whole face, along the slope: dense on
         // the near range, thinning with distance
         {
-          vec2 cell = vec2(3.6 + 3.5 * vL, 5.8 + 5.0 * vL);   // (the near range densest: the reference's ridge is covered in marks)
+          vec2 cell = vec2(1.8 + 1.75 * vL, 2.9 + 2.5 * vL);   // (the near range densest: the reference's ridge is covered in fine, short marks)
           vec2 g = vec2(ang * R / cell.x, vW.y / cell.y);
           vec2 cid = floor(g), f = fract(g);
           float h = rmHash(cid + vL * 13.0), h2 = rmHash(cid + 5.7);
           float down = clamp(1.0 - vV, 0.0, 1.0);
           float s = mix(vS * 1.6, (h2 - 0.5) * 3.0, smoothstep(0.1, 0.8, down) * 0.6) + (ridge - 0.5) * 1.5;
           int gi = abs(s) < 0.25 ? (h2 < 0.5 ? 6 : 7) : abs(s) > 2.0 ? (h2 < 0.5 ? 4 : 5) : s > 0.0 ? (h2 < 0.6 ? 0 : 1) : (h2 < 0.6 ? 2 : 3);
-          float on = step(0.4 + 0.2 * vL, h) * smoothstep(1.0, 0.75, vV);
+          float on = step(0.15 + 0.2 * vL, h) * smoothstep(1.0, 0.75, vV);
           float ink = glyphG(uHatch[gi], vec2(f.x, 1.0 - f.y), g) * on;
           vec3 ic = mix(c * (1.4 + 1.2 * lit), vec3(0.92, 0.9, 0.98) * (0.3 + 0.4 * lit), 0.3 - 0.15 * k) + uKeyCol * 0.05 * lit;   // fine, faint marks: the ridge stays a dark mass
           c = mix(c, ic, ink * (0.7 - 0.3 * k) * smoothstep(-10.0, 40.0, el));
