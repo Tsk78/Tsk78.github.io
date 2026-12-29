@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>glyph-book stills</title>
+<!-- The loader on its own, with no world loading behind it, for stills and
+     contact sheets: /tools/glyph-book/stills.html?w=runemere&bookscene=bellisle&bookhold=1
+     (?w=valley for the main site's pool; every ?book... flag of js/loader.js works). -->
+<style>
+  html, body { margin: 0; height: 100%; background: #05030a; overflow: hidden; }
+  #loader { position: fixed; inset: 0; }
+  #loader .track { display: none; }
+</style>
+<div class="loader" id="loader" role="status" aria-live="polite">
+  <div class="msg">Raising the hills</div>
+  <div class="track"><div id="loader-bar"></div></div>
+</div>
+<script>
+  document.getElementById('loader').dataset.world = new URLSearchParams(location.search).get('w') === 'valley' ? 'valley' : 'runemere';
+  window.__loadP = +(new URLSearchParams(location.search).get('p') || 0.4);
+</script>
+<script src="../../js/loader.js"></script>

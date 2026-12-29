@@ -62,6 +62,7 @@ void main() {
   float size = 1.0, fly = 0.0, tone = br;
   float h1 = h(s, 127.1), h2 = h(s, 311.7), h3 = h(s, 74.7);
   bool lit = false;
+  float ink = 0.0;
   if (kind < 2.5) {
     // the book: 0 the right half, 1 the cover and left pages (they swing on the spine), 2 the turning page
     // flat faces know which way they face (the cover down, the pages up), so the far side is never seen through the near one
@@ -79,9 +80,16 @@ void main() {
     p.y += 0.95 * st; p.z -= 0.1 * st;
     size = uBookSize;
     if (kind < 1.5 && dot(nf, nf) > 0.5 && dot(nf, uEye - p) < 0.0) { hide(); return; }
-    // the page under a place steps back: dimmer, and its text thins out
-    if (cls < 0.5 && flg < 0.5 && uPageDim > 0.0) { col *= 1.0 - 0.55 * uPageDim; if (h(s, 23.1) < 0.7 * uPageDim) { hide(); return; } }
-    if (flg > 1.5 && uPageDim > 0.5) { hide(); return; }   // (the spine, seen through the gutter under a place)
+    // the page under a place steps back: its text dims and its glyphs shrink, so the lines stay lines; the
+    // paper (and the page block's edges) thin out
+    ink = cls < 0.5 && flg > 2.5 ? 1.0 : 0.0;
+    bool paper = cls < 0.5 && flg < 0.5 && aN.y > 0.9;
+    if (paper) { size *= 0.75; col *= 0.85; }
+    if (uPageDim > 0.0 && cls < 0.5) {
+      if (ink > 0.5) { col *= 1.0 - 0.35 * uPageDim; size *= 1.0 - 0.35 * uPageDim; }
+      else if (flg < 0.5) { col *= 1.0 - 0.55 * uPageDim; if (h(s, 23.1) < (paper ? 0.94 : 0.7) * uPageDim) { hide(); return; } }
+    }
+    if (flg > 1.5 && flg < 2.5 && uPageDim > 0.5) { hide(); return; }   // (the spine, seen through the gutter under a place)
     if (uStill < 0.5 && uSwarm < 1.0) {
       float f = clamp((uSwarm * 1.6 - o * 0.6), 0.0, 1.0);
       float edge; vec3 c = cloud(s, uT * 0.35, edge) + vec3(0.0, 0.95, 0.0);
@@ -101,7 +109,7 @@ void main() {
     p.x += 0.012 * sin(uT * 1.3 + p.z * 9.0) * step(0.02, p.y);
     size *= g;
     col *= 0.7 - 0.35 * uPageDim;
-    if (h(s, 29.3) < 0.6 * uPageDim) { hide(); return; }
+    if (h(s, 29.3) < 0.8 * uPageDim) { hide(); return; }
   } else if (kind < 5.5) {
     // the paper lanterns: o is the lantern's number, aP its glyph's place on it
     float fore = step(uFore, o);   // the last few drift up close to the eye
@@ -231,6 +239,7 @@ void main() {
   // the glyph: by brightness on a lit place (the atlas runs sparse to dense), else at random
   float lum = max(col.r, max(col.g, col.b));
   vG = lit ? floor(clamp(lum * 0.7 + h(s, 17.0) * 0.38 - 0.04, 0.0, 0.999) * uNG) : floor(h(s, 17.0) * uNG);
+  if (ink > 0.5) vG = floor((0.25 + 0.5 * h(s, 17.0)) * uNG);   // (text: glyphs of middling ink, so a line is even)
   if (fly > 0.02) vG = mod(vG + floor(uT * 10.0 + h1 * 9.0), uNG);
   gl_Position = cp;
   gl_PointSize = clamp(uPx * size / cp.w, 1.0, uMaxPx);   // (a glyph close to the eye stays a glyph, not a blot)
@@ -378,18 +387,31 @@ void main() {
       // pages PW x 2PD on each side, the boards BW x 2BD a little bigger, the page block TH thick
       const PW = 1.55, PD = 1.05, BW = 1.64, BD = 1.12, TH = 0.12, BT = 0.035;
       const pageY = (u) => -0.045 * Math.exp(-u * 8) + 0.03 * Math.sin(Math.min(1, u / PW) * Math.PI) * (1 - 0.4 * u / PW);
-      const textAt = (x, z, side) => {   // lines of small glyph text on a page, in two columns of paragraphs, with margins
-        const u = side * x;
-        if (u < 0.14 || u > PW - 0.12 || Math.abs(z) > PD - 0.13) return 0.7;
-        const row = Math.floor((z + PD) / 0.07), fz = (z + PD) / 0.07 - row;
-        if (row % 9 === 8) return 0.72;                                   // (a gap between paragraphs)
-        const indent = row % 9 === 0 ? 0.12 : 0;
-        if (u < 0.14 + indent && side * x > 0) return 0.72;
-        const end = row % 9 === 7 ? PW * (0.35 + 0.4 * Math.abs(Math.sin(row * 3.7))) : PW - 0.12;
-        if (u > end) return 0.72;
-        const word = Math.sin(u * 23 + row * 7.1) + Math.sin(u * 51 + row * 2.3) * 0.6;
-        return fz > 0.3 && fz < 0.72 && word > -0.7 ? 0.28 : 0.72;
+      // the text on a page: its glyphs sit in character cells along ruled lines, set in words, paragraphs
+      // with an indented first line and a short last one, inside the margins. The lines are set wide apart
+      // (seen low across the page under a place, they would close up into a speckled floor), with one glyph
+      // per cell, so a line reads as a line of text even from low down
+      const LINE = 0.095, CH = 0.036;
+      const textCells = (side) => {
+        const out = [], x0 = side > 0 ? 0.17 : -(PW - 0.12), x1 = side > 0 ? PW - 0.12 : -0.17;
+        const rows = Math.floor((2 * PD - 0.26) / LINE), cols = Math.floor((x1 - x0) / CH);
+        let hs = side > 0 ? 7 : 3;
+        const rnd = () => { hs = (hs * 16807) % 2147483647; return hs / 2147483647; };
+        for (let r = 0; r < rows; r++) {
+          const para = r % 7;
+          if (para === 6) continue;                                        // (a blank line between paragraphs)
+          const z = -PD + 0.13 + (r + 0.5) * LINE;
+          let c = para === 0 ? 3 : 0;                                      // (an indent)
+          const end = para === 5 ? Math.floor(cols * (0.3 + 0.45 * rnd())) : cols;
+          while (c < end) {
+            const len = 2 + Math.floor(rnd() * rnd() * 9);
+            for (let k = 0; k < len && c < end; k++, c++) out.push([x0 + (c + 0.5) * CH, z]);
+            c++;                                                           // (the space after a word)
+          }
+        }
+        return out;
       };
+      const cells = { 1: textCells(1), '-1': textCells(-1) };
       const emblem = (u, z) => {   // the rune circle on the cover: three rings, a band of runes, an eight-point star; brightness or -1
         const r = Math.hypot(u, z), a = Math.atan2(z, u);
         if (Math.abs(r - 0.5) < 0.012 || Math.abs(r - 0.4) < 0.008 || Math.abs(r - 0.54) < 0.006) return 1;
@@ -419,23 +441,21 @@ void main() {
         return -1;
       };
       const n = NBOOK;
-      const shares = [['rPage', 0.2], ['rEdge', 0.08], ['rBoard', 0.05], ['cover', 0.28], ['lPage', 0.2], ['lEdge', 0.07], ['spine', 0.05], ['turn', 0.05], ['lBoardIn', 0.02]];
+      const shares = [['rPage', 0.13], ['rEdge', 0.09], ['rBoard', 0.06], ['cover', 0.38], ['lPage', 0.13], ['lEdge', 0.08], ['spine', 0.06], ['turn', 0.05], ['lBoardIn', 0.02]];
       for (const [what, sh2] of shares) {
         const k = Math.round(n * sh2);
+        let ci = 0;
         for (let j = 0; j < k; j++) {
           const r1 = R(), r2 = R();
           if (what === 'rPage' || what === 'lPage' || what === 'turn') {
-            // two thirds of a page's glyphs sit on its lines of text (gold on a dim page), the rest are the paper
-            const side = what === 'lPage' ? -1 : 1;
-            let u = r1 * PW, z = (r2 * 2 - 1) * PD, ink = false;
-            if (R() < 0.66) for (let tries = 0; tries < 12; tries++) {
-              const row = Math.floor(R() * Math.floor((2 * PD) / 0.07));
-              const zz = -PD + (row + 0.5) * 0.07 + (R() - 0.5) * 0.014, uu = R() * PW;
-              if (textAt(side * uu, zz, side) < 0.5) { u = uu; z = zz; ink = true; break; }
-            }
-            const y = what === 'turn' ? 0.004 : pageY(u);
-            const br = ink ? 0.78 + 0.2 * R() : 0.3 + 0.12 * R();
-            put(side * u, y, z, 0, br * (0.75 + 0.25 * Math.min(1, u * 5)), what === 'lPage' ? 1 : what === 'turn' ? 2 : 0, R() * 0.7 + 0.3 * (1 - u / PW), 0, 1, 0);
+            // first a glyph in every cell of the text (gold on a dim page; flag 3), then the paper
+            const side = what === 'lPage' ? -1 : 1, kind = what === 'lPage' ? 1 : what === 'turn' ? 2 : 0;
+            const cl = cells[side], ink = ci < cl.length;
+            const x = ink ? cl[ci][0] + (R() - 0.5) * 0.004 : side * r1 * PW, z = ink ? cl[ci][1] + (R() - 0.5) * 0.004 : (r2 * 2 - 1) * PD;
+            ci++;
+            const u = side * x, y = what === 'turn' ? 0.004 : pageY(u);
+            const br = ink ? 0.8 + 0.18 * R() : 0.26 + 0.1 * R();
+            put(x, y, z, 0, br * (0.75 + 0.25 * Math.min(1, u * 5)), kind, R() * 0.7 + 0.3 * (1 - u / PW), 0, 1, 0, ink ? 3 : 0);
           } else if (what === 'rEdge' || what === 'lEdge') {
             // the page block's edges: stacked leaves, a line of glyphs per few leaves, gilt
             const side = what === 'lEdge' ? -1 : 1, kind = side > 0 ? 0 : 1;
@@ -482,7 +502,7 @@ void main() {
           }
         }
       }
-      while (i < NBOOK) { const u = R() * PW; put(u, pageY(u), (R() * 2 - 1) * PD, 0, 0.6, 0, R(), 0, 1, 0); }
+      while (i < NBOOK) { const u = R() * PW; put(u, pageY(u), (R() * 2 - 1) * PD, 0, 0.3, 0, R(), 0, 1, 0); }
       gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, base.book * ST * 4, A);
     }
     // ------------------------------------------------------------ grass, lanterns, dust
@@ -548,7 +568,7 @@ void main() {
       pk.head.scenes.forEach((s, k) => {
         if (k >= MAXS) return;
         let sc = scenes[k];
-        if (!sc) sc = scenes[k] = { id: s.id, name: s.name, n: 0, anim: s.anim || null, off: base.scenes + k * SCAP, scale: 1.1, ext: s.ext || [1.35, 1.7, 0.95] };
+        if (!sc) sc = scenes[k] = { id: s.id, name: s.name, n: 0, anim: s.anim || null, off: base.scenes + k * SCAP, scale: 1.1, ext: s.ext || [1.35, 1.7, 0.95], samp: new Float32Array(SAMP * 3), ns: 0 };
         const take = Math.min(s.n, SCAP - sc.n, hi ? Infinity : (low ? 3500 : s.n));
         jobs.push({ sc, pk, B, from, count: take, done: 0 });
         from += s.n;
@@ -565,6 +585,7 @@ void main() {
       }
     }
     const scratch = new Float32Array(1000 * ST);
+    const SAMP = 320;   // (a random sample of each place's points, kept for the framing)
     function runJobs(budget) {
       const t0 = performance.now();
       while (jobs.length && performance.now() - t0 < budget) {
@@ -576,6 +597,9 @@ void main() {
           scratch[o] = x; scratch[o + 1] = y; scratch[o + 2] = z; scratch[o + 3] = flg * 256 + c; scratch[o + 4] = R() * 100; scratch[o + 5] = 7;
           scratch[o + 6] = Math.min(0.999, y / 1.9 * 0.72 + R() * 0.26);
           scratch[o + 7] = OCT[nb]; scratch[o + 8] = OCT[nb + 1]; scratch[o + 9] = OCT[nb + 2];
+          const sc = j.sc, r = sc.ns < SAMP ? sc.ns : (R() * (sc.ns + 1)) | 0;   // (reservoir sampling)
+          if (r < SAMP) { sc.samp[r * 3] = x; sc.samp[r * 3 + 1] = y; sc.samp[r * 3 + 2] = z; }
+          sc.ns++;
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferSubData(gl.ARRAY_BUFFER, (j.sc.off + j.sc.n) * ST * 4, scratch.subarray(0, n * ST));
@@ -799,14 +823,27 @@ void main() {
       cam[k + 'v'] = (cam[k + 'v'] - o * tmp) * e;
       cam[k] = target + (ch + tmp) * e;
     };
-    // where to stand for a place: its height about three quarters of the frame (its width, on a narrow screen)
-    function framing(sc) {
-      const e = sc.ext, s = sc.scale, th = Math.tan(fovY / 2);
-      const hh = e[1] * s, hw = e[0] * s, hd = e[2] * s;
-      const dH = hh / (aspect < 1 ? 0.6 : 0.76) / 2 / th;
-      const dW = hw / (aspect < 1 ? 0.95 : 0.82) / (th * aspect);
-      return [Math.max(dH, dW, 2.2) + hd * 0.7, hh * (aspect < 1 ? 0.5 : 0.47)];
+    // where to stand for a place: fitted to a sample of its own points as the camera sees them now (yaw and
+    // elevation), so nothing is cropped: about three quarters of the frame's height on a wide screen; on a
+    // narrow one about four fifths of its width, and a wide, low place is seen from higher, so it also fills more height
+    function framing(sc, yaw, el) {
+      const e = sc.ext, s = sc.scale, th = Math.tan(fovY / 2), port = aspect < 1;
+      const hh = e[1] * s, ty = hh * (port ? 0.5 : 0.47);
+      const kx = 1 / ((port ? 0.86 : 0.82) * th * aspect), ky = 1 / ((port ? 0.62 : 0.76) * th);
+      const sa = Math.sin(yaw), ca = Math.cos(yaw), se = Math.sin(el), ce = Math.cos(el);
+      const sp = sc.samp, n = Math.min(sc.ns, SAMP);
+      let d = 2.2;
+      if (!n) d = Math.max(d, hh / 2 * ky + e[2] * s * 0.7);
+      for (let k = 0; k < n; k++) {
+        const x = sp[k * 3] * s, y = sp[k * 3 + 1] * s - ty, z = sp[k * 3 + 2] * s;
+        const xc = x * ca - z * sa, yc = -x * sa * se + y * ce - z * ca * se, w = x * sa * ce + y * se + z * ca * ce;
+        const need = w + Math.max(Math.abs(xc) * kx, Math.abs(yc) * ky);
+        if (need > d) d = need;
+      }
+      return [d, ty];
     }
+    // how high to look from at a place: a little above it, and higher for a wide, low place on a narrow screen
+    const placeEl = (sc) => (aspect < 1 ? 0.2 + 0.22 * Math.max(0, Math.min(1, (sc.ext[0] / sc.ext[1] - 0.6) / 0.6)) : 0.2);
     let rdtMs = 16, hold = !!cfg.hold;
     function update(dt) {
       const t = clock;
@@ -834,6 +871,7 @@ void main() {
         S.mound = cur >= 0 ? Math.min(1, (t - curAt) / 2.2 + (idx > 1 ? 1 : 0)) : 0;
       }
       pageDim += ((cur >= 0 ? 1 : 0) - pageDim) * (1 - Math.exp(-dt * 0.8));
+      if (still) pageDim = cur >= 0 ? 1 : 0;   // (a still frame is drawn once a place is up: no time to ease)
       // the camera: low and close on the shut book, back and higher once it opens, then on each place in turn
       const o = still ? 1 : ease((t - T_COND - T_HOLD) / T_OPEN);
       ptrSX += (ptrX - ptrSX) * (1 - Math.exp(-dt * 2)); ptrSY += (ptrY - ptrSY) * (1 - Math.exp(-dt * 2));
@@ -845,12 +883,12 @@ void main() {
       let tyT = 0.95 * (1 - o) + (aspect < 1 ? 1.25 : 0.72) * o;
       let elT = still ? 0.5 : 0.12 + 0.38 * o;
       const sc = cur >= 0 ? scenes[cur] : null;
-      if (sc && (still || t - curAt > -T_OUT * 0.5)) { const f = framing(sc); dT = f[0]; tyT = f[1]; elT = 0.2; }
+      const camYaw = still ? 0.2 : (0.34 * (1 - o) + 0.24 * Math.sin(t * 0.055 + 0.6)) + ptrSX * 0.08;
+      if (sc && (still || t - curAt > -T_OUT * 0.5)) { elT = placeEl(sc); const f = framing(sc, camYaw, elT); dT = f[0] * 1.03; tyT = f[1]; }   // (1.03: room for the breathing below)
       if (!cam.init || still) { cam.d = dT; cam.ty = tyT; cam.el = elT; cam.init = true; }
       const slow = sc ? 2.2 : 0.5;   // (it follows the intro closely, and glides between places)
       damp('d', dT, slow, dt); damp('ty', tyT, slow, dt); damp('el', elT, slow, dt);
       let d = cam.d * (1 + (still ? 0 : 0.03 * Math.sin(t * 0.09)));
-      const camYaw = still ? 0.2 : (0.34 * (1 - o) + 0.24 * Math.sin(t * 0.055 + 0.6)) + ptrSX * 0.08;
       let camEl = cam.el + (still ? 0 : 0.04 * Math.sin(t * 0.07)) - ptrSY * 0.05;
       let ty = cam.ty;
       if (done) {

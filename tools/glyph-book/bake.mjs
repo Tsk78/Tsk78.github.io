@@ -11,7 +11,7 @@
 // Classes: 0 stone, 1 wood, 2 foliage, 3 pale, 4 water, 5 lit, 6 rune, 7 the
 // scene's animated part (header anim: spin about an axis). Header ext: the
 // scene's half-width, height and half-depth.
-// Run from the repo root with the site served on :8769:
+// Run from the repo root with the site served on :8769 (or PORT=N):
 //   python3 -m http.server 8769 &  node tools/glyph-book/bake.mjs
 import fs from 'fs';
 import { createRequire } from 'module';
@@ -27,7 +27,9 @@ const WORLDS = {
     { id: 'keep', name: 'Beacon Keep', models: [{ url: '/runemere/models/beacon_keep.lite.glb' }], yaw: 0 },
     { id: 'moonring', name: 'the Moonring', models: [{ url: '/runemere/models/moonring.lite.glb' }], yaw: 0, h: 1.3 },
     { id: 'chronicle', name: 'the Chronicle Tower', models: [{ url: '/runemere/models/chronicle_tower.lite.glb' }], yaw: 0 },
-    { id: 'bellisle', name: 'Bell Isle', models: [{ url: '/runemere/models/drowned_bell_isle.lite.glb' }], yaw: 0 },
+    // (the belfry and the rocks round it, above the water line, its bell lit and raised to hang over the broken
+    // walls, where it is seen; the whole islet, underside and all, read as a hull)
+    { id: 'bellisle', name: 'Bell Isle', models: [{ url: '/runemere/models/drowned_bell_isle.lite.glb', move: { bell: [0, 2.0, 0] } }], yaw: 2, cutY: 0, clip: [1.6, -0.6, 4.2], glowMesh: 'bell', boost: { bell: 2 }, edges: 0.22 },
     { id: 'tinker', name: 'the Tinker', models: [{ url: '/runemere/models/life/tinker.glb', map: '/runemere/models/life/tinker_1k.webp', noVC: true, clipFrom: '/assets/knight/body.glb', pose: 'parado' }], yaw: 0, h: 1.85, edges: 0.1 },
     { id: 'ronin', name: 'the ronin', models: [{ url: 'ronin' }], yaw: 0, h: 1.85, edges: 0.1 },
   ],
@@ -72,7 +74,7 @@ const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftsha
 const pg = await b.newPage();
 pg.on('console', (m) => console.log('[page]', m.text()));
 pg.on('pageerror', (e) => console.log('[page error]', e));
-await pg.goto('http://localhost:8769/tools/glyph-book/bake.html');
+await pg.goto(`http://localhost:${process.env.PORT || 8769}/tools/glyph-book/bake.html`);
 await pg.waitForFunction(() => window.bakeReady);
 fs.mkdirSync('assets/loader', { recursive: true });
 for (const [world, list] of Object.entries(WORLDS)) {

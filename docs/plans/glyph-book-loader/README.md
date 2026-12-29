@@ -18,8 +18,9 @@ loader is still at `?loader=v4`.
 | `js/reveal.js` | The world's ease-in: `arm()` waits for the world's first frames under the loader, then adds `.done`, fades `#loader` and moves the camera, all stepped by the world's own frames. |
 | `js/warmup.js` | The page's warm-up behind the loader (see "Pauses"). |
 | `assets/loader/{runemere,valley}-{lo,hi}.bin` | Baked scene packs, format `GBK2`: 5000 points per place (lo) plus 8500 more (hi). Each point is 6 bytes: 10-10-10 bit position, a two-sided bit, a crease bit, an octahedral normal byte, and a byte of class and albedo. |
-| `tools/glyph-book/bake.mjs`, `bake.html` | `node tools/glyph-book/bake.mjs [world]` with the site on :8769: samples the real GLBs in headless Chromium and writes the packs. |
+| `tools/glyph-book/bake.mjs`, `bake.html` | `node tools/glyph-book/bake.mjs [world]` with the site on :8769 (or `PORT=N`): samples the real GLBs in headless Chromium and writes the packs. |
 | `tools/glyph-book/preview.html` | Views a pack (`?w=runemere` or `?w=valley`), shaded by its normals. See `scene-packs-baked.jpg`. |
+| `tools/glyph-book/stills.html` | The loader alone, with no world loading behind it, for stills and contact sheets (`?w=runemere&bookscene=bellisle&bookhold=1`; every `?book...` flag works). |
 
 Test flags: `?loaderworker=0` (draw on the page), `?bookspeed=N`,
 `?bookscene=ID`, `?bookat=S` (start S seconds in), `?bookhold=1` (stay on
@@ -30,13 +31,20 @@ the first place), `?booktier=N` (pin the quality tier), `?bookbloom=0`.
 Each visit draws the pool in a new order and avoids opening on last visit's
 first place. Each place takes about 3 s to rise and holds about 5.4 s. Then it
 breaks into embers as the next one rises and a page turns. The camera glides
-from place to place on springs, so each one fills about three quarters of the
-frame height on a wide screen and most of its width on a phone.
+from place to place on springs. Where it stands is fitted, every frame, to a
+sample of 320 of the place's own points as the camera sees them at that
+moment (its yaw drifts slowly), so nothing is cropped: about three quarters
+of the frame's height on a wide screen; on a phone about 83% of the frame's
+width (or 60% of its height for a tall place). On a phone a wide, low place
+(Hearthstead, the Moonring, the fire pit) is also seen from higher up, so it
+fills more of the frame's height.
 
-- Runemere (8): the Waystone, Hearthstead (its mill wheel turns), Beacon Keep, the Moonring, the Chronicle Tower, Bell Isle, the Tinker (in his top hat, posed from the townsfolk's idle clip) and the ronin (the hero as both worlds dress him: kasa, armour, katana).
+- Runemere (8): the Waystone, Hearthstead (its mill wheel turns), Beacon Keep, the Moonring, the Chronicle Tower, Bell Isle (its belfry and the rocks round it, above the water line, the bell lit and raised to hang over the broken walls), the Tinker (in his top hat, posed from the townsfolk's idle clip) and the ronin (the hero as both worlds dress him: kasa, armour, katana).
 - Valley (8): the Waystone Arch, the sword in the stone, a wayside lantern, the ronin, the horse, the castle door, a lantern boat and the fire pit.
 
-Dropped since the first pass: the Koi Bridge and the blossom tree (both read
+Bell Isle used to be the whole islet with its underwater rock, which read as a
+hull in a still frame; it is now baked with `cutY`, `clip`, `move`, `glowMesh`
+and `boost` (see `tools/glyph-book/bake.mjs`). Dropped since the first pass: the Koi Bridge and the blossom tree (both read
 as smudges in a still frame) and the knight (the valley's hero is dressed as
 the ronin). The lantern boat moved to the valley pool.
 
@@ -48,7 +56,7 @@ the ronin). The lantern boat moved to the valley pool.
 - **Glyphs.** The atlas is sorted by how much ink each glyph has. A lit glyph is picked by its brightness, sparse in shadow and dense in light, as in hand-made ASCII shading.
 - **Bloom.** The frame is drawn into a texture over black. Its bright parts are blurred at a quarter size (across, then down) and again at an eighth, and added back over the backdrop. Gold edges, lit windows and lanterns glow. Older phones skip it.
 - **Lanterns.** Each is a ribbed paper drum of soft dots, with dark rims, a white-gold flame of glyphs low inside and a soft halo. Five (three on phones) drift up between the eye and the place, off to the sides, for depth.
-- **The book.** Gilt double frames, corner pieces and a rune circle with sixteen runes and an eight-point star on the cover; board edges and a rim; a page block of stacked leaves; a rounded spine with five raised bands; pages with lines of glyph text in paragraphs. Under a place, the pages dim and thin out and the spine goes.
+- **The book.** Gilt double frames, corner pieces and a rune circle with sixteen runes and an eight-point star on the cover; board edges and a rim; a page block of stacked leaves; a rounded spine with five raised bands; pages of text. The text is set in character cells: one glyph per cell along ruled lines 0.095 apart, in words, paragraphs of six lines with an indented first line and a short last one, inside the margins, in glyphs of middling ink so a line looks even. The lines are wide apart because under a place the camera looks low across the pages, where closer lines run together into a speckled floor. The paper is fainter, smaller glyphs between the lines. Under a place, the text dims by a third and its glyphs shrink by a third (so the lines stay apart), the paper and the grass almost all go, and so does the spine. Reduced motion draws the same dimmed page (it used to stay bright: the still frame was drawn before the dimming had eased in).
 
 ## Payload and point counts
 
@@ -154,8 +162,8 @@ text on its pages; a chain of eight places instead of one.
 
 Gaps that remain:
 - The reference's tower is denser still and has richer colour (green ivy, purple roof, a gold braid). Ours are mostly gold, with blue for the Tinker's coat and the ronin's armour.
-- Wide places (Hearthstead, the Moonring, Bell Isle) are small on a phone, because the phone fits their width.
-- The open pages under a place still read as a speckled floor at the bottom of the frame, though dimmer than before.
+- Wide places (Hearthstead, the Moonring, the fire pit, the boat) still fill a phone's width, not its height: a portrait frame can only show them as a band across the middle without cropping them. They now fill about 80% of the width, seen from a little higher.
+- The page text is ordered lines now, but under a place it is dim and small by design, so on a phone it reads as faint rows rather than text.
 - In SwiftShader the loader still pauses for about 0.5-1 s at a time while the page warms the world up, and for several seconds while the world draws its first full frames. On a real GPU each of those steps takes milliseconds, but this could not be measured here.
 
 ## Files here
@@ -164,5 +172,6 @@ Gaps that remain:
 - `scenes-runemere-desktop.jpg`, `scenes-runemere-phone.jpg`, `scenes-valley-desktop.jpg`, `scenes-valley-phone.jpg`: each place in the pool as the loader shows it.
 - `scene-packs-baked.jpg`: the baked packs, front and three-quarter views.
 - `reduced-motion-runemere-desk.jpg`: the still frame for reduced motion.
+- `fix1-wide-places-phone.jpg`, `fix2-bell-isle.jpg`, `fix3-reduced-motion.jpg`, `fix4-pages-desktop.jpg`: before and after for the second pass (wide places on a phone, Bell Isle, the page under a place in reduced motion, the page text on a desktop). "Before" is `18e547f`.
 - `transition-runemere-desk.jpg`, `transition-runemere-phone.jpg`, `transition-main-desk.jpg`, `transition-main-phone.jpg`: the handoff into the world, from a real load in SwiftShader (frames evenly spaced from `.done` to removal).
 - `measurements.jsonl`: the numbers above, appended after the first pass's.
