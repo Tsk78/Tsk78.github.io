@@ -28,6 +28,7 @@ import { prefetchRunemere } from './prefetch.js';
 import { upgradePieces } from './props.js';
 import { liteUrl } from './lite.js';
 import { warmUp, nextFrame as afterFrame } from './warmup.js';
+import { makeReveal } from './reveal.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
@@ -92,6 +93,7 @@ renderer.toneMappingExposure = 1.45;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.camera.chaseFov, innerWidth / innerHeight, 0.1, 900);
+const reveal = makeReveal(camera, { back: 2.4 });   // the ease-in under the loader's exit
 const cam = { yaw: 0, map: false, manual: false, manualT: 0, ease: 1 };   // see followTargets
 // the visitor turned the view: it is theirs until he has walked on for
 // MANUAL_S seconds (see updateCamYaw), never while he stands still
@@ -1894,13 +1896,18 @@ async function boot() {
   files.tick = null;
   if (why === 'ready') {
     placeRest();
-    await warmUpValley((p) => bar(0.9 + 0.1 * p));
-  } else console.info('[valley] opening at the load cap; the rest streams in behind the intro');
+    await warmUpValley((p) => bar(0.9 + 0.1 * p), Math.max(LOAD_CAP, performance.now() + 20000));   // (late in the cap still gets its warm-up: else the first frames compile it all)
+  } else {
+    // at the cap, warm what is already placed (paced, under the loader) so the
+    // reveal is not one long compile; the rest streams in behind the intro
+    console.info('[valley] opening at the load cap; the rest streams in behind the intro');
+    await warmUpValley((p) => bar(0.9 + 0.1 * p), performance.now() + 20000);
+  }
   window.__valleyReady = { why, at: Math.round(performance.now()) };
   loaderEl.classList.add('done');
-  setTimeout(() => loaderEl.remove(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 700 : 1500);   // (the swarm loader holds its finished shape ~0.8 s, then fades)
+  reveal.start(loaderEl);   // the loader fades over the world's first frames as the camera glides in (js/reveal.js)
+  setTimeout(() => loaderEl.remove(), 20000);   // (only if the world never draws)
   window.__worldReady = true;
-  if (why !== 'ready') renderer.compileAsync(scene, camera).catch(() => {});
   last = performance.now();
   requestAnimationFrame(frame);
   if (why === 'ready') window.__allLoaded = true;
@@ -1935,10 +1942,10 @@ function placeRest() {
 // Warm up behind the loading screen (js/warmup.js: textures uploaded, shaders
 // compiled and linked, the scene drawn a part at a time with nothing culled),
 // then one ordinary frame from the opening shot.
-async function warmUpValley(report) {
-  const w = await warmUp({ renderer, scene, camera, ascii, extra: V2 ? [fxPass.scene] : [], target: composer.renderTarget2, report: (k) => report(0.9 * k), deadline: LOAD_CAP });
+async function warmUpValley(report, deadline = LOAD_CAP) {
+  const w = await warmUp({ renderer, scene, camera, ascii, extra: V2 ? [fxPass.scene] : [], target: composer.renderTarget2, report: (k) => report(0.9 * k), deadline });
   await afterFrame();
-  if (performance.now() < LOAD_CAP) composer.render(0);
+  if (performance.now() < deadline) composer.render(0);
   window.__warm = w;
 }
 
@@ -2058,7 +2065,9 @@ function frame(now) {
   grade.uniforms.uTime.value = now * 0.001;
   updateShafts();
   slowShadows();
+  reveal.before();
   composer.render(dt);
+  reveal.after();
   stats.frames++; stats.ms += performance.now() - f0;
   if (stats.frames === 3) firstPicOut();
   adaptQuality(raw);

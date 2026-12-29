@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>glyph-book packs</title>
+<!-- A quick look at the baked scene packs: each scene from the front and from
+     three-quarters, points coloured by class (red = the animated part).
+     Open /tools/glyph-book/preview.html?w=runemere (or valley) on a local server. -->
+<style>body { margin: 0; background: #111; color: #ccc; font: 12px monospace; } canvas { display: block; }</style>
+<canvas id="c"></canvas>
+<script>
+(async () => {
+  const world = new URLSearchParams(location.search).get('w') || 'runemere';
+  const bufs = await Promise.all(['lo', 'hi'].map((k) => fetch(`/assets/loader/${world}-${k}.bin`).then((r) => r.arrayBuffer())));
+  const packs = bufs.map((ab) => { const dv = new DataView(ab), jl = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 8, jl))); let t = 0; for (const s of head.scenes) t += s.n; return { head, pos: new Uint32Array(ab, 8 + jl, t), col: new Uint8Array(ab, 8 + jl + t * 4, t) }; });
+  const S = packs[0].head.scenes, B = packs[0].head.box, cw = 300, ch = 260;
+  const c = document.getElementById('c'); c.width = cw * 2; c.height = ch * S.length; const g = c.getContext('2d');
+  const CL = ['#c9a36a', '#b8642e', '#7fb04a', '#f2e6cc', '#4a9ad8', '#ffb347', '#40e0c0', '#ff3040'];
+  S.forEach((s, k) => {
+    for (const [v, yaw] of [[0, 0], [1, 0.7]]) {
+      g.fillStyle = '#1a1424'; g.fillRect(v * cw, k * ch, cw - 2, ch - 2);
+      g.fillStyle = '#ccc'; g.fillText(s.id + (s.anim ? ' ' + s.anim.type : ''), v * cw + 4, k * ch + 12);
+      for (const pk of packs) {
+        let off = 0; for (let j = 0; j < k; j++) off += pk.head.scenes[j].n;
+        for (let i = 0; i < pk.head.scenes[k].n; i++) {
+          const p = pk.pos[off + i], cl = pk.col[off + i];
+          const x = B[0] + (p & 1023) / 1023 * (B[3] - B[0]), y = B[1] + ((p >>> 10) & 1023) / 1023 * (B[4] - B[1]), z = B[2] + ((p >>> 20) & 1023) / 1023 * (B[5] - B[2]);
+          const X = x * Math.cos(yaw) + z * Math.sin(yaw);
+          g.globalAlpha = 0.25 + 0.75 * (cl & 31) / 31; g.fillStyle = CL[cl >> 5];
+          g.fillRect(v * cw + cw / 2 + X * 95, k * ch + ch - 20 - y * 115, 1, 1);
+        }
+      }
+      g.globalAlpha = 1;
+    }
+  });
+  window.done = true;
+})();
+</script>

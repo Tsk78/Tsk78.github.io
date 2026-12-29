@@ -590,3 +590,7 @@ html.look-v2 #p-desc { color: rgb(var(--bone-rgb) / 0.74); }
 .book-cross:focus-visible { outline: 2px solid var(--amber-hi); outline-offset: -2px; }
 
 .book-margin { margin: 2px 20px 12px; padding-left: 12px; border-left: 1px solid var(--c-vermilion); font: italic 400 12px/1.6 var(--mono); color: var(--c-ash); }
+
+/* the world's ease-in under the loading screen's exit (js/reveal.js): the HUD fades in after the camera has glided in */
+@keyframes world-in { from { opacity: 0; } }
+body.world-in .hud, body.world-in .brand, body.world-in .hint, body.world-in #satchel, body.world-in .skip { animation: world-in 1.1s ease 1.6s both; }
