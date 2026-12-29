@@ -1,8 +1,11 @@
+import * as THREE from 'three';
+
 // Warm-up behind the loading screen, for both worlds (js/main.js,
 // runemere/js/main.js). Everything the first frames would otherwise do on the
 // spot is done here first, in small pieces with a frame between them, each
-// heavy step drained from the GPU before the next (gpuIdle), so the loader's
-// glyphs keep moving and the first frame anyone sees has nothing
+// heavy step drained from the GPU before the next (gpuIdle), each draw
+// step followed by one of the loader's own frames (loaderTurn), so the
+// loader's glyphs keep moving and the first frame anyone sees has nothing
 // left to do:
 //   1 every texture uploaded, one per frame
 //   2 every material's shaders compiled, a chunk of the scene per frame, plus
@@ -10,9 +13,10 @@
 //     in parallel where the driver can
 //   3 every program linked, a few per frame (a driver without parallel
 //     compiling links at first use, which would otherwise all land at once)
-//   4 the scene drawn through the glyph pass in about twenty parts with
+//   4 the scene drawn through the glyph pass in about forty parts with
 //     nothing culled, so the colour, mask and shadow passes meet every object
-//     (shadow-depth programs, texture binds, the driver's own first-draw work)
+//     (shadow-depth programs, texture binds, the driver's own first-draw work),
+//     each pass clipped to a few pixels (tiny)
 // The caller then draws a couple of ordinary frames and lifts the loader.
 // after the next frame (or 50 ms in a hidden tab, where frames stop)
 export const nextFrame = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; setTimeout(r, 0); } }; requestAnimationFrame(go); setTimeout(go, 50); });
@@ -37,6 +41,38 @@ export async function gpuIdle(renderer, cap = 400) {
   } finally { gl.deleteSync(s); }
 }
 
+// Hand the GPU to the loading screen for a frame. The loader draws in a
+// worker (js/loader-book.js) and reports each frame it draws
+// (window.__loaderFrame, js/loader.js); after a heavy step, wait until it has
+// drawn one, so its motion never waits behind two of ours in a row. Up to
+// 150 ms; nothing to wait for without the worker.
+export async function loaderTurn(cap = 150) {
+  if (window.__loaderMode !== 'book-worker' || !document.getElementById('loader')) return;
+  const f0 = window.__loaderFrame || 0, t = performance.now();
+  while ((window.__loaderFrame || 0) <= f0 && performance.now() - t < cap) await new Promise((r) => setTimeout(r, 8));
+}
+
+// Draw with every pass clipped to a few pixels (the canvas and each render
+// target it meets, shadow maps included): the programs, the driver's own
+// first-draw compiles, the texture binds and the state all happen as in a
+// real frame, but the filling of pixels, the costly part on a software GPU and
+// not free on a real one, almost doesn't. The next real frame draws every
+// target in full (the shadow map is marked for it).
+function tiny(renderer, draw) {
+  const set = renderer.setRenderTarget, saved = new Map();
+  renderer.setRenderTarget = function (rt, ...a) {
+    if (rt && rt.scissor && !saved.has(rt)) { saved.set(rt, [rt.scissor.clone(), rt.scissorTest]); rt.scissor.set(0, 0, 2, 2); rt.scissorTest = true; }
+    return set.call(this, rt, ...a);
+  };
+  const box = new THREE.Vector4(); renderer.getScissor(box); const test = renderer.getScissorTest();
+  renderer.setScissor(0, 0, 2, 2); renderer.setScissorTest(true);
+  try { draw(); } finally {
+    renderer.setRenderTarget = set;
+    for (const [rt, [sc, t]] of saved) { rt.scissor.copy(sc); rt.scissorTest = t; }
+    renderer.setScissor(box); renderer.setScissorTest(test);
+  }
+}
+
 // the glyph pass draws the scene a second time with mask materials swapped
 // in and no fog (js/ascii.js render): compile those variants as well
 export function maskVariants(renderer, scene, camera, ascii) {
@@ -58,7 +94,8 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   let tick = performance.now();
   const yieldIf = async (k) => { if (performance.now() - tick > BUDGET) { report(k); await nextFrame(); tick = performance.now(); } };
   // after a step that loads the GPU (an upload, a compile, a draw): let it drain, then a frame
-  const settle = async (k) => { report(k); await gpuIdle(renderer); await nextFrame(); tick = performance.now(); };
+  // (turn: also let the loader draw a frame first; for the draws, the heaviest steps on the GPU)
+  const settle = async (k, turn = false) => { report(k); await gpuIdle(renderer); if (turn) await loaderTurn(); await nextFrame(); tick = performance.now(); };
   scene.updateMatrixWorld(true);
   ascii.collect();
 
@@ -85,8 +122,10 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   for (const c of scene.children) { if (c.children.length > 1 && count(c) > 40) chunks.push(...c.children); else chunks.push(c); }
   for (let i = 0; i < chunks.length && !late(); i++) {
     // (compileAsync: in parallel where the driver can, KHR_parallel_shader_compile)
+    const had = renderer.info.programs.length;
     try { await renderer.compileAsync(chunks[i], camera, scene); } catch (e) { /* compiled when drawn */ }
-    await settle(0.3 + 0.2 * i / chunks.length);
+    // (a chunk that brought no new program cost nothing on the GPU: no need to wait for it)
+    if (renderer.info.programs.length > had) await settle(0.3 + 0.2 * i / chunks.length); else await yieldIf(0.3 + 0.2 * i / chunks.length);
   }
   if (!late()) {
     for (const x of extra) { try { await renderer.compileAsync(x, camera, scene); } catch (e) { /* compiled when drawn */ } await settle(0.5); }
@@ -113,21 +152,23 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
   toggled.forEach((c) => { c.visible = false; });
   try {
-    // in about twenty parts of similar size, one a frame
+    // in about forty parts of similar size, one a frame, the loader drawing between them: each
+    // part's first draws are the driver's own compiles (on a software GPU, most of a second each),
+    // so the smaller the part, the shorter the loader's wait behind it
     const sizes = toggled.map((c) => Math.max(1, count(c))), total = sizes.reduce((a, b) => a + b, 0);
     const parts = [];
     for (let i = 0, acc = 0, cur = []; i < toggled.length; i++) {
       cur.push(toggled[i]); acc += sizes[i];
-      if (acc >= total / 20 || i === toggled.length - 1) { parts.push(cur); cur = []; acc = 0; }
+      if (acc >= total / 40 || i === toggled.length - 1) { parts.push(cur); cur = []; acc = 0; }
     }
     for (let g = 0; g < parts.length && !late(); g++) {
       parts[g].forEach((c) => { c.visible = true; });
       renderer.shadowMap.needsUpdate = true;
       const d0 = performance.now();
-      try { ascii.render(renderer, target); } catch (e) { console.warn('[warm-up] draw', e); }
+      try { tiny(renderer, () => ascii.render(renderer, target)); } catch (e) { console.warn('[warm-up] draw', e); }
       log.push(['draw', parts[g].length, Math.round(performance.now() - d0)]);
       parts[g].forEach((c) => { c.visible = false; });
-      await settle(0.6 + 0.4 * (g + 1) / parts.length);   // one part a frame, each drained first
+      await settle(0.6 + 0.4 * (g + 1) / parts.length, true);   // one part a frame, each drained first, the loader drawing between
     }
   } finally {
     toggled.forEach((c) => { c.visible = true; });

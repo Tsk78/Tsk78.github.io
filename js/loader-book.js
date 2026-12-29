@@ -2,17 +2,26 @@
 // tiny glyphs (js/loader.js sets it up). A loose cloud of glowing glyphs
 // condenses into a leather book with a rune-circle emblem; the book lies back
 // and opens; then the world's own places rise out of its pages one after
-// another (points baked off the real models, tools/glyph-book/bake.mjs),
-// each dissolving into embers as a page turns and the next grows. Paper
-// lanterns rise off the pages the whole time, more of them as the load goes
-// on. When the world is ready everything lifts apart and fades into it.
+// another, each filling the frame (points baked off the real models, with
+// their normals: tools/glyph-book/bake.mjs), each dissolving into embers as a
+// page turns and the next grows. Paper lanterns rise round it the whole time,
+// some close to the eye, more of them as the load goes on. When the world is
+// ready everything lifts apart and fades into it.
+//
+// The places are lit here, per glyph: a warm key from the upper left, a violet
+// fill from the right and a gold rim at the silhouette; the glyph itself is
+// picked by how bright it is (sparse glyphs in shadow, dense ones in light).
+// Each baked point is drawn two or three times, nudged across its own
+// surface, so a place reads as a solid wall of glyphs. The light then blooms:
+// the frame is drawn into a texture, its glowing parts are blurred at a
+// quarter and an eighth of the size, and added back.
 //
 // It runs in a Web Worker on an OffscreenCanvas wherever it can, so the page's
-// own work (models parsed, textures uploaded, shaders compiled) never stops
-// it; elsewhere the same code runs on the page (self.GlyphBook). All motion
-// is worked out in the vertex shader from a handful of uniforms: a frame does
-// no allocation and uploads nothing but those. The clock is its own and
-// advances at most 1/20 s a frame, so a stall never makes it jump.
+// own work never stops it; elsewhere the same code runs on the page
+// (self.GlyphBook). All motion is worked out in the vertex shader from a
+// handful of uniforms: a frame allocates nothing and uploads only those. The
+// clock is its own and steps at most 1/15 s a frame, the camera follows on
+// springs, so a late frame never makes anything jump.
 (function () {
   'use strict';
   const IN_WORKER = typeof window === 'undefined';
@@ -21,9 +30,9 @@
 
   const VS = `
 precision highp float;
-attribute vec3 aP; attribute vec4 aQ;
+attribute vec3 aP; attribute vec4 aQ; attribute vec3 aN;
 uniform mat4 uVP; uniform vec3 uEye;
-uniform float uScale, uSceneSize, uBookSize, uT, uOpen, uStand, uSwarm, uTurn, uMound, uIn, uOut, uExit, uLant, uPass, uDup, uPx, uStill, uNG, uLift;
+uniform float uMaxPx, uScale, uSceneSize, uBookSize, uT, uOpen, uStand, uSwarm, uTurn, uMound, uIn, uOut, uExit, uLant, uPass, uDup, uPx, uStill, uNG, uLift, uSpread, uPageDim, uFore;
 uniform vec4 uAnim; uniform vec3 uAxis;
 uniform vec3 uPal[16];
 varying vec3 vC; varying float vG;
@@ -46,15 +55,17 @@ vec3 cloud(float s, float spin, out float edge) {
 }
 void main() {
   float kind = aQ.z, s = aQ.y, o = aQ.w;
-  float cls = floor(aQ.x / 32.0), br = mod(aQ.x, 32.0) / 31.0;
+  float code = mod(aQ.x, 256.0), flg = floor(aQ.x / 256.0);
+  float cls = floor(code / 32.0), br = mod(code, 32.0) / 31.0;
   vec3 p = aP;
-  vec3 col = mix(uPal[int(cls) * 2], uPal[int(cls) * 2 + 1], pow(br, kind > 6.5 ? 1.25 : 1.5));
-  float size = 1.0, emit = (cls > 4.5 && cls < 6.5) ? 1.0 : 0.0, fly = 0.0;
+  vec3 col = mix(uPal[int(cls) * 2], uPal[int(cls) * 2 + 1], pow(br, 1.5));
+  float size = 1.0, fly = 0.0, tone = br;
   float h1 = h(s, 127.1), h2 = h(s, 311.7), h3 = h(s, 74.7);
+  bool lit = false;
   if (kind < 2.5) {
     // the book: 0 the right half, 1 the cover and left pages (they swing on the spine), 2 the turning page
     // flat faces know which way they face (the cover down, the pages up), so the far side is never seen through the near one
-    vec3 nf = aP.y < -0.15 ? vec3(0.0, -1.0, 0.0) : aP.y > -0.045 ? vec3(0.0, 1.0, 0.0) : vec3(0.0);
+    vec3 nf = aN;
     if (kind > 0.5 && kind < 1.5) { p = rotZ(p, 3.14159265 * (1.0 - ease(uOpen))); nf = rotZ(nf, 3.14159265 * (1.0 - ease(uOpen))); }
     if (kind > 1.5) {
       if (uTurn <= 0.0 || uTurn >= 1.0) { hide(); return; }
@@ -67,7 +78,10 @@ void main() {
     p = rotX(p, 1.32 * st); nf = rotX(nf, 1.32 * st);
     p.y += 0.95 * st; p.z -= 0.1 * st;
     size = uBookSize;
-    if (kind < 1.5 && dot(nf, uEye - p) < 0.0) { hide(); return; }
+    if (kind < 1.5 && dot(nf, nf) > 0.5 && dot(nf, uEye - p) < 0.0) { hide(); return; }
+    // the page under a place steps back: dimmer, and its text thins out
+    if (cls < 0.5 && flg < 0.5 && uPageDim > 0.0) { col *= 1.0 - 0.55 * uPageDim; if (h(s, 23.1) < 0.7 * uPageDim) { hide(); return; } }
+    if (flg > 1.5 && uPageDim > 0.5) { hide(); return; }   // (the spine, seen through the gutter under a place)
     if (uStill < 0.5 && uSwarm < 1.0) {
       float f = clamp((uSwarm * 1.6 - o * 0.6), 0.0, 1.0);
       float edge; vec3 c = cloud(s, uT * 0.35, edge) + vec3(0.0, 0.95, 0.0);
@@ -86,30 +100,46 @@ void main() {
     p.y = mix(-0.02, p.y, g);
     p.x += 0.012 * sin(uT * 1.3 + p.z * 9.0) * step(0.02, p.y);
     size *= g;
+    col *= 0.7 - 0.35 * uPageDim;
+    if (h(s, 29.3) < 0.6 * uPageDim) { hide(); return; }
   } else if (kind < 5.5) {
     // the paper lanterns: o is the lantern's number, aP its glyph's place on it
-    if (o >= uLant + 1.0) { hide(); return; }
-    float fade = clamp(uLant - o + 1.0, 0.0, 1.0);
-    float per = 15.0 + 9.0 * h(o + 1.0, 17.3);
+    float fore = step(uFore, o);   // the last few drift up close to the eye
+    if (o >= uLant + 1.0 && fore < 0.5) { hide(); return; }
+    float fade = fore > 0.5 ? 1.0 : clamp(uLant - o + 1.0, 0.0, 1.0);
+    float per = (15.0 + 9.0 * h(o + 1.0, 17.3)) * (1.0 + 0.6 * fore);
     float ph = fract(uT / per + h(o + 1.0, 91.1));
     if (uStill > 0.5) ph = 0.12 + 0.76 * h(o + 1.0, 33.3);
-    vec2 base = (vec2(h(o + 1.0, 43.1), h(o + 1.0, 57.7)) - 0.5) * vec2(2.7, 1.7);
+    vec2 base = (vec2(h(o + 1.0, 43.1), h(o + 1.0, 57.7)) - 0.5) * vec2(3.0, 1.9);
     float y = 0.05 + ph * (3.4 + 1.4 * h(o + 1.0, 21.9));
     vec2 out2 = normalize(base + 1e-3) * ph * (0.9 + 0.8 * h(o + 1.0, 64.2));
     vec3 c = vec3(base.x + out2.x + 0.18 * sin(uT * 0.31 + o * 2.1) * ph, y + uLift * (2.0 + o * 0.05), base.y + out2.y + 0.15 * cos(uT * 0.27 + o));
+    if (fore > 0.5) {
+      // close lanterns: off to the sides, between the eye and the place, rising from below the frame
+      float sd = h(o + 1.0, 71.3) < 0.5 ? -1.0 : 1.0;
+      c = vec3(sd * (1.1 + 1.0 * h(o + 1.0, 13.9)) + 0.2 * sin(uT * 0.2 + o), -1.2 + ph * 5.2 + uLift * 2.0, 1.7 + 1.1 * h(o + 1.0, 29.1));
+    }
     float sway = 0.12 * sin(uT * 0.8 + o * 1.7);
     vec3 q = aP; q.xy = vec2(cos(sway) * q.x - sin(sway) * q.y, sin(sway) * q.x + cos(sway) * q.y);
-    p = c + q * (0.85 + 0.3 * h(o + 1.0, 11.1));
+    p = c + q * (0.85 + 0.3 * h(o + 1.0, 11.1)) * (1.0 + 0.25 * fore);
     float flick = 0.85 + 0.15 * sin(uT * 7.0 + o * 3.0) * sin(uT * 4.3 + o);
     float a = smoothstep(0.0, 0.07, ph) * (1.0 - smoothstep(0.78, 1.0, ph)) * fade * (1.0 - uExit * 0.5);
+    // the inner flame (flagged) burns white-gold; the paper glows round it
+    if (flg > 0.5) { col = vec3(1.0, 0.86, 0.55) * (0.8 + 0.25 * flick); size = 1.15; }
+    else col *= vec3(0.5, 0.36, 0.26);   // (paper glyphs pile up where they overlap: each adds a little)
     col *= a * flick;
-    emit = 1.0;
+    size *= 1.0 + 0.3 * fore;
+    if (flg < 0.5 && kind < 4.5 && uPass < 2.5) {
+      // the paper: soft dots, so the lantern reads as a glowing drum, not a box of glyphs
+      vC = col * vec3(0.11, 0.065, 0.04); vG = -1.0;
+      vec4 cq = uVP * vec4(p, 1.0);
+      gl_Position = cq; gl_PointSize = uPx * 2.6 * size / cq.w; return;
+    }
     if (kind > 4.5) {
       // the lantern's halo: one big soft dot
-      if (uPass < 1.5) { hide(); return; }
-      vC = col * vec3(1.0, 0.62, 0.3) * 0.5; vG = -1.0;
+      vC = col * vec3(1.0, 0.62, 0.3) * 0.3; vG = -1.0;
       vec4 cp = uVP * vec4(p, 1.0);
-      gl_Position = cp; gl_PointSize = uPx * 22.0 / cp.w; return;
+      gl_Position = cp; gl_PointSize = uPx * 26.0 / cp.w; return;
     }
   } else if (kind < 6.5) {
     // dust: faint glyphs drifting in a deep box, for the parallax
@@ -117,21 +147,37 @@ void main() {
     p.x += 0.25 * sin(uT * 0.05 + s * 30.0);
     col *= 1.0 - uExit;
   } else {
-    // a scene: o is when its glyph is called, bottom first
+    // a place: o is when its glyph is called, bottom first
+    lit = true;
+    vec3 n = aN;
     float am = uAnim.x;
-    if (am > 0.5 && cls > 6.5) {
-      if (am < 1.5) p = uAnim.yzw + rotAxis(p - uAnim.yzw, uAxis, uT * 0.7);
-      else {   // petals: drift down from the blossom and round again
-        float fall = mod(uT * (0.08 + 0.06 * h1) + h2 * 3.0, 1.0);
-        p.y = mix(p.y, 0.0, fall);
-        p.x += 0.35 * fall * sin(uT * 0.7 + s * 20.0) + 0.3 * fall;
-        p.z += 0.2 * fall * cos(uT * 0.5 + s * 13.0);
-        size *= 1.0 - 0.6 * fall;
-      }
+    if (am > 0.5 && cls > 6.5) { float a = uT * 0.7; p = uAnim.yzw + rotAxis(p - uAnim.yzw, uAxis, a); n = rotAxis(n, uAxis, a); }
+    float crease = step(2.0, flg), two = mod(flg, 2.0);
+    if (uDup > 0.5) {
+      // the extra copies: nudged across their own surface (along the crease, for crease glyphs)
+      vec3 t1 = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+      vec3 t2 = cross(n, t1);
+      float a = h(s + uDup * 7.13, 19.7) * 6.2832, r = uSpread * (0.45 + 0.55 * h(s + uDup * 3.1, 41.3));
+      p += (t1 * cos(a) + t2 * sin(a)) * r * (1.0 - 0.6 * crease);
+      s += uDup * 17.31; h1 = h(s, 127.1); h2 = h(s, 311.7); h3 = h(s, 74.7);
     }
     p *= uScale;
-    if (uDup > 0.5) p += (vec3(h(s, 5.1), h(s, 8.3), h(s, 2.9)) - 0.5) * 0.024;
-    size = uSceneSize;
+    size = uSceneSize * (1.0 + 0.15 * crease);
+    // light: warm key from the upper left, violet fill from the right, gold rim
+    vec3 V = normalize(uEye - p);
+    if (two > 0.5 && dot(n, V) < 0.0) n = -n;
+    float facing = dot(n, V);
+    vec3 K = normalize(vec3(-0.55, 0.78, 0.62)), F = normalize(vec3(0.85, 0.15, -0.1));
+    float key = max(dot(n, K), 0.0), fill = max(dot(n, F), 0.0);
+    float rim = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0);
+    float ao = 0.62 + 0.38 * smoothstep(0.0, 0.5, aP.y);
+    tone = clamp((0.14 + br * (0.16 + 0.9 * key)) * ao + 0.16 * crease, 0.0, 1.0);
+    if (cls > 4.5 && cls < 5.5) tone = 0.85 + 0.15 * br;
+    vec3 dark = uPal[int(cls) * 2], bright = uPal[int(cls) * 2 + 1];
+    col = mix(dark, bright, pow(tone, 1.15));
+    col += vec3(0.3, 0.2, 0.62) * fill * (1.0 - key) * 0.5;
+    col += vec3(1.0, 0.7, 0.36) * rim * (0.25 + 0.4 * br) * 0.6;
+    col *= 1.0 + 0.25 * crease;
     if (uStill < 0.5) {
       if (uIn < 1.0) {
         float f = clamp((uIn * 1.3 - o) / 0.3, 0.0, 1.0);
@@ -149,7 +195,7 @@ void main() {
         float g = clamp((uOut * 1.35 - (1.0 - o) * 0.35 - h3 * 0.15) / 0.5, 0.0, 1.0);
         if (g >= 1.0) { hide(); return; }
         // solid glyphs can't fade (they would go dark against the sky), so they thin out instead
-        if (uPass < 0.5 && h(s, 55.3) < g * 0.9) { hide(); return; }
+        if (h(s, 55.3) < g * 0.9) { hide(); return; }
         float e = g * g;
         float a = h1 * 6.2832 + e * 2.0;
         p += vec3(cos(a) * 0.5, 0.7 + 0.9 * h2, sin(a) * 0.4) * e;
@@ -158,11 +204,13 @@ void main() {
         fly = g;
       }
     }
+    // the far side of a solid is never seen (a glyph facing away, once it has landed)
+    if (fly < 0.05 && dot(n, n) > 0.5 && facing < -0.12) { hide(); return; }
   }
   if (uExit > 0.0 && (kind < 3.5 || kind > 6.5)) {
     // the world is ready: everything lifts apart towards the viewer and fades
     float e = clamp(uExit * 1.5 - h2 * 0.5, 0.0, 1.0); e = e * e;
-    if (e >= 0.98 || (uPass < 0.5 && h(s, 61.7) < e)) { hide(); return; }   // (thin out, never go dark)
+    if (e >= 0.98 || h(s, 61.7) < e) { hide(); return; }   // (thin out, never go dark)
     vec3 d = normalize(p - vec3(0.0, 0.5, 0.0) + (vec3(h1, h2, h3) - 0.5) * 0.3);
     p += (d * 1.1 + vec3(0.0, 0.6, 0.0) + (uEye - p) * 0.12) * e;
     col *= 1.0 - e;
@@ -174,28 +222,22 @@ void main() {
     if (fly > 0.05) { hide(); return; }
     vec4 cz = uVP * vec4(p + normalize(p - uEye) * 0.05, 1.0);
     vC = vec3(0.0); vG = -2.0;
-    gl_Position = cz; gl_PointSize = uPx * size * 2.3 / cz.w; return;
+    gl_Position = cz; gl_PointSize = uPx * size * 2.4 / cz.w; return;
   }
   vec4 cp = uVP * vec4(p, 1.0);
-  float lum = max(col.r, max(col.g, col.b));
-  if (uPass > 1.5) {
-    // the glow under the glyphs: every lit glyph and a share of the bright ones
-    float g = emit * step(h3, 0.45) + smoothstep(0.75, 1.0, lum) * step(h3, 0.12);
-    if (g < 0.02 || lum < 0.02) { hide(); return; }
-    vC = col * g * (emit > 0.5 ? 0.07 : 0.035); vG = -1.0;
-    gl_Position = cp; gl_PointSize = uPx * size * (emit > 0.5 ? 5.0 : 3.5) / cp.w; return;
-  }
   // a rare twinkle, and glyphs in flight flicker through the set
   if (fract(s * 913.0 + uT * 0.05) < 0.002) col = mix(col, vec3(1.0, 0.97, 0.88), 0.7);
   vC = min(col, vec3(1.0));
-  vG = floor(h(s, 17.0) * uNG);
+  // the glyph: by brightness on a lit place (the atlas runs sparse to dense), else at random
+  float lum = max(col.r, max(col.g, col.b));
+  vG = lit ? floor(clamp(lum * 0.7 + h(s, 17.0) * 0.38 - 0.04, 0.0, 0.999) * uNG) : floor(h(s, 17.0) * uNG);
   if (fly > 0.02) vG = mod(vG + floor(uT * 10.0 + h1 * 9.0), uNG);
   gl_Position = cp;
-  gl_PointSize = max(1.0, uPx * size / cp.w);
+  gl_PointSize = clamp(uPx * size / cp.w, 1.0, uMaxPx);   // (a glyph close to the eye stays a glyph, not a blot)
 }`;
   const FS = `
 precision mediump float;
-uniform sampler2D uA; uniform vec2 uGrid; uniform float uPass;
+uniform sampler2D uA; uniform vec2 uGrid;
 varying vec3 vC; varying float vG;
 void main() {
   if (vG < -1.5) { vec2 q = gl_PointCoord - 0.5; if (dot(q, q) > 0.25) discard; gl_FragColor = vec4(0.0); return; }
@@ -203,12 +245,13 @@ void main() {
     vec2 q = gl_PointCoord - 0.5; float r2 = dot(q, q) * 4.0;
     float g = exp(-r2 * 4.0) * (1.0 - r2);
     if (g < 0.003) discard;
-    gl_FragColor = vec4(vC * g, 1.0); return;
+    gl_FragColor = vec4(vC * g, 0.0); return;
   }
   vec2 cell = vec2(mod(vG, uGrid.x), floor(vG / uGrid.x));
   float a = texture2D(uA, (cell + gl_PointCoord) / uGrid).a;
   if (a < 0.25) discard;
-  gl_FragColor = vec4(vC * min(1.0, a * 1.5), 1.0);
+  float k = min(1.0, a * 1.5);
+  gl_FragColor = vec4(vC * k, 1.0);
 }`;
   // the backdrop: deep violet, a glow behind the book, a vignette, fine grain, and the progress line
   const BVS = `attribute vec2 aV; varying vec2 vU; void main() { vU = aV * 0.5 + 0.5; gl_Position = vec4(aV, 0.0, 1.0); }`;
@@ -224,66 +267,102 @@ void main() {
   vec3 c = vec3(0.018, 0.010, 0.032);
   c += vec3(0.30, 0.11, 0.55) * exp(-r * r * 4.0) * 0.55;
   c += vec3(0.16, 0.05, 0.26) * exp(-r * 2.2) * 0.3;
-  c += vec3(0.16, 0.08, 0.03) * exp(-dot(q - vec2(0.0, -0.18), q - vec2(0.0, -0.18)) * 9.0) * 0.5;
+  c += vec3(0.16, 0.08, 0.03) * exp(-dot(q - vec2(0.0, -0.18), q - vec2(0.0, -0.18)) * 9.0) * 0.4;
   vec2 v = vU - 0.5;
   c *= 1.0 - 0.75 * smoothstep(0.25, 0.85, length(v * vec2(1.0, 1.15)));
   c += (hs(px + fract(uT) * 91.0) - 0.5) * 0.012;
   // the progress line: a hairline of gold that fills, its head glowing
   float w = min(uRes.x * 0.42, 340.0 * uRes.y / max(uRes.y, 1.0) * (uRes.x > uRes.y ? 1.0 : 0.8));
   float x = px.x - (uRes.x - w) * 0.5, dy = abs(px.y - uLineY);
+  float glow = 0.0;
   if (x > -40.0 && x < w + 40.0) {
     float in1 = step(0.0, x) * step(x, w);
     float lit = step(x, w * uProg);
     float line = in1 * smoothstep(1.4, 0.3, dy);
     c += line * mix(vec3(0.12, 0.07, 0.18), vec3(1.0, 0.78, 0.42), lit);
     vec2 hd = vec2(x - w * uProg, dy);
-    c += vec3(1.0, 0.7, 0.35) * exp(-dot(hd, hd) / 60.0) * 0.6 * step(0.002, uProg);
+    float g = exp(-dot(hd, hd) / 60.0) * step(0.002, uProg);
+    c += vec3(1.0, 0.7, 0.35) * g * 0.6; glow = g;
   }
-  gl_FragColor = vec4(c * uFade, 1.0);
+  gl_FragColor = vec4(c * uFade, glow * 0.6);
+}`;
+  // bloom: the bright part down to a quarter, blurred, an eighth, blurred, added back; alpha is where a glyph covers the backdrop
+  const QVS = `attribute vec2 aV; varying vec2 vU; void main() { vU = aV * 0.5 + 0.5; gl_Position = vec4(aV, 0.0, 1.0); }`;
+  const DOWN = `
+precision mediump float;
+uniform sampler2D uS; uniform vec2 uTx; uniform float uMask;
+varying vec2 vU;
+vec3 tap(vec2 o) { vec3 c = texture2D(uS, vU + o * uTx).rgb; return c * mix(1.0, smoothstep(0.6, 1.0, max(c.r, max(c.g, c.b))), uMask); }
+void main() { gl_FragColor = vec4((tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) * 0.25, 1.0); }`;
+  const BLUR = `
+precision mediump float;
+uniform sampler2D uS; uniform vec2 uD;
+varying vec2 vU;
+void main() {
+  vec3 c = texture2D(uS, vU).rgb * 0.227;
+  c += (texture2D(uS, vU + uD * 1.385).rgb + texture2D(uS, vU - uD * 1.385).rgb) * 0.316;
+  c += (texture2D(uS, vU + uD * 3.231).rgb + texture2D(uS, vU - uD * 3.231).rgb) * 0.070;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+  const COMP = `
+precision mediump float;
+uniform sampler2D uS, uB1, uB2; uniform float uK;
+varying vec2 vU;
+void main() {
+  vec3 c = texture2D(uS, vU).rgb;
+  vec3 b = texture2D(uB1, vU).rgb * 1.1 + texture2D(uB2, vU).rgb * 1.5;
+  c += b * uK;
+  c = c / (1.0 + max(c - 1.0, 0.0) * 0.6);   // (a soft shoulder, so bright glyphs don't clip flat)
+  gl_FragColor = vec4(c, texture2D(uS, vU).a);   // (laid over the backdrop where a glyph covers it)
 }`;
 
   // [dark, bright] per class: 0 stone, 1 wood/leather, 2 foliage, 3 pale, 4 water, 5 lit, 6 rune, 7 the scene's moving part
   const PAL = [
-    [0.13, 0.08, 0.26], [1.0, 0.8, 0.5],
-    [0.16, 0.07, 0.16], [1.0, 0.62, 0.3],
-    [0.05, 0.12, 0.12], [0.62, 0.86, 0.42],
-    [0.22, 0.16, 0.3], [1.0, 0.94, 0.8],
-    [0.06, 0.1, 0.3], [0.5, 0.82, 1.0],
-    [0.85, 0.42, 0.14], [1.0, 0.86, 0.55],
+    [0.3, 0.2, 0.56], [1.0, 0.82, 0.52],
+    [0.36, 0.16, 0.36], [1.0, 0.6, 0.28],
+    [0.08, 0.3, 0.26], [0.6, 0.9, 0.42],
+    [0.38, 0.3, 0.58], [0.96, 0.86, 0.7],
+    [0.16, 0.22, 0.6], [0.5, 0.8, 1.0],
+    [0.85, 0.4, 0.12], [1.0, 0.86, 0.55],
     [0.1, 0.6, 0.55], [0.5, 1.0, 0.9],
     [0.3, 0.12, 0.2], [1.0, 0.72, 0.8],
   ];
-  const ANIM_COL = { spin: [[0.16, 0.07, 0.16], [1.0, 0.66, 0.34]], petal: [[0.35, 0.12, 0.22], [1.0, 0.76, 0.82]] };
+  const ANIM_COL = { spin: [[0.14, 0.05, 0.13], [1.0, 0.66, 0.34]] };
 
   function GlyphBook(canvas, atlas, cfg, post) {
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: true, preserveDrawingBuffer: false, powerPreference: 'low-power', desynchronized: true });
     if (!gl) throw new Error('no webgl');
     const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-    const mkProg = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; };
+    const mkProg = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.bindAttribLocation(p, 0, v === VS ? 'aP' : 'aV'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; };
     const prog = mkProg(VS, FS), bprog = mkProg(BVS, BFS);
     const U = {}, BU = {};
-    for (const n of ['uScale', 'uSceneSize', 'uBookSize', 'uVP', 'uEye', 'uT', 'uOpen', 'uStand', 'uSwarm', 'uTurn', 'uMound', 'uIn', 'uOut', 'uExit', 'uLant', 'uPass', 'uDup', 'uPx', 'uStill', 'uNG', 'uLift', 'uAnim', 'uAxis', 'uPal', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['uMaxPx', 'uScale', 'uSceneSize', 'uBookSize', 'uVP', 'uEye', 'uT', 'uOpen', 'uStand', 'uSwarm', 'uTurn', 'uMound', 'uIn', 'uOut', 'uExit', 'uLant', 'uPass', 'uDup', 'uPx', 'uStill', 'uNG', 'uLift', 'uSpread', 'uPageDim', 'uFore', 'uAnim', 'uAxis', 'uPal', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
     for (const n of ['uRes', 'uT', 'uProg', 'uFade', 'uLineY', 'uCy']) BU[n] = gl.getUniformLocation(bprog, n);
 
     const SPEED = cfg.speed || 1;   // (?bookspeed=N, for tests)
     const still = !!cfg.still, small = !!cfg.small, low = small && !!cfg.lowEnd;   // (the low tier is for older phones only)
     const R = Math.random;
     // ------------------------------------------------------------ counts
-    const NBOOK = small ? (low ? 10000 : 18000) : 26000;
-    const NMOUND = small ? 2000 : 4500;
-    const NLANT = small ? 10 : 18, NLP = small ? 70 : 120;
-    const NDUST = small ? 900 : 2500;
-    const SCAP = 9000;            // room per scene (lo + hi points)
+    const NBOOK = small ? (low ? 12000 : 20000) : 30000;
+    const NMOUND = small ? 1500 : 3500;
+    const NLANT = small ? 12 : 20, NFORE = small ? 3 : 5, NLP = small ? 110 : 170;
+    const NDUST = small ? 900 : 2200;
+    const SCAP = 13500;           // room per scene (lo + hi points)
     const MAXS = 10;
-    const ST = 7;                 // floats per point: x y z, code, seed, kind, order
+    const ST = 10;                // floats per point: x y z, code, seed, kind, order, nx ny nz
     const base = { book: 0, mound: NBOOK, lant: NBOOK + NMOUND, halo: NBOOK + NMOUND + NLANT * NLP, dust: NBOOK + NMOUND + NLANT * NLP + NLANT };
     base.scenes = base.dust + NDUST;
     const CAP = base.scenes + MAXS * SCAP;
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, CAP * ST * 4, gl.STATIC_DRAW);
-    const lP = gl.getAttribLocation(prog, 'aP'), lQ = gl.getAttribLocation(prog, 'aQ');
-    const bindPoints = () => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(lP); gl.vertexAttribPointer(lP, 3, gl.FLOAT, false, ST * 4, 0); gl.enableVertexAttribArray(lQ); gl.vertexAttribPointer(lQ, 4, gl.FLOAT, false, ST * 4, 12); };
+    const lP = gl.getAttribLocation(prog, 'aP'), lQ = gl.getAttribLocation(prog, 'aQ'), lN = gl.getAttribLocation(prog, 'aN');
+    const bindPoints = () => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.enableVertexAttribArray(lP); gl.vertexAttribPointer(lP, 3, gl.FLOAT, false, ST * 4, 0);
+      gl.enableVertexAttribArray(lQ); gl.vertexAttribPointer(lQ, 4, gl.FLOAT, false, ST * 4, 12);
+      gl.enableVertexAttribArray(lN); gl.vertexAttribPointer(lN, 3, gl.FLOAT, false, ST * 4, 28);
+    };
     const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const lV = gl.getAttribLocation(bprog, 'aV');
 
@@ -291,97 +370,148 @@ void main() {
     {
       const A = new Float32Array(NBOOK * ST);
       let i = 0;
-      const put = (x, y, z, cls, br, kind, ord) => {
+      const put = (x, y, z, cls, br, kind, ord, nx = 0, ny = 0, nz = 0, flg = 0) => {
         if (i >= NBOOK) return; const o = i * ST;
-        A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = cls * 32 + Math.round(Math.max(0, Math.min(1, br)) * 31); A[o + 4] = R() * 100; A[o + 5] = kind; A[o + 6] = ord; i++;
+        A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = flg * 256 + cls * 32 + Math.round(Math.max(0, Math.min(1, br)) * 31); A[o + 4] = R() * 100; A[o + 5] = kind; A[o + 6] = ord;
+        A[o + 7] = nx; A[o + 8] = ny; A[o + 9] = nz; i++;
       };
-      const PW = 1.55, PD = 1.05, BW = 1.62, BD = 1.1;
-      const textAt = (x, z, side) => {   // lines of tiny text on a page, with margins
+      // pages PW x 2PD on each side, the boards BW x 2BD a little bigger, the page block TH thick
+      const PW = 1.55, PD = 1.05, BW = 1.64, BD = 1.12, TH = 0.12, BT = 0.035;
+      const pageY = (u) => -0.045 * Math.exp(-u * 8) + 0.03 * Math.sin(Math.min(1, u / PW) * Math.PI) * (1 - 0.4 * u / PW);
+      const textAt = (x, z, side) => {   // lines of small glyph text on a page, in two columns of paragraphs, with margins
         const u = side * x;
-        if (u < 0.12 || u > PW - 0.12 || Math.abs(z) > PD - 0.12) return 0.68;
-        const row = Math.floor((z + PD) / 0.062), fz = (z + PD) / 0.062 - row;
+        if (u < 0.14 || u > PW - 0.12 || Math.abs(z) > PD - 0.13) return 0.7;
+        const row = Math.floor((z + PD) / 0.07), fz = (z + PD) / 0.07 - row;
+        if (row % 9 === 8) return 0.72;                                   // (a gap between paragraphs)
+        const indent = row % 9 === 0 ? 0.12 : 0;
+        if (u < 0.14 + indent && side * x > 0) return 0.72;
+        const end = row % 9 === 7 ? PW * (0.35 + 0.4 * Math.abs(Math.sin(row * 3.7))) : PW - 0.12;
+        if (u > end) return 0.72;
         const word = Math.sin(u * 23 + row * 7.1) + Math.sin(u * 51 + row * 2.3) * 0.6;
-        return fz > 0.35 && fz < 0.75 && word > -0.6 ? 0.3 : 0.72;
+        return fz > 0.3 && fz < 0.72 && word > -0.7 ? 0.28 : 0.72;
       };
-      const emblem = (u, z) => {   // the rune circle on the cover: two rings, eight runes, a star; returns brightness or -1
+      const emblem = (u, z) => {   // the rune circle on the cover: three rings, a band of runes, an eight-point star; brightness or -1
         const r = Math.hypot(u, z), a = Math.atan2(z, u);
-        if (Math.abs(r - 0.46) < 0.012 || Math.abs(r - 0.37) < 0.008) return 1;
-        if (r > 0.38 && r < 0.45) {
-          const k = Math.round(a / (TAU / 8)), da = a - k * TAU / 8, rr = r - 0.415;
-          const t = da * 0.415;
-          if ((Math.abs(t) < 0.006 && Math.abs(rr) < 0.03) || (Math.abs(t - rr * (k % 2 ? 0.8 : -0.8)) < 0.006 && Math.abs(rr) < 0.025)) return 0.95;
+        if (Math.abs(r - 0.5) < 0.012 || Math.abs(r - 0.4) < 0.008 || Math.abs(r - 0.54) < 0.006) return 1;
+        if (r > 0.41 && r < 0.49) {
+          const k = Math.round(a / (TAU / 16)), da = a - k * TAU / 16, rr = r - 0.45;
+          const t = da * 0.45;
+          if ((Math.abs(t) < 0.005 && Math.abs(rr) < 0.028) || (Math.abs(t - rr * (k % 2 ? 0.8 : -0.8)) < 0.005 && Math.abs(rr) < 0.022) || (k % 3 === 0 && Math.abs(rr + 0.012) < 0.004 && Math.abs(t) < 0.014)) return 0.95;
         }
-        const st = Math.abs(Math.cos(a * 4)) ** 6 * 0.26 + 0.06;
-        if (r < st) return 0.85 + 0.15 * (1 - r / 0.32);
-        if (Math.abs(r - 0.2) < 0.006) return 0.9;
+        const st = Math.abs(Math.cos(a * 4)) ** 8 * 0.3 + Math.abs(Math.cos(a * 4 + Math.PI / 4)) ** 10 * 0.14 + 0.05;
+        if (r < st) return 0.82 + 0.18 * (1 - r / 0.35);
+        if (Math.abs(r - 0.22) < 0.006 || Math.abs(r - 0.12) < 0.005) return 0.9;
         return -1;
       };
-      const frame = (u, z) => (Math.abs(u - BW + 0.08) < 0.008 || Math.abs(Math.abs(z) - BD + 0.08) < 0.008) && u > 0.06;
+      const frame = (u, z) => {   // two tooled frames, and a vine of small dots between them
+        const du = BW - u, dz = BD - Math.abs(z);
+        if (u < 0.12) return -1;
+        const d = Math.min(du, dz);
+        if (Math.abs(d - 0.07) < 0.007 || Math.abs(d - 0.14) < 0.005) return 0.9;
+        if (d > 0.08 && d < 0.13) { const along = du < dz ? z : u; if (Math.abs(Math.sin(along * 40)) > 0.92 && Math.abs(d - 0.105) < 0.012) return 0.75; }
+        return -1;
+      };
+      const corner = (u, z) => {   // gilt corner pieces: a quarter disc with a curl
+        const cu = BW - u, cz = BD - Math.abs(z);
+        if (cu > 0.3 || cz > 0.3) return -1;
+        const r = Math.hypot(cu, cz);
+        if (r < 0.22 && cu + cz > 0.0) { if (r > 0.2 || Math.abs(r - 0.13) < 0.008 || (cu < 0.03 || cz < 0.03)) return 0.95; return 0.55; }
+        return -1;
+      };
       const n = NBOOK;
-      const shares = [['rPage', 0.22], ['rEdge', 0.08], ['rBoard', 0.04], ['cover', 0.28], ['lPage', 0.22], ['lEdge', 0.07], ['spine', 0.03], ['turn', 0.06]];
+      const shares = [['rPage', 0.2], ['rEdge', 0.08], ['rBoard', 0.05], ['cover', 0.28], ['lPage', 0.2], ['lEdge', 0.07], ['spine', 0.05], ['turn', 0.05], ['lBoardIn', 0.02]];
       for (const [what, sh2] of shares) {
         const k = Math.round(n * sh2);
         for (let j = 0; j < k; j++) {
           const r1 = R(), r2 = R();
           if (what === 'rPage' || what === 'lPage' || what === 'turn') {
-            const side = what === 'lPage' ? -1 : 1, u = r1 * PW, z = (r2 * 2 - 1) * PD;
-            const dip = -0.035 * Math.exp(-u * 9);
-            const y = what === 'turn' ? 0.004 : dip;
-            put(side * u, y, z, 0, textAt(side * u, z, side) * (0.9 + 0.2 * R()) * (0.75 + 0.25 * Math.min(1, u * 5)), what === 'lPage' ? 1 : what === 'turn' ? 2 : 0, R() * 0.7 + 0.3 * (1 - u / PW));
-          } else if (what === 'rEdge' || what === 'lEdge') {
-            const side = what === 'lEdge' ? -1 : 1, y = -0.12 + r1 * 0.12, kind = side > 0 ? 0 : 1, stripe = 0.55 + 0.35 * (Math.sin(y * 900) > 0);
-            if (R() < 0.6) put(side * PW, y, (r2 * 2 - 1) * PD, 3, stripe * 0.8, kind, R());
-            else put(side * r2 * PW, y, (R() < 0.5 ? -1 : 1) * PD, 3, stripe * 0.7, kind, R());
-          } else if (what === 'rBoard') {
-            const y = -0.16 + R() * 0.04;
-            if (R() < 0.5) put(r1 * BW, -0.16, (r2 * 2 - 1) * BD, 4, 0.2, 0, R());
-            else put(BW, y, (r2 * 2 - 1) * BD, 4, 0.35, 0, R());
-          } else if (what === 'cover') {
-            // the left board: its outer face (y = -0.16) is the cover once it is shut
-            let u = 0.02 + r1 * (BW - 0.02), z = (r2 * 2 - 1) * BD;
-            if (R() < 0.1) { put(-BW, -0.16 + R() * 0.04, z, 4, 0.3, 1, R()); continue; }
-            // a quarter of the cover's glyphs go to the gold tooling, so its fine lines read
-            if (R() < 0.28) for (let tries = 0; tries < 40; tries++) {
-              u = 0.02 + R() * (BW - 0.02); z = (R() * 2 - 1) * BD;
-              if (emblem(u - BW / 2 - 0.02, z) >= 0 || frame(u, z)) break;
+            // two thirds of a page's glyphs sit on its lines of text (gold on a dim page), the rest are the paper
+            const side = what === 'lPage' ? -1 : 1;
+            let u = r1 * PW, z = (r2 * 2 - 1) * PD, ink = false;
+            if (R() < 0.66) for (let tries = 0; tries < 12; tries++) {
+              const row = Math.floor(R() * Math.floor((2 * PD) / 0.07));
+              const zz = -PD + (row + 0.5) * 0.07 + (R() - 0.5) * 0.014, uu = R() * PW;
+              if (textAt(side * uu, zz, side) < 0.5) { u = uu; z = zz; ink = true; break; }
             }
-            const e = emblem(u - BW / 2 - 0.02, z);
-            const corner = (u > BW - 0.2 && Math.abs(z) > BD - 0.2) && (Math.abs(u - (BW - 0.2)) < 0.01 || Math.abs(Math.abs(z) - (BD - 0.2)) < 0.01 || (u - (BW - 0.2)) + (Math.abs(z) - (BD - 0.2)) < 0.03);
-            if (e >= 0) put(-u, -0.165, z, 5, e, 1, 0.75 + 0.25 * R());
-            else if (frame(u, z) || corner) put(-u, -0.165, z, 0, 0.85 + 0.15 * R(), 1, 0.6 + 0.3 * R());
+            const y = what === 'turn' ? 0.004 : pageY(u);
+            const br = ink ? 0.78 + 0.2 * R() : 0.3 + 0.12 * R();
+            put(side * u, y, z, 0, br * (0.75 + 0.25 * Math.min(1, u * 5)), what === 'lPage' ? 1 : what === 'turn' ? 2 : 0, R() * 0.7 + 0.3 * (1 - u / PW), 0, 1, 0);
+          } else if (what === 'rEdge' || what === 'lEdge') {
+            // the page block's edges: stacked leaves, a line of glyphs per few leaves, gilt
+            const side = what === 'lEdge' ? -1 : 1, kind = side > 0 ? 0 : 1;
+            const leaf = Math.floor(r1 * 10), y = -TH + 0.006 + leaf * (TH - 0.008) / 10 + (R() - 0.5) * 0.003;
+            const br = 0.5 + 0.35 * (leaf % 2) + 0.1 * R();
+            if (R() < 0.62) put(side * (PW + 0.004), y, (r2 * 2 - 1) * PD, 0, br, kind, R(), side, 0, 0);
+            else { const zs = R() < 0.5 ? -1 : 1; put(side * r2 * PW, y, zs * (PD + 0.004), 0, br * 0.9, kind, R(), 0, 0, zs); }
+          } else if (what === 'rBoard') {
+            // the back board: its rim, gilt, and its outer face (seen when the book stands)
+            const q = R();
+            if (q < 0.55) put(r1 * BW, -TH - BT, (r2 * 2 - 1) * BD, 4, 0.3 + 0.1 * R(), 0, R(), 0, -1, 0);
+            else if (q < 0.8) put(BW, -TH - R() * BT, (r2 * 2 - 1) * BD, 0, 0.75 + 0.2 * R(), 0, R(), 1, 0, 0);
+            else { const zs = R() < 0.5 ? -1 : 1; put(r1 * BW, -TH - R() * BT, zs * BD, 0, 0.7 + 0.2 * R(), 0, R(), 0, 0, zs); }
+          } else if (what === 'lBoardIn') {
+            // the front board's rim, gilt
+            const zs = R() < 0.5 ? -1 : 1;
+            if (R() < 0.5) put(-BW, -TH - R() * BT, (r2 * 2 - 1) * BD, 0, 0.75 + 0.2 * R(), 1, R(), -1, 0, 0);
+            else put(-r1 * BW, -TH - R() * BT, zs * BD, 0, 0.7 + 0.2 * R(), 1, R(), 0, 0, zs);
+          } else if (what === 'cover') {
+            // the front board: its outer face (y = -TH - BT) is the cover once it is shut
+            let u = 0.02 + r1 * (BW - 0.02), z = (r2 * 2 - 1) * BD;
+            const cy = -TH - BT - 0.002;
+            // a third of the cover's glyphs go to the gold tooling, so its fine lines read
+            if (R() < 0.34) for (let tries = 0; tries < 50; tries++) {
+              u = 0.02 + R() * (BW - 0.02); z = (R() * 2 - 1) * BD;
+              if (emblem(u - BW / 2 - 0.02, z) >= 0 || frame(u, z) >= 0 || corner(u, z) >= 0) break;
+            }
+            const e = emblem(u - BW / 2 - 0.02, z), f = frame(u, z), c = corner(u, z);
+            if (e >= 0) put(-u, cy - 0.004, z, 5, e, 1, 0.75 + 0.25 * R(), 0, -1, 0);
+            else if (c >= 0) put(-u, cy - 0.003, z, 0, c * (0.9 + 0.1 * R()), 1, 0.6 + 0.3 * R(), 0, -1, 0, c > 0.9 ? 1 : 0);
+            else if (f >= 0) put(-u, cy - 0.002, z, 0, f * (0.9 + 0.1 * R()), 1, 0.6 + 0.3 * R(), 0, -1, 0, 1);
             else {
-              // leather: deep blue-violet with a grain and a soft sheen across it
-              const grain = 0.46 + 0.1 * Math.sin(u * 40 + Math.sin(z * 30) * 2) + 0.12 * R() + 0.12 * Math.exp(-((u - 0.5) ** 2 + (z + 0.3) ** 2) * 2);
-              put(-u, -0.16, z, 4, grain, 1, R() * 0.9);
+              // leather: deep blue-violet with a grain, a soft sheen, darker towards the edges
+              const edge = Math.min(BW - u, BD - Math.abs(z), u);
+              const grain = 0.4 + 0.1 * Math.sin(u * 40 + Math.sin(z * 30) * 2) + 0.1 * R() + 0.14 * Math.exp(-((u - 0.55) ** 2 + (z + 0.3) ** 2) * 2) - 0.12 * Math.exp(-edge * 18);
+              put(-u, cy, z, 4, grain, 1, R() * 0.9, 0, -1, 0);
             }
           } else if (what === 'spine') {
-            const a = Math.PI + r1 * Math.PI, rr = 0.1;
-            put(Math.cos(a) * rr * 0.6, -0.06 + Math.sin(a) * rr, (r2 * 2 - 1) * BD, 1, 0.2 + 0.2 * (Math.abs(Math.sin(r2 * 18)) > 0.9), 0, R());
+            // the spine: rounded leather with five raised gilt bands
+            const a = Math.PI + r1 * Math.PI, rr = (TH + BT) * 0.62, z = (r2 * 2 - 1) * BD;
+            const band = [-0.78, -0.4, 0, 0.4, 0.78].some((b) => Math.abs(z - b * BD) < 0.035);
+            const ry = -(TH + BT) / 2, bump = band ? 0.012 : 0;
+            put(Math.cos(a) * (rr + bump) * 0.7, ry + Math.sin(a) * (rr + bump), z, band ? 0 : 4, band ? 0.85 + 0.1 * R() : 0.3 + 0.1 * R(), 0, R(), Math.cos(a), Math.sin(a), 0, 2);
           }
         }
       }
-      while (i < NBOOK) put((R() * 2 - 1) * PW, 0, (R() * 2 - 1) * PD, 3, 0.6, 0, R());
+      while (i < NBOOK) { const u = R() * PW; put(u, pageY(u), (R() * 2 - 1) * PD, 0, 0.6, 0, R(), 0, 1, 0); }
       gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, base.book * ST * 4, A);
     }
     // ------------------------------------------------------------ grass, lanterns, dust
     {
       const A = new Float32Array((NMOUND + NLANT * NLP + NLANT + NDUST) * ST);
       let i = 0;
-      const put = (x, y, z, cls, br, kind, ord, seed) => { const o = i * ST; A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = cls * 32 + Math.round(Math.max(0, Math.min(1, br)) * 31); A[o + 4] = seed === undefined ? R() * 100 : seed; A[o + 5] = kind; A[o + 6] = ord; i++; };
+      const put = (x, y, z, cls, br, kind, ord, flg = 0) => { const o = i * ST; A[o] = x; A[o + 1] = y; A[o + 2] = z; A[o + 3] = flg * 256 + cls * 32 + Math.round(Math.max(0, Math.min(1, br)) * 31); A[o + 4] = R() * 100; A[o + 5] = kind; A[o + 6] = ord; i++; };
       for (let k = 0; k < NMOUND; k++) {
         const a = R() * TAU, r = Math.sqrt(R()), x = Math.cos(a) * r * 1.0, z = Math.sin(a) * r * 0.68;
         const blade = R() < 0.35 ? R() * 0.05 : 0;
-        put(x, 0.004 + 0.06 * (1 - r * r) + blade, z, 2, 0.45 + 0.4 * R() + blade * 3 + (R() < 0.04 ? 0.4 : 0), 3, 0);
+        put(x, 0.004 + 0.05 * (1 - r * r) + blade, z, 2, 0.35 + 0.35 * R() + blade * 3 + (R() < 0.04 ? 0.4 : 0), 3, 0);
       }
       for (let L = 0; L < NLANT; L++) {
         for (let k = 0; k < NLP; k++) {
-          // a paper lantern: a rounded box, glowing most at the middle and the open bottom
-          const u = R() * 2 - 1, a = R() * TAU, w = 0.075, hh = 0.1;
-          const sx = Math.cos(a), sz = Math.sin(a), m = Math.max(Math.abs(sx), Math.abs(sz));
-          const bulge = 1 + 0.18 * (1 - u * u);
-          const y = u * hh, bright = 0.45 + 0.55 * (1 - Math.abs(u)) * (0.8 + 0.2 * R());
-          if (R() < 0.12) put((R() - 0.5) * w * 1.4, -hh, (R() - 0.5) * w * 1.4, 5, 1, 4, L);
-          else put(sx / m * w * bulge, y, sz / m * w * bulge, 5, bright, 4, L);
+          // a paper lantern: a rounded drum of paper ribbed top to bottom, dark rims, a flame inside
+          const q = R(), w = 0.08, hh = 0.11;
+          if (q < 0.16) {   // the flame: a small bright teardrop low inside
+            const u = R(), a = R() * TAU, rr = 0.022 * Math.sqrt(R()) * (1 - u * 0.7);
+            put(Math.cos(a) * rr, -hh * 0.55 + u * 0.07, Math.sin(a) * rr, 5, 1, 4, L, 1);
+          } else if (q < 0.26) {   // the rims, top and bottom
+            const a = R() * TAU, top = R() < 0.5 ? 1 : -1;
+            put(Math.cos(a) * w * 0.92, top * hh, Math.sin(a) * w * 0.92, 5, 0.18, 4, L);
+          } else {
+            const u = R() * 2 - 1, a = R() * TAU;
+            const bulge = 1 + 0.22 * (1 - u * u);
+            const rib = 0.82 + 0.18 * Math.abs(Math.cos(a * 4));
+            const bright = (0.38 + 0.62 * Math.exp(-(u + 0.25) * (u + 0.25) * 2.2)) * rib * (0.85 + 0.15 * R());
+            put(Math.cos(a) * w * bulge, u * hh, Math.sin(a) * w * bulge, 5, bright, 4, L);
+          }
         }
       }
       for (let L = 0; L < NLANT; L++) put(0, 0, 0, 5, 1, 5, L);
@@ -393,16 +523,24 @@ void main() {
     }
 
     // ------------------------------------------------------------ the scene packs
-    const scenes = [];   // { id, name, n, anim, off }
+    const scenes = [];   // { id, name, n, anim, off, ext }
     const jobs = [];     // decode + upload, a slice per frame
-    let order = [], packFailed = false;
+    let order = [];
     function readPack(ab) {
       const dv = new DataView(ab);
-      if (dv.getUint32(0, true) !== 0x314b4247) throw new Error('not a scene pack');
+      if (dv.getUint32(0, true) !== 0x324b4247) throw new Error('not a scene pack');
       const jl = dv.getUint32(4, true);
       const head = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 8, jl)));
       let total = 0; for (const s of head.scenes) total += s.n;
-      return { head, pos: new Uint32Array(ab, 8 + jl, total), col: new Uint8Array(ab, 8 + jl + total * 4, total) };
+      const o = 8 + jl;
+      return { head, pos: new Uint32Array(ab, o, total), nrm: new Uint8Array(ab, o + total * 4, total), col: new Uint8Array(ab, o + total * 5, total) };
+    }
+    // the octahedral normals (16 x 16), decoded once
+    const OCT = new Float32Array(256 * 3);
+    for (let k = 0; k < 256; k++) {
+      let x = (k & 15) / 15 * 2 - 1, y = (k >> 4) / 15 * 2 - 1, z = 1 - Math.abs(x) - Math.abs(y);
+      if (z < 0) { const ox = x; x = (1 - Math.abs(y)) * Math.sign(ox || 1); y = (1 - Math.abs(ox)) * Math.sign(y || 1); }
+      const l = Math.hypot(x, y, z) || 1; OCT[k * 3] = x / l; OCT[k * 3 + 1] = y / l; OCT[k * 3 + 2] = z / l;
     }
     function queuePack(pk, hi) {
       const B = pk.head.box;
@@ -410,12 +548,8 @@ void main() {
       pk.head.scenes.forEach((s, k) => {
         if (k >= MAXS) return;
         let sc = scenes[k];
-        if (!sc) {
-          // a narrow or low place is drawn bigger, up to what the page and the frame hold
-          const e = s.ext || [1.35, 1.7, 0.95];
-          sc = scenes[k] = { id: s.id, name: s.name, n: 0, anim: s.anim || null, off: base.scenes + k * SCAP, scale: Math.max(1, Math.min(1.35, 1.6 / e[0], 1.15 / e[2], 2.2 / e[1])) };
-        }
-        const take = Math.min(s.n, SCAP - sc.n, hi ? Infinity : (low ? 3000 : s.n));
+        if (!sc) sc = scenes[k] = { id: s.id, name: s.name, n: 0, anim: s.anim || null, off: base.scenes + k * SCAP, scale: 1.1, ext: s.ext || [1.35, 1.7, 0.95] };
+        const take = Math.min(s.n, SCAP - sc.n, hi ? Infinity : (low ? 3500 : s.n));
         jobs.push({ sc, pk, B, from, count: take, done: 0 });
         from += s.n;
       });
@@ -430,16 +564,18 @@ void main() {
         post({ type: 'first', id: scenes[order[0]].id });
       }
     }
-    const scratch = new Float32Array(1500 * ST);
+    const scratch = new Float32Array(1000 * ST);
     function runJobs(budget) {
       const t0 = performance.now();
       while (jobs.length && performance.now() - t0 < budget) {
-        const j = jobs[0], n = Math.min(1500, j.count - j.done), B = j.B;
+        const j = jobs[0], n = Math.min(1000, j.count - j.done), B = j.B;
         for (let k = 0; k < n; k++) {
-          const src = j.from + j.done + k, v = j.pk.pos[src], c = j.pk.col[src], o = k * ST;
+          const src = j.from + j.done + k, v = j.pk.pos[src], c = j.pk.col[src], nb = j.pk.nrm[src] * 3, o = k * ST;
           const x = B[0] + (v & 1023) / 1023 * (B[3] - B[0]), y = B[1] + ((v >>> 10) & 1023) / 1023 * (B[4] - B[1]), z = B[2] + ((v >>> 20) & 1023) / 1023 * (B[5] - B[2]);
-          scratch[o] = x; scratch[o + 1] = y; scratch[o + 2] = z; scratch[o + 3] = c; scratch[o + 4] = R() * 100; scratch[o + 5] = 7;
+          const flg = (v >>> 30) & 3;
+          scratch[o] = x; scratch[o + 1] = y; scratch[o + 2] = z; scratch[o + 3] = flg * 256 + c; scratch[o + 4] = R() * 100; scratch[o + 5] = 7;
           scratch[o + 6] = Math.min(0.999, y / 1.9 * 0.72 + R() * 0.26);
+          scratch[o + 7] = OCT[nb]; scratch[o + 8] = OCT[nb + 1]; scratch[o + 9] = OCT[nb + 2];
         }
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferSubData(gl.ARRAY_BUFFER, (j.sc.off + j.sc.n) * ST * 4, scratch.subarray(0, n * ST));
@@ -451,7 +587,7 @@ void main() {
     fetch(packUrl('lo')).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((ab) => {
       queuePack(readPack(ab), false);
       if (!small) return fetch(packUrl('hi')).then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab2) => { if (ab2) queuePack(readPack(ab2), true); });
-    }).catch((e) => { packFailed = true; post({ type: 'log', msg: 'scene pack: ' + e }); });
+    }).catch((e) => { post({ type: 'log', msg: 'scene pack: ' + e }); });
 
     // ------------------------------------------------------------ the atlas
     const tex = gl.createTexture();
@@ -463,9 +599,80 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.useProgram(prog);
     gl.uniform1i(U.uA, 0); gl.uniform2f(U.uGrid, cfg.grid[0], cfg.grid[1]); gl.uniform1f(U.uNG, cfg.ng);
-    gl.uniform1f(U.uStill, still ? 1 : 0); gl.uniform1f(U.uSceneSize, small ? 1.3 : 1.1); gl.uniform1f(U.uBookSize, small ? 1.4 : 1.2);
+    gl.uniform1f(U.uStill, still ? 1 : 0); gl.uniform1f(U.uBookSize, small ? 1.4 : 1.2);
+    gl.uniform1f(U.uFore, NLANT - NFORE);
     const palF = new Float32Array(48); PAL.forEach((c, k) => palF.set(c, k * 3));
     gl.uniform3fv(U.uPal, palF);
+
+    // ------------------------------------------------------------ bloom
+    // the frame goes to a texture (with depth) over black; its alpha says where a glyph covers the backdrop
+    let bloomOn = !low && !cfg.noBloom;
+    const fx = {};
+    if (bloomOn) {
+      try {
+        fx.down = mkProg(QVS, DOWN); fx.blur = mkProg(QVS, BLUR); fx.comp = mkProg(QVS, COMP);
+        fx.u = {};
+        for (const [p, names] of [[fx.down, ['uS', 'uTx', 'uMask']], [fx.blur, ['uS', 'uD']], [fx.comp, ['uS', 'uB1', 'uB2', 'uK']]]) for (const nm of names) fx.u[nm + (p === fx.down ? 'd' : p === fx.blur ? 'b' : 'c')] = gl.getUniformLocation(p, nm);
+        fx.lV = [gl.getAttribLocation(fx.down, 'aV'), gl.getAttribLocation(fx.blur, 'aV'), gl.getAttribLocation(fx.comp, 'aV')];
+        const mkTex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+        fx.t = [mkTex(), mkTex(), mkTex(), mkTex(), mkTex()];   // the frame, quarter a/b, eighth a/b
+        fx.f = fx.t.map(() => gl.createFramebuffer());
+        fx.depth = gl.createRenderbuffer();
+      } catch (e) { bloomOn = false; post({ type: 'log', msg: 'no bloom: ' + e }); }
+    }
+    function sizeBloom() {
+      if (!bloomOn) return;
+      const w = canvas.width, h = canvas.height;
+      fx.sz = [[w, h], [Math.max(1, w >> 2), Math.max(1, h >> 2)], [Math.max(1, w >> 2), Math.max(1, h >> 2)], [Math.max(1, w >> 3), Math.max(1, h >> 3)], [Math.max(1, w >> 3), Math.max(1, h >> 3)]];
+      fx.t.forEach((t, k) => {
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fx.sz[k][0], fx.sz[k][1], 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fx.f[k]);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        if (k === 0) {
+          gl.bindRenderbuffer(gl.RENDERBUFFER, fx.depth);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, fx.depth);
+        }
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { bloomOn = false; post({ type: 'log', msg: 'no bloom: framebuffer incomplete' }); }
+      });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    function fsq(progIdx) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      const l = fx.lV[progIdx]; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    function runBloom(k) {
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(false);
+      gl.disableVertexAttribArray(lQ); gl.disableVertexAttribArray(lN);
+      gl.activeTexture(gl.TEXTURE0);
+      // down to a quarter, keeping only what glows
+      gl.useProgram(fx.down); gl.uniform1i(fx.u.uSd, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fx.f[1]); gl.viewport(0, 0, fx.sz[1][0], fx.sz[1][1]);
+      gl.bindTexture(gl.TEXTURE_2D, fx.t[0]); gl.uniform2f(fx.u.uTxd, 1 / fx.sz[0][0], 1 / fx.sz[0][1]); gl.uniform1f(fx.u.uMaskd, 1); fsq(0);
+      // blur it (across, then down)
+      gl.useProgram(fx.blur); gl.uniform1i(fx.u.uSb, 0);
+      const blur = (src, dst, lvl, dx, dy) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fx.f[dst]); gl.viewport(0, 0, fx.sz[lvl][0], fx.sz[lvl][1]); gl.bindTexture(gl.TEXTURE_2D, fx.t[src]); gl.uniform2f(fx.u.uDb, dx / fx.sz[lvl][0], dy / fx.sz[lvl][1]); fsq(1); };
+      blur(1, 2, 1, 1, 0); blur(2, 1, 1, 0, 1);
+      // an eighth, from the blurred quarter, blurred: the wide halo
+      gl.useProgram(fx.down);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fx.f[3]); gl.viewport(0, 0, fx.sz[3][0], fx.sz[3][1]);
+      gl.bindTexture(gl.TEXTURE_2D, fx.t[1]); gl.uniform2f(fx.u.uTxd, 0.5 / fx.sz[1][0], 0.5 / fx.sz[1][1]); gl.uniform1f(fx.u.uMaskd, 0); fsq(0);
+      gl.useProgram(fx.blur);
+      blur(3, 4, 3, 1.3, 0); blur(4, 3, 3, 0, 1.3);
+      // back onto the canvas: the frame plus both glows
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+      backdrop();
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(fx.comp); gl.uniform1i(fx.u.uSc, 0); gl.uniform1i(fx.u.uB1c, 1); gl.uniform1i(fx.u.uB2c, 2); gl.uniform1f(fx.u.uKc, k);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fx.t[1]);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, fx.t[3]);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fx.t[0]);
+      fsq(2);
+      gl.disable(gl.BLEND);
+      for (const l of fx.lV) gl.disableVertexAttribArray(l);
+    }
 
     // ------------------------------------------------------------ view
     let W = cfg.w, H = cfg.h, dpr = cfg.dpr, drawnKey = -2;
@@ -478,10 +685,11 @@ void main() {
       aspect = W / H;
       fovY = aspect < 1 ? 0.9 : 0.68;
       // the glyph's world size: tiny, for a fine grain (a little bigger on phones, which draw fewer)
-      const glyph = small ? 0.03 : 0.025;
+      const glyph = small ? 0.034 : 0.03;
       pxScale = glyph * canvas.height / 2 / Math.tan(fovY / 2);
       lineY = (cfg.lineFromBottom || 64) * dpr;
       drawnKey = -1;
+      sizeBloom();
     }
     function perspective(out, fy, a, n, f) {
       const t = 1 / Math.tan(fy / 2);
@@ -505,12 +713,12 @@ void main() {
     // ------------------------------------------------------------ the story
     // intro (own clock): the cloud condenses into the shut book, holds, then the book lies back and opens
     const T_COND = 3.0, T_HOLD = 1.0, T_OPEN = 2.4;
-    const T_IN = 2.8, T_SHOW = 5.2, T_OUT = 1.9, T_TURN = 1.5;
-    let clock = 0, pval = 0, progShown = 0, lantShown = 2, msgSince = 0, lastP = 0;
+    const T_IN = 3.0, T_SHOW = 5.4, T_OUT = 2.0, T_TURN = 1.6;
+    let clock = cfg.at || 0, pval = 0, progShown = 0, lantShown = 2, msgSince = 0;
     // the exit runs on its own clock, which moves only while the page answers (a heartbeat each 100 ms):
     // the page fades #loader on the world's frames (js/reveal.js), so if it stalls the two wait together
-    let done = false, doneAt = 0, exitMs = 0, lastHb = 0, exitK = 0;
-    let cur = -1, curAt = 0, prev = -1, prevAt = 0, turnAt = -10, idx = 0;
+    let done = false, exitMs = 0, lastHb = 0, exitK = 0;
+    let cur = -1, curAt = 0, prev = -1, prevAt = 0, turnAt = -10, idx = 0, pageDim = 0;
     let ptrX = 0, ptrY = 0, ptrSX = 0, ptrSY = 0;
     const S = { open: 0, stand: 1, swarm: 0, mound: 0 };
     const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
@@ -531,27 +739,22 @@ void main() {
       if (d.type === 'p') { if (d.p > pval) { pval = d.p; msgSince = clock; } }
       else if (d.type === 'size') resize(d.w, d.h, d.dpr);
       else if (d.type === 'ptr') { ptrX = d.x; ptrY = d.y; }
-      else if (d.type === 'done') { if (!done) { done = true; doneAt = clock; lastHb = performance.now(); pval = 1; } }
+      else if (d.type === 'done') { if (!done) { done = true; lastHb = performance.now(); pval = 1; } }
       else if (d.type === 'hb') lastHb = performance.now();
       else if (d.type === 'stop') { alive = false; }
     }
 
     // ------------------------------------------------------------ the frame
-    let last = performance.now(), lastDraw = 0;
-    const stats = { frames: 0, maxGap: 0, over50: 0, over33: 0, start: performance.now(), sum: 0, long: [] };
+    let lastDraw = 0;
+    const stats = { frames: 0, maxGap: 0, over50: 0, over33: 0, sum: 0, long: [] };
     let lastStat = performance.now(), step30 = small, lateRun = 0;
     // when frames run slow (the page is busy on the same GPU) the loader does less, rather than stutter:
-    // tier 1 draws each place once instead of twice, tier 2 also steps down to a steady 20 fps
-    let tier = 0, winSum = 0, winN = 0, tierAt = 0;
-    function drawRange(first, count) {
-      if (count <= 0) return;
-      gl.drawArrays(gl.POINTS, first, count);
-    }
+    // tier 1 steps down to a steady 20 fps, tier 2 also draws each place with one copy fewer
+    let tier = cfg.tier != null ? cfg.tier : 0, winSum = 0, winN = 0, tierAt = 0;   // (?booktier=N pins it, for tests)
     function sceneUniforms(sc, inK, outK) {
       gl.uniform1f(U.uIn, inK); gl.uniform1f(U.uOut, outK); gl.uniform1f(U.uScale, sc.scale);
       const a = sc.anim;
       if (a && a.type === 'spin') { gl.uniform4f(U.uAnim, 1, a.c[0], a.c[1], a.c[2]); const l = Math.hypot(a.axis[0], a.axis[1], a.axis[2]) || 1; gl.uniform3f(U.uAxis, a.axis[0] / l, a.axis[1] / l, a.axis[2] / l); }
-      else if (a && a.type === 'petal') gl.uniform4f(U.uAnim, 2, 0, 0, 0);
       else gl.uniform4f(U.uAnim, 0, 0, 0, 0);
     }
     const animPal = new Float32Array(6);
@@ -559,30 +762,46 @@ void main() {
     function frame(now) {
       if (!alive) { const ext = gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); return; }
       raf(frame);
-      const gap = now - last;
-      if ((tier > 1 && now - lastDraw < 47) || (step30 && now - lastDraw < 30)) return;   // phones: a steady 30 fps
-      last = now;
+      if ((tier > 0 && now - lastDraw < 47) || (step30 && now - lastDraw < 30)) return;   // phones: a steady 30 fps
       if (lastDraw) {
         const g = now - lastDraw;
         stats.frames++; stats.sum += g; if (g > stats.maxGap) stats.maxGap = g; if (g > 50) stats.over50++; if (g > 34) stats.over33++;
-        if (g > 400 && stats.long.length < 300) stats.long.push([Math.round(performance.timeOrigin + now - g), Math.round(g)]);   // (long gaps, for the tests)
+        if (g > 100 && stats.long.length < 600) stats.long.push([Math.round(performance.timeOrigin + now - g), Math.round(g)]);   // (long gaps, for the tests)
         // a desktop that can't hold 60 drops to a steady 30
         if (!step30) { lateRun = g > 24 ? lateRun + 1 : Math.max(0, lateRun - 0.25); if (lateRun > 20) step30 = true; }
         winSum += Math.min(g, 400); winN++;
-        if (winSum > 1500) { if (tier < 2 && winSum / winN > (tier ? 60 : 48) && now - tierAt > 2000) { tier++; tierAt = now; } winSum = 0; winN = 0; }
+        if (winSum > 1500) { if (tier < 2 && cfg.tier == null && winSum / winN > (tier ? 60 : 48) && now - tierAt > 2000) { tier++; tierAt = now; } winSum = 0; winN = 0; }
       }
       const rdt = lastDraw ? (now - lastDraw) / 1000 : 1 / 60;
       rdtMs = rdt * 1000;
       lastDraw = now;
-      const dt = Math.max(0, Math.min(rdt, 0.05)) * SPEED;
+      // the clock: real time, but a late frame moves it on by at most 1/15 s, so motion slows through a hitch instead of jumping
+      const dt = Math.max(0, Math.min(rdt, 1 / 15)) * SPEED;
       clock += dt;
-      if (now - lastStat > 1000) { lastStat = now; post({ type: 'stats', frames: stats.frames, maxGap: Math.round(stats.maxGap), over50: stats.over50, over33: stats.over33, fps: Math.round(1000 * stats.frames / Math.max(1, stats.sum)), mode: tier > 1 ? 20 : step30 ? 30 : 60, tier, glyphs: drawnGlyphs, long: stats.long, clock: +clock.toFixed(2), scene: cur, exitK }); }
-      if (jobs.length) runJobs(small ? 3 : 4);
+      if (now - lastStat > 1000) { lastStat = now; post({ type: 'stats', frames: stats.frames, maxGap: Math.round(stats.maxGap), over50: stats.over50, over33: stats.over33, fps: Math.round(1000 * stats.frames / Math.max(1, stats.sum)), mode: tier > 0 ? 20 : step30 ? 30 : 60, tier, glyphs: drawnGlyphs, long: stats.long, clock: +clock.toFixed(2), scene: cur, exitK, bloom: bloomOn }); }
+      if (jobs.length) runJobs(small ? 2.5 : 3.5);
       update(dt);
       if (still) { const key = Math.round(progShown * 16) + W * 7 + H + (cur >= 0 ? 1000 : 0) + (done ? 5000 : 0); if (key === drawnKey) return; drawnKey = key; }
       draw();
+      post({ type: 'f', n: stats.frames });
     }
-    let camD = 5, camYaw = 0, camEl = 0.4, tx = 0, ty = 0.8, rdtMs = 16;
+    // the camera follows its marks on critically damped springs: it never jumps, and never stops dead
+    const cam = { d: 0, dv: 0, ty: 0, tyv: 0, el: 0, elv: 0, init: false };
+    const damp = (k, target, time, dt) => {
+      const o = 2 / time, x = o * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const ch = cam[k] - target, tmp = (cam[k + 'v'] + o * ch) * dt;
+      cam[k + 'v'] = (cam[k + 'v'] - o * tmp) * e;
+      cam[k] = target + (ch + tmp) * e;
+    };
+    // where to stand for a place: its height about three quarters of the frame (its width, on a narrow screen)
+    function framing(sc) {
+      const e = sc.ext, s = sc.scale, th = Math.tan(fovY / 2);
+      const hh = e[1] * s, hw = e[0] * s, hd = e[2] * s;
+      const dH = hh / (aspect < 1 ? 0.6 : 0.76) / 2 / th;
+      const dW = hw / (aspect < 1 ? 0.95 : 0.82) / (th * aspect);
+      return [Math.max(dH, dW, 2.2) + hd * 0.7, hh * (aspect < 1 ? 0.5 : 0.47)];
+    }
+    let rdtMs = 16, hold = !!cfg.hold;
     function update(dt) {
       const t = clock;
       // progress shown: eases up to the real one, and creeps a little while a step runs long
@@ -590,11 +809,11 @@ void main() {
       const target = done ? 1 : Math.min(0.995, pval + creep * (1 - pval));
       progShown += (Math.max(progShown, target) - progShown) * (1 - Math.exp(-dt * 2.5));
       if (still) progShown = done ? 1 : Math.floor(pval * 8) / 8;
-      lantShown += ((2 + progShown * (NLANT - 2)) - lantShown) * (1 - Math.exp(-dt * 0.8));
+      lantShown += ((3 + progShown * (NLANT - NFORE - 3)) - lantShown) * (1 - Math.exp(-dt * 0.8));
       if (still) {
         S.swarm = 1; S.stand = 0; S.open = 1; S.mound = 1;
         if (cur < 0 && order.length && scenes[order[0]] && scenes[order[0]].n > 500 && !jobs.length) { cur = order[0]; post({ type: 'scene', name: scenes[cur].name }); }
-        lantShown = NLANT * (0.3 + 0.7 * progShown);
+        lantShown = (NLANT - NFORE) * (0.3 + 0.7 * progShown);
       } else {
         S.swarm = Math.min(1, t / T_COND);
         const to = (t - T_COND - T_HOLD) / T_OPEN;
@@ -604,47 +823,59 @@ void main() {
         // the chain: the first place rises once the book lies open, then each holds a while
         if (to > 0.85) {
           if (cur < 0) nextScene();
-          else if (!done && order.length > 1 && t - curAt > T_IN + T_SHOW && scenes[order[idx % order.length]] && scenes[order[idx % order.length]].n >= 500) nextScene();
+          else if (!done && !hold && order.length > 1 && t - curAt > T_IN + T_SHOW && scenes[order[idx % order.length]] && scenes[order[idx % order.length]].n >= 500) nextScene();
         }
         S.mound = cur >= 0 ? Math.min(1, (t - curAt) / 2.2 + (idx > 1 ? 1 : 0)) : 0;
       }
-      // the camera: slow drift round the book; low and close on the shut book, higher once it opens
+      pageDim += ((cur >= 0 ? 1 : 0) - pageDim) * (1 - Math.exp(-dt * 0.8));
+      // the camera: low and close on the shut book, back and higher once it opens, then on each place in turn
       const o = still ? 1 : ease((t - T_COND - T_HOLD) / T_OPEN);
       ptrSX += (ptrX - ptrSX) * (1 - Math.exp(-dt * 2)); ptrSY += (ptrY - ptrSY) * (1 - Math.exp(-dt * 2));
       // (a phone fits the open book's width, edge to edge; a wide screen its height)
       const fit = aspect < 1 ? 1.62 / (Math.tan(fovY / 2) * aspect) : 1.9 / Math.tan(fovY / 2) / Math.min(1.25, aspect * 0.75);
       const dOpen = Math.max(fit, aspect < 1 ? 5.6 : 5.0), dShut = dOpen * (aspect < 1 ? 0.72 : 0.82);
       const intro = still ? 1 : ease(t / (T_COND + 0.5));
-      let d = (dShut + (dOpen - dShut) * o) * (1.25 - 0.25 * intro) * (1 + (still ? 0 : 0.025 * Math.sin(t * 0.09)));
-      camYaw = still ? 0.2 : (0.34 * (1 - o) + 0.22 * Math.sin(t * 0.055 + 0.6)) + ptrSX * 0.08;
-      camEl = (still ? 0.5 : 0.12 + 0.38 * o + 0.04 * Math.sin(t * 0.07)) - ptrSY * 0.05;
-      tx = 0; ty = 0.95 * (1 - o) + (aspect < 1 ? 1.25 : 0.72) * o;
+      let dT = (dShut + (dOpen - dShut) * o) * (1.25 - 0.25 * intro);
+      let tyT = 0.95 * (1 - o) + (aspect < 1 ? 1.25 : 0.72) * o;
+      let elT = still ? 0.5 : 0.12 + 0.38 * o;
+      const sc = cur >= 0 ? scenes[cur] : null;
+      if (sc && (still || t - curAt > -T_OUT * 0.5)) { const f = framing(sc); dT = f[0]; tyT = f[1]; elT = 0.2; }
+      if (!cam.init || still) { cam.d = dT; cam.ty = tyT; cam.el = elT; cam.init = true; }
+      const slow = sc ? 2.2 : 0.5;   // (it follows the intro closely, and glides between places)
+      damp('d', dT, slow, dt); damp('ty', tyT, slow, dt); damp('el', elT, slow, dt);
+      let d = cam.d * (1 + (still ? 0 : 0.03 * Math.sin(t * 0.09)));
+      const camYaw = still ? 0.2 : (0.34 * (1 - o) + 0.24 * Math.sin(t * 0.055 + 0.6)) + ptrSX * 0.08;
+      let camEl = cam.el + (still ? 0 : 0.04 * Math.sin(t * 0.07)) - ptrSY * 0.05;
+      let ty = cam.ty;
       if (done) {
         if (performance.now() - lastHb < 350) exitMs += Math.min(100, rdtMs);
         exitK = still ? 1 : Math.max(0, Math.min(1, (exitMs - 250) / 1900));
         const e = ease(exitK);
         d *= 1 - 0.28 * e; ty += 0.25 * e; camEl -= 0.05 * e;
       }
-      eye[0] = tx + Math.sin(camYaw) * Math.cos(camEl) * d; eye[1] = ty + Math.sin(camEl) * d; eye[2] = Math.cos(camYaw) * Math.cos(camEl) * d;
-      lookAt(V, eye[0], eye[1], eye[2], tx, ty, 0);
-      perspective(P, fovY, aspect, 0.4, 60);
+      eye[0] = Math.sin(camYaw) * Math.cos(camEl) * d; eye[1] = ty + Math.sin(camEl) * d; eye[2] = Math.cos(camYaw) * Math.cos(camEl) * d;
+      lookAt(V, eye[0], eye[1], eye[2], 0, ty, 0);
+      perspective(P, fovY, aspect, 0.3, 60);
       mul(VP, P, V);
     }
-    let drawnGlyphs = 0;
-    const PASSES = still ? [0, 2, 1] : [3, 0, 2, 1];
-    function draw() {
-      const t = clock;
-      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
-      gl.clearColor(0, 0, 0, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      // the backdrop
+    // the backdrop (with bloom on, drawn on the canvas under the frame, so the glow takes only the glyphs' own light)
+    function backdrop() {
       gl.useProgram(bprog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.disableVertexAttribArray(lP); gl.disableVertexAttribArray(lQ);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.disableVertexAttribArray(lQ); gl.disableVertexAttribArray(lN);
       gl.enableVertexAttribArray(lV); gl.vertexAttribPointer(lV, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform2f(BU.uRes, canvas.width, canvas.height); gl.uniform1f(BU.uT, t); gl.uniform1f(BU.uProg, progShown);
+      gl.uniform2f(BU.uRes, canvas.width, canvas.height); gl.uniform1f(BU.uT, clock); gl.uniform1f(BU.uProg, progShown);
       gl.uniform1f(BU.uFade, 1 - 0.35 * ease(exitK)); gl.uniform1f(BU.uLineY, lineY); gl.uniform1f(BU.uCy, aspect < 1 ? 0.55 : 0.52);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disableVertexAttribArray(lV);
+    }
+    let drawnGlyphs = 0;
+    function draw() {
+      const t = clock;
+      const fb = bloomOn ? fx.f[0] : null;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (!fb) backdrop();
       // the points
       gl.useProgram(prog); bindPoints();
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -653,6 +884,7 @@ void main() {
       gl.uniform1f(U.uOpen, S.open); gl.uniform1f(U.uStand, S.stand); gl.uniform1f(U.uSwarm, S.swarm); gl.uniform1f(U.uMound, S.mound);
       gl.uniform1f(U.uTurn, still ? 0 : (t - turnAt) / T_TURN); gl.uniform1f(U.uExit, ease(exitK) * (still ? 0 : 1));
       gl.uniform1f(U.uLant, lantShown); gl.uniform1f(U.uLift, done && !still ? Math.pow(Math.max(0, exitK), 2) : 0);
+      gl.uniform1f(U.uPageDim, pageDim);
       // which places are up: the one going and the one coming
       const live = [];
       if (cur >= 0 && scenes[cur]) {
@@ -661,27 +893,33 @@ void main() {
         live.push([scenes[cur], inK, 0]);
       }
       if (!still && prev >= 0 && scenes[prev] && t - prevAt < T_OUT + 0.1) live.push([scenes[prev], 1, Math.min(1, (t - prevAt) / T_OUT)]);
-      const dups = low || tier > 0 ? 1 : 2;
+      // copies of each place's glyphs: three on a desktop, four on a phone (it has fewer points), one fewer when frames run slow
+      const dups = Math.max(1, (low ? 3 : small ? 4 : 3) - (tier > 1 ? 1 : 0));
+      const spread = small ? 0.021 : 0.017;
+      gl.uniform1f(U.uSceneSize, 1.0); gl.uniform1f(U.uMaxPx, 9 * dpr);
       let n = 0;
-      for (const pass of PASSES) {
-        // 3 depth splats (no colour), 0 the solid glyphs (depth-tested), 2 their glow (added light); 1 the lanterns and dust
+      // 3 depth splats (no colour), 0 the solid glyphs (depth-tested); 1 the lanterns and dust (added light)
+      for (const pass of [3, 0, 1]) {
         if (pass === 3) { gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); gl.colorMask(false, false, false, false); }
         else if (pass === 0) { gl.colorMask(true, true, true, true); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.BLEND); }
-        else { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); }
+        else { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false); }   // (light added; the coverage in alpha kept)
         gl.uniform1f(U.uPass, pass);
         gl.uniform1f(U.uDup, 0); gl.uniform1f(U.uIn, 1); gl.uniform1f(U.uOut, 0); gl.uniform4f(U.uAnim, 0, 0, 0, 0);
-        if (pass !== 1) { drawRange(base.book, NBOOK + NMOUND); n += NBOOK + NMOUND; }
-        if (pass === 1) { drawRange(base.lant, NLANT * NLP + NLANT + NDUST); n += NLANT * NLP + NDUST; }
-        if (pass === 2) drawRange(base.halo, NLANT);
-        if (pass === 1) continue;
+        // (the book needs no splats: its faces know which way they face, and the pages are flat)
+        if (pass === 0) { gl.drawArrays(gl.POINTS, base.book, NBOOK + NMOUND); n += NBOOK + NMOUND; }
+        else if (pass === 1) { gl.drawArrays(gl.POINTS, base.lant, NLANT * NLP + NLANT + NDUST); n += NLANT * NLP + NLANT + NDUST; continue; }
+        gl.uniform1f(U.uSpread, spread);
         for (const [sc, inK, outK] of live) {
+          if (!sc.n) continue;
           sceneUniforms(sc, inK, outK);
           if (sc.anim && palLoc14) { const c = ANIM_COL[sc.anim.type]; if (c) { animPal.set(c[0], 0); animPal.set(c[1], 3); gl.uniform3fv(palLoc14, animPal); } }
-          for (let k = 0; k < (pass === 2 || pass === 3 ? 1 : dups); k++) { gl.uniform1f(U.uDup, k); drawRange(sc.off, sc.n); n += sc.n; }
+          // (the place going, already thinning out, gets one copy)
+          for (let k = 0; k < (pass === 3 || outK > 0 ? 1 : dups); k++) { gl.uniform1f(U.uDup, k); gl.drawArrays(gl.POINTS, sc.off, sc.n); n += sc.n; }
         }
         if (live.length) gl.uniform3fv(U.uPal, palF);
       }
       gl.colorMask(true, true, true, true);
+      if (fb) runBloom(1 - 0.5 * ease(exitK));
       drawnGlyphs = n;
     }
     raf(frame);

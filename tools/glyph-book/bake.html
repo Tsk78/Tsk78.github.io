@@ -33,9 +33,10 @@ function hsl(r, g, b) {
   return [(h * 60 + 360) % 360, s, l];
 }
 // class: 0 stone 1 wood 2 foliage 3 pale 4 water 5 ember (lit) 6 rune 7 animated part
-function classify(r, g, b, mat) {
+function classify(r, g, b, mat, emis) {
   const name = (mat && mat.name || '').toLowerCase();
-  const em = mat && mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) * (mat.emissiveIntensity || 1) > 0.3;
+  // lit: an emissive material, or (with an emissive map) where the map glows
+  const em = emis != null ? emis > 0.35 : mat && mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) * (mat.emissiveIntensity || 1) > 0.3;
   if (em || /glow|flame|lamp|window|coal|ember/.test(name)) return 5;
   const [h, s, l] = hsl(r, g, b);
   if (s > 0.18 && h > 65 && h < 170 && l > 0.06) return 2;
@@ -69,7 +70,7 @@ function tris(root, filter) {
         const area = n.length() / 2;
         if (area < 1e-9) continue;
         n.normalize();
-        out.push({ A, B, C, n, area, mat, mesh: o, uv: uv ? [uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b), uv.getX(c), uv.getY(c)] : null,
+        out.push({ A, B, C, n, area, mat, mesh: o, two: !!(mat && mat.side === THREE.DoubleSide), uv: uv ? [uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b), uv.getX(c), uv.getY(c)] : null,
           vc: col ? [col.getX(a), col.getY(a), col.getZ(a)] : null });
       }
     }
@@ -77,42 +78,172 @@ function tris(root, filter) {
   return out;
 }
 
-function sampleTris(T, n, tag) {
-  let tot = 0; const cum = T.map((t) => (tot += t.area));
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    const r = rnd() * tot; let lo = 0, hi = cum.length - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < r) lo = m + 1; else hi = m; }
-    const t = T[lo];
-    let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
-    const w = 1 - u - v;
-    const p = t.A.clone().multiplyScalar(w).addScaledVector(t.B, u).addScaledVector(t.C, v);
-    let r0 = 0.75, g0 = 0.7, b0 = 0.6;
-    const m = t.mat;
-    if (m && m.color) { r0 = m.color.r; g0 = m.color.g; b0 = m.color.b; }
-    if (t.vc) { r0 *= t.vc[0]; g0 *= t.vc[1]; b0 *= t.vc[2]; }
-    const px = m && m.map && t.uv ? pixels(m.map) : null;
-    if (px) {
-      let U = t.uv[0] * w + t.uv[2] * u + t.uv[4] * v, V = t.uv[1] * w + t.uv[3] * u + t.uv[5] * v;
-      U -= Math.floor(U); V -= Math.floor(V);
-      const o = ((V * px.h | 0) * px.w + (U * px.w | 0)) * 4;
-      r0 *= px.d[o] / 255; g0 *= px.d[o + 1] / 255; b0 *= px.d[o + 2] / 255;
-    }
-    let cls = classify(r0, g0, b0, m);
-    const lum = 0.3 * r0 + 0.55 * g0 + 0.15 * b0;
-    const nn = t.n, dif = Math.abs(nn.dot(L)) * (nn.dot(L) < 0 ? 0.45 : 1);
-    const shade = 0.3 + 0.8 * dif + 0.15 * Math.max(0, nn.y);
-    let br = cls === 5 ? 0.85 + 0.15 * rnd() : Math.min(1, Math.pow(Math.max(0.04, lum), 0.55) * shade);
-    if (tag && tag(t)) cls = 7;
-    pts.push([p.x, p.y, p.z, cls, br]);
+// the colour of a point on triangle t at barycentric (w, u, v)
+function colourAt(t, w, u, v) {
+  let r0 = 0.75, g0 = 0.7, b0 = 0.6;
+  const m = t.mat;
+  if (m && m.color) { r0 = m.color.r; g0 = m.color.g; b0 = m.color.b; }
+  if (t.vc) { r0 *= t.vc[0]; g0 *= t.vc[1]; b0 *= t.vc[2]; }
+  const px = m && m.map && t.uv ? pixels(m.map) : null;
+  if (px) {
+    let U = t.uv[0] * w + t.uv[2] * u + t.uv[4] * v, V = t.uv[1] * w + t.uv[3] * u + t.uv[5] * v;
+    U -= Math.floor(U); V -= Math.floor(V);
+    const o = ((V * px.h | 0) * px.w + (U * px.w | 0)) * 4;
+    r0 *= px.d[o] / 255; g0 *= px.d[o + 1] / 255; b0 *= px.d[o + 2] / 255;
   }
-  return pts;
+  return [r0, g0, b0];
+}
+// how strongly the emissive map glows at that point (null without one)
+function emissiveAt(t, w, u, v) {
+  const m = t.mat;
+  if (!m || !m.emissiveMap || !t.uv) return null;
+  const px = pixels(m.emissiveMap); if (!px) return null;
+  let U = t.uv[0] * w + t.uv[2] * u + t.uv[4] * v, V = t.uv[1] * w + t.uv[3] * u + t.uv[5] * v;
+  U -= Math.floor(U); V -= Math.floor(V);
+  const o = ((V * px.h | 0) * px.w + (U * px.w | 0)) * 4;
+  const e = m.emissive || { r: 1, g: 1, b: 1 };
+  return (px.d[o] / 255 * e.r + px.d[o + 1] / 255 * e.g + px.d[o + 2] / 255 * e.b) / 3 * (m.emissiveIntensity || 1);
+}
+// The creases: edges where two faces meet at more than ~32 degrees, and open
+// edges. A share of the points goes along them (by length), so silhouettes,
+// corners, window frames and roof lines read in glyphs.
+function creases(T) {
+  const key = (p) => `${Math.round(p.x * 2000)},${Math.round(p.y * 2000)},${Math.round(p.z * 2000)}`;
+  const map = new Map();
+  T.forEach((t, i) => {
+    const V = [t.A, t.B, t.C], K = V.map(key);
+    for (let e = 0; e < 3; e++) {
+      const a = K[e], b = K[(e + 1) % 3], k = a < b ? a + '|' + b : b + '|' + a;
+      let l = map.get(k); if (!l) map.set(k, (l = []));
+      l.push([i, e]);
+    }
+  });
+  // a double-sided material on a closed mesh is still a solid: only a mesh with many open
+  // edges (a sheet: leaves, cloth, a sail) is drawn from both sides
+  const open = new Map(), all = new Map();
+  for (const l of map.values()) { const m = T[l[0][0]].mesh; all.set(m, (all.get(m) || 0) + 1); if (l.length === 1) open.set(m, (open.get(m) || 0) + 1); }
+  for (const t of T) if (t.two) t.two = (open.get(t.mesh) || 0) / all.get(t.mesh) > 0.06;
+  const out = [];
+  for (const l of map.values()) {
+    const [i, e] = l[0], t = T[i];
+    let crease = l.length === 1 && !t.two;
+    let n = t.n.clone();
+    if (l.length >= 2) {
+      const t2 = T[l[1][0]], d = t.n.dot(t2.n);
+      if (d < 0.85 && d > -0.95) crease = true;   // (two faces of one thin sheet back to back are not a crease)
+      n.add(t2.n);
+      if (n.lengthSq() < 1e-6) n = t.n.clone();
+      n.normalize();
+    }
+    if (!crease) continue;
+    const V = [t.A, t.B, t.C], len = V[e].distanceTo(V[(e + 1) % 3]);
+    if (len < 1e-6) continue;
+    out.push({ i, e, len, n, two: t.two });
+  }
+  return out;
+}
+
+// [x, y, z, class, albedo, nx, ny, nz, flags]; flags: 1 two-sided, 2 crease
+function samplePoint(t, w, u, v, nn, flags, tag) {
+  const p = t.A.clone().multiplyScalar(w).addScaledVector(t.B, u).addScaledVector(t.C, v);
+  const [r0, g0, b0] = colourAt(t, w, u, v);
+  let cls = classify(r0, g0, b0, t.mat, emissiveAt(t, w, u, v));
+  const lum = 0.3 * r0 + 0.55 * g0 + 0.15 * b0;
+  const br = cls === 5 ? 0.85 + 0.15 * rnd() : Math.pow(Math.max(0.03, lum), 0.6);
+  if (tag && tag(t)) cls = 7;
+  return [p.x, p.y, p.z, cls, br, nn.x, nn.y, nn.z, flags];
+}
+// Even spacing (blue noise) over the surfaces: candidates thrown at random by
+// area, each kept only if no kept point lies within r, r found so that about
+// the asked number survive. Random points clump and leave holes; these read as
+// an even weave of glyphs. Done in stages (the phone's share first, then the
+// desktop's), so a prefix is still an even sample.
+function evenSample(cands, stages) {
+  const out = [];
+  let grid = new Map(), cell = 1;
+  const k3 = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  const near = (p, r) => {
+    const cx = Math.floor(p[0] / cell), cy = Math.floor(p[1] / cell), cz = Math.floor(p[2] / cell), r2 = r * r;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const l = grid.get(`${cx + a},${cy + b},${cz + c}`); if (!l) continue;
+      for (const q of l) { const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2]; if (dx * dx + dy * dy + dz * dz < r2) return true; }
+    }
+    return false;
+  };
+  const used = new Uint8Array(cands.length);
+  let D = 0; { const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9]; for (const p of cands) for (let a = 0; a < 3; a++) { mn[a] = Math.min(mn[a], p[a]); mx[a] = Math.max(mx[a], p[a]); } D = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) || 1; }
+  for (const want of stages) {
+    // the radius: bisect on a trial run
+    const base = out.slice();
+    let lo = D * 1e-4, hi = D * 0.2, best = null;
+    for (let it = 0; it < 14; it++) {
+      const r = Math.sqrt(lo * hi);
+      cell = r; grid = new Map();
+      for (const q of base) { const k = k3(q[0], q[1], q[2]); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(q); }
+      const got = [];
+      for (let i = 0; i < cands.length && got.length < want * 1.02; i++) {
+        if (used[i]) continue;
+        const p = cands[i];
+        if (near(p, r)) continue;
+        got.push(i);
+        const k = k3(p[0], p[1], p[2]); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(p);
+      }
+      if (got.length >= want) { best = got; lo = r; } else hi = r;
+    }
+    if (!best) best = [...Array(cands.length).keys()].filter((i) => !used[i]).slice(0, want);
+    const pick = best.slice(0, want);
+    for (let i = pick.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [pick[i], pick[j]] = [pick[j], pick[i]]; }
+    for (const i of pick) { used[i] = 1; out.push(cands[i]); }
+  }
+  return out;
+}
+
+function sampleTris(T, n, tag, edgeShare = 0.16, stages = [n]) {
+  let tot = 0; const cum = T.map((t) => (tot += t.area));
+  const E = creases(T);
+  let etot = 0; const ecum = E.map((x) => (etot += x.len));
+  const nE = E.length && edgeShare > 0 ? Math.round(n * edgeShare) : 0;
+  const pick = (c, total) => { const r = rnd() * total; let lo = 0, hi = c.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (c[m] < r) lo = m + 1; else hi = m; } return lo; };
+  // the creases: along their length, at random (a line has no holes to fill)
+  const edges = [];
+  for (let i = 0; i < nE; i++) {
+    const ed = E[pick(ecum, etot)], t = T[ed.i];
+    const f = rnd(), bc = [0, 0, 0]; bc[ed.e] = 1 - f; bc[(ed.e + 1) % 3] = f;
+    edges.push(samplePoint(t, bc[0], bc[1], bc[2], ed.n, 2 | (ed.two ? 1 : 0), tag));
+  }
+  // the surfaces: evenly spaced
+  const nS = n - nE, cands = [];
+  for (let i = 0; i < nS * 5; i++) {
+    const t = T[pick(cum, tot)];
+    let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    cands.push(samplePoint(t, 1 - u - v, u, v, t.n, t.two ? 1 : 0, tag));
+  }
+  const surf = evenSample(cands, stages.map((k) => Math.round(k * (1 - edgeShare * (nE ? 1 : 0)))));
+  // interleave by stage, so each stage keeps its share of crease glyphs
+  const out = [];
+  let si = 0, ei = 0;
+  for (const k of stages) {
+    const ke = Math.round(k * (nE ? edgeShare : 0)), ks = k - ke;
+    const part = surf.slice(si, si + ks).concat(edges.slice(ei, ei + ke));
+    while (part.length < k && surf.length > si + part.length) part.push(surf[si + part.length]);
+    for (let i = part.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [part[i], part[j]] = [part[j], part[i]]; }
+    out.push(...part); si += ks; ei += ke;
+  }
+  return out.slice(0, n);
 }
 
 // a model, its triangles and a function deciding which points are the
 // animated part; returns points in model space (y up)
-async function loadModel(url, pose) {
+async function loadModel(url, pose, m = {}) {
   const g = await loader.loadAsync(url);
+  // a texture kept beside the model (it ships its colour separately), vertex colours that are a mask, not a colour
+  if (m.map) {
+    const tex = await new THREE.TextureLoader().loadAsync(m.map); tex.flipY = false;
+    g.scene.traverse((o) => { if (o.isMesh) for (const x of [].concat(o.material)) { x.map = tex; x.vertexColors = false; x.emissiveMap = null; x.emissive && x.emissive.setScalar(0); } });
+  }
+  if (m.noVC) g.scene.traverse((o) => { if (o.isMesh && o.geometry.attributes.color) o.geometry.deleteAttribute('color'); });
+  // a pose from another file's clips (the townsfolk share one rig)
+  if (m.clipFrom) { const c = await loader.loadAsync(m.clipFrom); g.animations = c.animations; }
   // a skinned model in a pose from its own clips, not the bind pose (a T-pose)
   if (g.animations && g.animations.length) {
     const clip = g.animations.find((c) => new RegExp(pose || 'idle', 'i').test(c.name)) || g.animations[0];
@@ -125,113 +256,96 @@ async function loadModel(url, pose) {
   return g.scene;
 }
 
-// procedural helpers, same point format [x, y, z, class, brightness]
-const proc = {
-  tree() {
-    const pts = [];
-    const branches = [];
-    const grow = (x, y, z, dx, dy, dz, len, r, depth) => {
-      const ex = x + dx * len, ey = y + dy * len, ez = z + dz * len;
-      branches.push([x, y, z, ex, ey, ez, r]);
-      if (depth === 0) return;
-      for (let k = 0; k < (depth > 2 ? 2 : 3); k++) {
-        const a = rnd() * Math.PI * 2, tilt = 0.45 + rnd() * 0.5;
-        let nx = dx + Math.cos(a) * tilt, ny = dy + 0.25, nz = dz + Math.sin(a) * tilt;
-        const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
-        grow(ex, ey, ez, nx, ny, nz, len * (0.62 + rnd() * 0.12), r * 0.62, depth - 1);
-      }
-    };
-    grow(0, 0, 0, 0.08, 1, 0.02, 0.62, 0.075, 4);
-    let tl = 0; for (const b of branches) tl += Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * b[6];
-    const blossoms = branches.filter((b) => b[6] < 0.02);
-    return {
-      sample(n) {
-        for (let i = 0; i < n; i++) {
-          const q = rnd();
-          if (q < 0.3) {   // bark
-            let r = rnd() * tl, j = 0; for (; j < branches.length - 1; j++) { const b = branches[j]; r -= Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) * b[6]; if (r <= 0) break; }
-            const b = branches[j], f = rnd(), a = rnd() * Math.PI * 2;
-            const x = b[0] + (b[3] - b[0]) * f + Math.cos(a) * b[6], y = b[1] + (b[4] - b[1]) * f, z = b[2] + (b[5] - b[2]) * f + Math.sin(a) * b[6];
-            pts.push([x, y, z, 1, 0.25 + 0.5 * Math.max(0, Math.cos(a - 2.3)) + 0.1 * rnd()]);
-          } else if (q < 0.9) {   // blossom clouds round the twig ends
-            const b = blossoms[rnd() * blossoms.length | 0];
-            const u = rnd() * 2 - 1, a = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u), rr = 0.13 * Math.cbrt(rnd()) + 0.05;
-            const x = b[3] + s * Math.cos(a) * rr, y = b[4] + u * rr * 0.8, z = b[5] + s * Math.sin(a) * rr;
-            pts.push([x, y, z, 3, 0.45 + 0.4 * (u * 0.5 + 0.5) + 0.15 * rnd()]);
-          } else {         // petals, falling (animated)
-            const b = blossoms[rnd() * blossoms.length | 0];
-            pts.push([b[3] + (rnd() - 0.5) * 0.3, b[4] - rnd() * 0.2, b[5] + (rnd() - 0.5) * 0.3, 7, 0.7 + 0.3 * rnd()]);
-          }
-        }
-        // grass tuft round the foot
-        return pts;
-      },
-    };
+// extras built as meshes, so they get normals and creases like the models
+const M = (color, name, o = {}) => new THREE.MeshStandardMaterial({ color, name, ...o });
+const extras = {
+  // the sword in the stone: a blade, a guard, a grip and a pommel, rising from the boulder's top
+  sword(box) {
+    const g = new THREE.Group(), s = box.getSize(new THREE.Vector3()).y, top = box.max.y, cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+    const steel = M(0xe8e4dc, 'steel'), gold = M(0xffc860, 'gold glow', { emissive: 0x804000 }), grip = M(0x6a3018, 'grip');
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1 * s, 1.0 * s, 0.025 * s), steel); blade.position.set(cx, top + 0.35 * s, cz);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.07 * s, 0.12 * s, 4), steel); tip.rotation.z = Math.PI; tip.scale.z = 0.25; tip.position.set(cx, top - 0.21 * s, cz);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.46 * s, 0.05 * s, 0.07 * s), gold); guard.position.set(cx, top + 0.87 * s, cz);
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.26 * s, 10), grip); hilt.position.set(cx, top + 1.02 * s, cz);
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.05 * s, 12, 8), gold); pom.position.set(cx, top + 1.17 * s, cz);
+    g.add(blade, tip, guard, hilt, pom);
+    return { g, share: 2.5 };
+  },
+  // a paper lantern on a pole at the boat's stern
+  lantern(box) {
+    const g = new THREE.Group(), sz = box.getSize(new THREE.Vector3()), x0 = box.max.x - sz.x * 0.1, y0 = box.max.y - sz.y * 0.2, cz = (box.min.z + box.max.z) / 2;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(sz.x * 0.006, sz.x * 0.008, sz.x * 0.36, 8), M(0x5a3420, 'pole'));
+    pole.position.set(x0, y0 + sz.x * 0.18, cz);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(sz.x * 0.005, sz.x * 0.005, sz.x * 0.1, 6), M(0x5a3420, 'pole')); arm.rotation.z = Math.PI / 2; arm.position.set(x0 - sz.x * 0.05, y0 + sz.x * 0.35, cz);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(sz.x * 0.045, 16, 12), M(0xffa040, 'lamp glow', { emissive: 0xff8020 })); lamp.scale.y = 1.3;
+    lamp.position.set(x0 - sz.x * 0.1, y0 + sz.x * 0.28, cz);
+    g.add(pole, arm, lamp);
+    return { g, share: 3 };
   },
 };
+
+async function ronin() {
+  // the hero as the worlds dress him (js/knight.js + js/ronin.js): kasa, katana, armour
+  const { Knight3D } = await import('/js/knight.js');
+  const l = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); l.setPath('/');
+  const k = await new Knight3D().load(l);
+  k.group.updateMatrixWorld(true);
+  k.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.update(); });
+  return k.group;
+}
 
 window.bake = async (spec) => {
   seed = spec.seed || 7;
   const n = spec.count;
   let pts = [];
   let anim = null;
-  if (spec.proc === 'tree') pts = proc.tree().sample(n);
-  else {
-    const parts = [];
-    for (const m of spec.models) {
-      const sc = await loadModel(m.url, m.pose);
-      if (m.scale) sc.scale.setScalar(m.scale);
-      if (m.pos) sc.position.fromArray(m.pos);
-      if (m.rot) sc.rotation.set(m.rot[0] || 0, m.rot[1] || 0, m.rot[2] || 0);
-      parts.push({ sc, m });
-    }
-    const all = [];
-    for (const { sc, m } of parts) {
-      const T = tris(sc, m.hide ? (o) => !new RegExp(m.hide).test(o.name) : null);
-      for (const t of T) { t.share = m.share || 1; t.tagged = m.spin ? m.spin(t) : false; }
-      all.push(...T);
-    }
-    if (spec.spinMesh != null) {
-      const under = (o, n) => { for (; o; o = o.parent) if (o.name === n) return true; return false; };
-      const wm = all.find((t) => under(t.mesh, spec.spinMesh)).mesh;
-      const bb = new THREE.Box3(); for (const t of all) if (t.mesh === wm) bb.expandByPoint(t.A).expandByPoint(t.B).expandByPoint(t.C);
-      const s = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      const ax = s.x < s.y && s.x < s.z ? [1, 0, 0] : s.z < s.y ? [0, 0, 1] : [0, 1, 0];
-      anim = { type: 'spin', c: c.toArray(), axis: ax };
-      for (const t of all) if (t.mesh === wm) t.tagged = true;
-    }
-    for (const t of all) t.area *= t.share;
-    pts = sampleTris(all, n, (t) => t.tagged);
-    if (spec.extra === 'sword') {   // the sword in the stone: a blade, a guard and a grip
-      const bb = new THREE.Box3(); for (const p of pts) bb.expandByPoint(new THREE.Vector3(p[0], p[1], p[2]));
-      const top = bb.max.y, s = bb.getSize(new THREE.Vector3()).y;
-      const k = Math.round(n * 0.12);
-      for (let i = 0; i < k; i++) {
-        const q = rnd();
-        if (q < 0.6) { const y = top - s * 0.15 + rnd() * s * 1.0, w = 0.05 * s * (1 - (y - top) / (s * 1.3)); const f = rnd() < 0.5 ? 1 : -1; pts.push([(rnd() - 0.5) * w * 2, y, f * 0.01 * s, 3, 0.6 + 0.4 * (f > 0) ]); }
-        else if (q < 0.8) pts.push([(rnd() - 0.5) * s * 0.5, top + s * 0.85 + (rnd() - 0.5) * s * 0.05, (rnd() - 0.5) * s * 0.05, 5, 0.9]);
-        else pts.push([(rnd() - 0.5) * s * 0.05, top + s * 0.87 + rnd() * s * 0.3, (rnd() - 0.5) * s * 0.05, 1, 0.5 + 0.3 * rnd()]);
-      }
-    }
-    if (spec.extra === 'lantern') {   // a paper lantern on a pole at the stern
-      const bb = new THREE.Box3(); for (const p of pts) bb.expandByPoint(new THREE.Vector3(p[0], p[1], p[2]));
-      const s = bb.getSize(new THREE.Vector3()), x0 = bb.max.x - s.x * 0.12, y0 = bb.max.y;
-      const k = Math.round(n * 0.1);
-      for (let i = 0; i < k; i++) {
-        if (rnd() < 0.35) pts.push([x0 + (rnd() - 0.5) * 0.01 * s.x, y0 + rnd() * s.x * 0.28, 0, 1, 0.4 + 0.3 * rnd()]);
-        else { const a = rnd() * Math.PI * 2, u = rnd() * 2 - 1, r = s.x * 0.04; pts.push([x0 + s.x * 0.04 + Math.cos(a) * r * Math.sqrt(1 - u * u), y0 + s.x * 0.24 + u * r * 1.2, Math.sin(a) * r * Math.sqrt(1 - u * u), 5, 0.9 + 0.1 * rnd()]); }
-      }
-    }
+  const parts = [];
+  for (const m of spec.models) {
+    const sc = m.url === 'ronin' ? await ronin() : await loadModel(m.url, m.pose, m);
+    if (m.scale) sc.scale.setScalar(m.scale);
+    if (m.pos) sc.position.fromArray(m.pos);
+    if (m.rot) sc.rotation.set(m.rot[0] || 0, m.rot[1] || 0, m.rot[2] || 0);
+    sc.updateMatrixWorld(true);
+    parts.push({ sc, m });
   }
+  const all = [];
+  for (const { sc, m } of parts) {
+    const T = tris(sc, (o) => o.visible !== false && (!m.hide || !new RegExp(m.hide).test(o.name)) && (() => { for (let q = o; q; q = q.parent) if (q.visible === false) return false; return true; })());
+    for (const t of T) { t.share = m.share || 1; t.tagged = false; }
+    all.push(...T);
+  }
+  if (spec.extra && extras[spec.extra]) {
+    const box = new THREE.Box3(); for (const t of all) box.expandByPoint(t.A).expandByPoint(t.B).expandByPoint(t.C);
+    const { g, share } = extras[spec.extra](box);
+    const T = tris(g); for (const t of T) { t.share = share; t.tagged = false; }
+    all.push(...T);
+  }
+  if (spec.spinMesh != null) {
+    const under = (o, n) => { for (; o; o = o.parent) if (o.name === n) return true; return false; };
+    const wm = all.find((t) => under(t.mesh, spec.spinMesh)).mesh;
+    const bb = new THREE.Box3(); for (const t of all) if (t.mesh === wm) bb.expandByPoint(t.A).expandByPoint(t.B).expandByPoint(t.C);
+    const s = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
+    const ax = s.x < s.y && s.x < s.z ? [1, 0, 0] : s.z < s.y ? [0, 0, 1] : [0, 1, 0];
+    anim = { type: 'spin', c: c.toArray(), axis: ax };
+    for (const t of all) if (t.mesh === wm) t.tagged = true;
+  }
+  // drop what lies below a floor (e.g. the bell isle's underside), if asked
+  const kept = spec.floor != null ? (() => { const bb = new THREE.Box3(); for (const t of all) bb.expandByPoint(t.A).expandByPoint(t.B).expandByPoint(t.C); const y = bb.min.y + (bb.max.y - bb.min.y) * spec.floor; return all.filter((t) => Math.max(t.A.y, t.B.y, t.C.y) > y); })() : all;
+  for (const t of kept) t.area *= t.share;
+  pts = sampleTris(kept, n, (t) => t.tagged, spec.edges ?? 0.16, spec.stages || [n]);
   // normalise: centred in x and z, standing on y = 0, inside the stage box
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-  for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const p of pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  let z0 = 1e9, z1 = -1e9; for (const p of pts) { z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]); }
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const yaw = (spec.yaw || 0) * Math.PI / 180, cy = Math.cos(yaw), sy = Math.sin(yaw);
-  // yaw first (about the centre), then fit
   let hx = 0, hz = 0;
-  for (const p of pts) { const x = p[0] - cx, z = p[2] - cz; p[0] = x * cy + z * sy; p[2] = -x * sy + z * cy; p[1] -= y0; hx = Math.max(hx, Math.abs(p[0])); hz = Math.max(hz, Math.abs(p[2])); }
-  const H = spec.h || 1.7, HX = spec.hx || 1.35, HZ = spec.hz || 0.95;
+  for (const p of pts) {
+    const x = p[0] - cx, z = p[2] - cz; p[0] = x * cy + z * sy; p[2] = -x * sy + z * cy; p[1] -= y0;
+    const nx = p[5], nz = p[7]; p[5] = nx * cy + nz * sy; p[7] = -nx * sy + nz * cy;
+    hx = Math.max(hx, Math.abs(p[0])); hz = Math.max(hz, Math.abs(p[2]));
+  }
+  const H = spec.h || 1.8, HX = spec.hx || 1.4, HZ = spec.hz || 0.98;
   const s = Math.min(H / (y1 - y0), HX / hx, HZ / hz);
   for (const p of pts) { p[0] *= s; p[1] *= s; p[2] *= s; }
   if (anim) {
@@ -239,12 +353,10 @@ window.bake = async (spec) => {
     anim.c = [(x * cy + z * sy) * s, (c[1] - y0) * s, (-x * sy + z * cy) * s];
     const a = anim.axis; anim.axis = [a[0] * cy + a[2] * sy, a[1], -a[0] * sy + a[2] * cy];
   }
-  if (spec.proc === 'tree') anim = { type: 'petal' };
-  // even out the scenes' brightness: the 90th percentile of the unlit glyphs at 0.92
-  { const b = pts.filter((p) => p[3] !== 5).map((p) => p[4]).sort((a, c) => a - c); const p90 = b[Math.floor(b.length * 0.9)] || 1; const k = 0.92 / Math.max(0.2, p90); for (const p of pts) if (p[3] !== 5) p[4] = Math.min(1, p[4] * k); }
-  // shuffle, so any prefix is an even sample (phones take the first part only)
-  for (let i = pts.length - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [pts[i], pts[j]] = [pts[j], pts[i]]; }
-  let ex = [0, 0, 0]; for (const p of pts) { ex[0] = Math.max(ex[0], Math.abs(p[0])); ex[1] = Math.max(ex[1], p[1]); ex[2] = Math.max(ex[2], Math.abs(p[2])); }
+  // even out the scenes' albedo: the 90th percentile of the unlit glyphs at 0.9
+  { const b = pts.filter((p) => p[3] !== 5).map((p) => p[4]).sort((a, c) => a - c); const p90 = b[Math.floor(b.length * 0.9)] || 1; const k = 0.9 / Math.max(0.15, p90); for (const p of pts) if (p[3] !== 5) p[4] = Math.min(1, p[4] * k); }
+  // (each stage is already shuffled: phones take the first stage only)
+  const ex = [0, 0, 0]; for (const p of pts) { ex[0] = Math.max(ex[0], Math.abs(p[0])); ex[1] = Math.max(ex[1], p[1]); ex[2] = Math.max(ex[2], Math.abs(p[2])); }
   return { pts: pts.slice(0, n).flat(), anim, ext: ex.map((v) => +v.toFixed(3)) };
 };
 window.bakeReady = true;

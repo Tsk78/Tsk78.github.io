@@ -2,7 +2,8 @@
 <meta charset="utf-8">
 <title>glyph-book packs</title>
 <!-- A quick look at the baked scene packs: each scene from the front and from
-     three-quarters, points coloured by class (red = the animated part).
+     three-quarters, points coloured by class (red = the animated part) and
+     shaded by their baked normal against a light from the upper left.
      Open /tools/glyph-book/preview.html?w=runemere (or valley) on a local server. -->
 <style>body { margin: 0; background: #111; color: #ccc; font: 12px monospace; } canvas { display: block; }</style>
 <canvas id="c"></canvas>
@@ -10,7 +11,8 @@
 (async () => {
   const world = new URLSearchParams(location.search).get('w') || 'runemere';
   const bufs = await Promise.all(['lo', 'hi'].map((k) => fetch(`/assets/loader/${world}-${k}.bin`).then((r) => r.arrayBuffer())));
-  const packs = bufs.map((ab) => { const dv = new DataView(ab), jl = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 8, jl))); let t = 0; for (const s of head.scenes) t += s.n; return { head, pos: new Uint32Array(ab, 8 + jl, t), col: new Uint8Array(ab, 8 + jl + t * 4, t) }; });
+  const packs = bufs.map((ab) => { const dv = new DataView(ab), jl = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(ab, 8, jl))); let t = 0; for (const s of head.scenes) t += s.n; return { head, pos: new Uint32Array(ab, 8 + jl, t), nrm: new Uint8Array(ab, 8 + jl + t * 4, t), col: new Uint8Array(ab, 8 + jl + t * 5, t) }; });
+  const oct = (k) => { let x = (k & 15) / 15 * 2 - 1, y = (k >> 4) / 15 * 2 - 1, z = 1 - Math.abs(x) - Math.abs(y); if (z < 0) { const ox = x; x = (1 - Math.abs(y)) * Math.sign(ox || 1); y = (1 - Math.abs(ox)) * Math.sign(y || 1); } const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
   const S = packs[0].head.scenes, B = packs[0].head.box, cw = 300, ch = 260;
   const c = document.getElementById('c'); c.width = cw * 2; c.height = ch * S.length; const g = c.getContext('2d');
   const CL = ['#c9a36a', '#b8642e', '#7fb04a', '#f2e6cc', '#4a9ad8', '#ffb347', '#40e0c0', '#ff3040'];
@@ -23,8 +25,11 @@
         for (let i = 0; i < pk.head.scenes[k].n; i++) {
           const p = pk.pos[off + i], cl = pk.col[off + i];
           const x = B[0] + (p & 1023) / 1023 * (B[3] - B[0]), y = B[1] + ((p >>> 10) & 1023) / 1023 * (B[4] - B[1]), z = B[2] + ((p >>> 20) & 1023) / 1023 * (B[5] - B[2]);
-          const X = x * Math.cos(yaw) + z * Math.sin(yaw);
-          g.globalAlpha = 0.25 + 0.75 * (cl & 31) / 31; g.fillStyle = CL[cl >> 5];
+          const X = x * Math.cos(yaw) + z * Math.sin(yaw), n = oct(pk.nrm[off + i]);
+          const nz = -n[0] * Math.sin(yaw) + n[2] * Math.cos(yaw);
+          if (nz < -0.1 && !(p >>> 30 & 1)) continue;   // (facing away)
+          const lit = Math.max(0, -0.5 * n[0] + 0.7 * n[1] + 0.5 * n[2]);
+          g.globalAlpha = Math.min(1, (0.2 + 0.8 * (cl & 31) / 31) * (0.3 + 0.9 * lit)); g.fillStyle = CL[cl >> 5];
           g.fillRect(v * cw + cw / 2 + X * 95, k * ch + ch - 20 - y * 115, 1, 1);
         }
       }

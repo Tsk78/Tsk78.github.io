@@ -53,8 +53,8 @@ function liftLoader() {
   revealed = true;
   if (!el || el.classList.contains('done')) return;
   window.__loadP = 1; window.__loadMsg = 'Waking the ronin';   // (the last step shows before the panel says rendering)
-  requestAnimationFrame(() => { el.classList.add('done'); reveal.start(el); });   // the loader fades over the world's first frames as the camera glides in (../../js/reveal.js)
-  setTimeout(() => el.remove(), 20000);   // (only if the world never draws)
+  reveal.arm(el);   // the world draws its first frames under the loader; once they come steadily it lifts and fades over them as the camera glides in (../../js/reveal.js)
+  setTimeout(() => el.remove(), 30000);   // (only if the world never draws)
 }
 
 // ------------------------------------------------------------------ events
@@ -735,8 +735,8 @@ const files = Promise.allSettled([hero, models, mods]).then(async () => {
 // then two ordinary frames from the intro's opening pose. Then the first frame
 // anyone sees has nothing left to do.
 async function warmUpValley() {
-  const w = await warmUp({ renderer, scene, camera, ascii, extra: [ascii.fxScene], target: composer.renderTarget2, report: (k) => progress(0.8 + 0.16 * k), deadline: LOAD_CAP });
-  for (let i = 0; i < 2 && performance.now() < LOAD_CAP; i++) { await nextFrame(); rig.apply(rig.keyPose('K0')); frame(); progress(0.97 + 0.01 * i); }
+  const w = await warmUp({ renderer, scene, camera, ascii, extra: [ascii.fxScene], target: composer.renderTarget2, report: (k) => progress(0.8 + 0.16 * k), deadline: Math.max(LOAD_CAP, performance.now() + 60000) });   // (late in the cap still gets its warm-up, paced: else the first frames compile it all at once)
+  for (let i = 0; i < 2; i++) { await nextFrame(); rig.apply(rig.keyPose('K0')); frame(); progress(0.97 + 0.01 * i); }
   window.__warm = w;
 }
 

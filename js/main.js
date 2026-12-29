@@ -1896,7 +1896,7 @@ async function boot() {
   files.tick = null;
   if (why === 'ready') {
     placeRest();
-    await warmUpValley((p) => bar(0.9 + 0.1 * p), Math.max(LOAD_CAP, performance.now() + 20000));   // (late in the cap still gets its warm-up: else the first frames compile it all)
+    await warmUpValley((p) => bar(0.9 + 0.1 * p), Math.max(LOAD_CAP, performance.now() + 60000));   // (late in the cap still gets its warm-up, paced: else the first frames compile it all at once, behind the loader)
   } else {
     // at the cap, warm what is already placed (paced, under the loader) so the
     // reveal is not one long compile; the rest streams in behind the intro
@@ -1904,14 +1904,15 @@ async function boot() {
     await warmUpValley((p) => bar(0.9 + 0.1 * p), performance.now() + 20000);
   }
   window.__valleyReady = { why, at: Math.round(performance.now()) };
-  loaderEl.classList.add('done');
-  reveal.start(loaderEl);   // the loader fades over the world's first frames as the camera glides in (js/reveal.js)
-  setTimeout(() => loaderEl.remove(), 20000);   // (only if the world never draws)
+  // the world draws its first frames under the loader; once they come steadily the loader
+  // lifts and fades over them as the camera glides in (js/reveal.js)
+  reveal.arm(loaderEl);
+  setTimeout(() => loaderEl.remove(), 30000);   // (only if the world never draws)
   window.__worldReady = true;
   last = performance.now();
   requestAnimationFrame(frame);
   if (why === 'ready') window.__allLoaded = true;
-  else loadTheRest(rest);
+  else reveal.finished.then(() => loadTheRest(rest));   // (the rest streams in once the cross-fade is over, not during it)
 }
 
 // how long the loading screen may wait for the whole valley (from the page's start)

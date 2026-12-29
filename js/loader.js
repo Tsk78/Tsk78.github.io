@@ -18,7 +18,8 @@
 //   ?loader=v4          the previous swarm loader (js/loader-v4.js)
 //   ?loader=classic|N   the earlier glyph scenes (js/loader-classic.js)
 //   ?loaderworker=0     draw on the page, not in a worker (testing)
-//   ?bookscene=ID       open on that place; ?bookspeed=N runs the scene N times faster (testing)
+//   ?bookscene=ID       open on that place; ?bookspeed=N runs the scene N times faster;
+//   ?bookat=S starts S seconds in; ?bookhold=1 stays on the first place; ?bookbloom=0 (testing)
 (() => {
   const root = document.getElementById('loader');
   if (!root) return;
@@ -34,7 +35,7 @@
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const touch = matchMedia('(hover: none), (pointer: coarse)').matches;
   const small = Math.min(innerWidth, innerHeight) < 700 || touch;
-  const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
+  const lowEnd = (navigator.hardwareConcurrency || 8) <= 3 || (navigator.deviceMemory || 8) <= 2;   // (older phones: fewer glyphs, no bloom)
   const RUNE = root.dataset.world === 'runemere';
   // how long the page should keep #loader after adding .done (js/main.js, runemere/js/main.js)
   window.__loaderOutMs = still ? 700 : 2400;
@@ -68,14 +69,18 @@
   cv.id = 'loader-art'; cv.setAttribute('aria-hidden', 'true');
   root.prepend(cv);
 
-  // the glyph atlas: 8 x 4 cells of 32 px, white glyphs
-  const GLYPHS = RUNE ? '|/\\<>^vXY+*=:;#%01' : '01{}[]()<>=+-*/;:#%&$@';
+  // the glyph atlas: 8 x 4 cells of 32 px, white glyphs, in order of how much ink each has
+  // (the loader lights a place by picking sparse glyphs for its shadows and dense ones for its light)
+  const GLYPHS = RUNE ? ':;-=+*<>^v/\\|XY#%&01' : '01{}[]()<>=+-*/;:#%&$@';
   const grid = [8, 4], AC = 32;
   const atlas = document.createElement('canvas'); atlas.width = grid[0] * AC; atlas.height = grid[1] * AC;
   {
     const a = atlas.getContext('2d');
-    a.font = `700 28px ui-monospace, Menlo, Consolas, monospace`; a.textAlign = 'center'; a.textBaseline = 'middle'; a.fillStyle = '#fff';
-    for (let i = 0; i < GLYPHS.length; i++) a.fillText(GLYPHS[i], (i % grid[0] + 0.5) * AC, ((i / grid[0] | 0) + 0.5) * AC + 1);
+    a.font = `700 30px ui-monospace, Menlo, Consolas, monospace`; a.textAlign = 'center'; a.textBaseline = 'middle'; a.fillStyle = '#fff';
+    const ink = [...GLYPHS].map((g) => { a.clearRect(0, 0, AC, AC); a.fillText(g, AC / 2, AC / 2 + 1); const d = a.getImageData(0, 0, AC, AC).data; let k = 0; for (let i = 3; i < d.length; i += 4) k += d[i]; return [g, k]; });
+    ink.sort((x, y) => x[1] - y[1]);
+    a.clearRect(0, 0, atlas.width, atlas.height);
+    ink.forEach(([g], i) => a.fillText(g, (i % grid[0] + 0.5) * AC, ((i / grid[0] | 0) + 0.5) * AC + 1));
   }
   let last = null;
   const KEY = RUNE ? 'bookFirst-runemere' : 'bookFirst';
@@ -85,13 +90,15 @@
     world: RUNE ? 'runemere' : 'valley', packs: new URL('../assets/loader/', here).href,
     still, small, lowEnd, last, grid, ng: GLYPHS.length, lineFromBottom,
     speed: +((/[?&]bookspeed=([\d.]+)/.exec(q) || [])[1] || 1), first: (/[?&]bookscene=(\w+)/.exec(q) || [])[1],
+    at: +((/[?&]bookat=([\d.]+)/.exec(q) || [])[1] || 0), hold: /[?&]bookhold=1/.test(q), noBloom: /[?&]bookbloom=0/.test(q), tier: /[?&]booktier=\d/.test(q) ? +/[?&]booktier=(\d)/.exec(q)[1] : null,
     w: innerWidth, h: innerHeight, dpr: Math.min(2, devicePixelRatio || 1),
   };
 
   // ------------------------------------------------------------ the renderer
   let send = () => {}, stop = () => {};
   const onMsg = (d) => {
-    if (d.type === 'stats') window.__loaderStats = d;
+    if (d.type === 'f') window.__loaderFrame = d.n;   // (each frame drawn: the page's warm-up gives the loader a turn between its steps, js/warmup.js)
+    else if (d.type === 'stats') window.__loaderStats = d;
     else if (d.type === 'scene') {
       name.classList.add('out');
       setTimeout(() => { name.textContent = d.name; name.classList.remove('out'); }, 500);
