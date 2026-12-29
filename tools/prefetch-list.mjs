@@ -31,7 +31,9 @@ const files = ['runemere/', 'runemere/content.json', 'runemere/models/index.json
   // the life files' models (js/life/npcs.js, creatures.js)
   'assets/knight/body.glb', 'assets/life/horse.glb', 'runemere/models/life/boat.glb',
   // the Tinker's model and its atlas (js/life/tinker.js): 1k on phones, 2k on desktop
-  'runemere/models/life/tinker.glb', 'runemere/models/life/tinker_1k.webp', 'runemere/models/life/tinker_2k.webp'];
+  'runemere/models/life/tinker.glb', 'runemere/models/life/tinker_1k.webp', 'runemere/models/life/tinker_2k.webp',
+  // the loading screen's worker and Runemere's scene pack (js/loader-book.js; lo on phones, both on desktop)
+  'js/loader-book.js', 'assets/loader/runemere-lo.bin', 'assets/loader/runemere-hi.bin'];
 // each listed model's manifest and the file Runemere loads: the full model
 // ("full"; the loading screen waits for all of them, js/lite.js), else "file"
 const idx = JSON.parse(fs.readFileSync('runemere/models/index.json', 'utf8'));

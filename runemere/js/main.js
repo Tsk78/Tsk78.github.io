@@ -24,6 +24,7 @@ import { UI } from './ui.js';
 import { buildScenery } from './scenery/index.js';
 import { upgrade, standIns } from '../../js/lite.js';
 import { warmUp, nextFrame } from '../../js/warmup.js';   // (nextFrame: a frame between long steps, so the loader keeps drawing)
+import { makeReveal } from '../../js/reveal.js';
 import { dressBuildings } from './scenery/buildings.js';
 
 const params = new URLSearchParams(location.search);
@@ -52,8 +53,8 @@ function liftLoader() {
   revealed = true;
   if (!el || el.classList.contains('done')) return;
   window.__loadP = 1; window.__loadMsg = 'Waking the ronin';   // (the last step shows before the panel says rendering)
-  requestAnimationFrame(() => el.classList.add('done'));
-  setTimeout(() => el.remove(), reducedMotion ? 700 : 1500);   // the finished shape holds ~0.8 s, then fades
+  requestAnimationFrame(() => { el.classList.add('done'); reveal.start(); });   // the camera glides in under the loader's exit (../../js/reveal.js)
+  setTimeout(() => el.remove(), window.__loaderOutMs || (reducedMotion ? 700 : 1500));   // (../../js/loader.js says how long its exit takes)
 }
 
 // ------------------------------------------------------------------ events
@@ -88,6 +89,7 @@ renderer.toneMappingExposure = +(params.get('exposure') || 1.45);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 1400);
+const reveal = makeReveal(camera, { back: 2.4 });   // the ease-in under the loader's exit
 
 // ------------------------------------------------------- the glyph pipeline
 const composer = new EffectComposer(renderer);
@@ -668,7 +670,9 @@ function frame() {
   for (const m of modules) if (m.update) { try { m.update(dt, RM); } catch (e) { console.error('[runemere] module update', e); m.update = null; } }
   emit('frame', dt);
   sky.render(renderer);
+  reveal.before();
   composer.render(dt);
+  reveal.after();
   frames++;
   if (frames === 2) window.__firstFrameMs = performance.now() - t0;
   if (hud && frames % 15 === 0) hud.textContent = `${(1 / Math.max(dt, 1e-3)).toFixed(0)} fps  calls ${renderer.info.render.calls}  tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k  t ${sky.t.toFixed(2)}\nplan ${GEO.toPlan(player.position).x.toFixed(0)}, ${GEO.toPlan(player.position).y.toFixed(0)}, z ${player.position.y.toFixed(1)}`;

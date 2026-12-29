@@ -28,6 +28,7 @@ import { prefetchRunemere } from './prefetch.js';
 import { upgradePieces } from './props.js';
 import { liteUrl } from './lite.js';
 import { warmUp, nextFrame as afterFrame } from './warmup.js';
+import { makeReveal } from './reveal.js';
 import { FxPass, GlyphBursts, lanternHalos } from './sparks.js';
 import { HEX, lin, mixed } from './palette.js';
 
@@ -92,6 +93,7 @@ renderer.toneMappingExposure = 1.45;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(CONFIG.camera.chaseFov, innerWidth / innerHeight, 0.1, 900);
+const reveal = makeReveal(camera, { back: 2.4 });   // the ease-in under the loader's exit
 const cam = { yaw: 0, map: false, manual: false, manualT: 0, ease: 1 };   // see followTargets
 // the visitor turned the view: it is theirs until he has walked on for
 // MANUAL_S seconds (see updateCamYaw), never while he stands still
@@ -1898,7 +1900,8 @@ async function boot() {
   } else console.info('[valley] opening at the load cap; the rest streams in behind the intro');
   window.__valleyReady = { why, at: Math.round(performance.now()) };
   loaderEl.classList.add('done');
-  setTimeout(() => loaderEl.remove(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 700 : 1500);   // (the swarm loader holds its finished shape ~0.8 s, then fades)
+  reveal.start();   // the camera glides in under the loader's exit (js/reveal.js)
+  setTimeout(() => loaderEl.remove(), window.__loaderOutMs || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 700 : 1500));   // (js/loader.js says how long its exit takes)
   window.__worldReady = true;
   if (why !== 'ready') renderer.compileAsync(scene, camera).catch(() => {});
   last = performance.now();
@@ -2058,7 +2061,9 @@ function frame(now) {
   grade.uniforms.uTime.value = now * 0.001;
   updateShafts();
   slowShadows();
+  reveal.before();
   composer.render(dt);
+  reveal.after();
   stats.frames++; stats.ms += performance.now() - f0;
   if (stats.frames === 3) firstPicOut();
   adaptQuality(raw);

@@ -1,21 +1,41 @@
 // Warm-up behind the loading screen, for both worlds (js/main.js,
 // runemere/js/main.js). Everything the first frames would otherwise do on the
-// spot is done here first, in small pieces with a frame between them, so the
-// loader's glyphs keep moving and the first frame anyone sees has nothing
+// spot is done here first, in small pieces with a frame between them, each
+// heavy step drained from the GPU before the next (gpuIdle), so the loader's
+// glyphs keep moving and the first frame anyone sees has nothing
 // left to do:
-//   1 every texture uploaded, a few per frame
+//   1 every texture uploaded, one per frame
 //   2 every material's shaders compiled, a chunk of the scene per frame, plus
-//     the variants the glyph pass draws with (its mask materials, no fog)
+//     the variants the glyph pass draws with (its mask materials, no fog),
+//     in parallel where the driver can
 //   3 every program linked, a few per frame (a driver without parallel
 //     compiling links at first use, which would otherwise all land at once)
-//   4 the scene drawn through the glyph pass in about twelve parts with
+//   4 the scene drawn through the glyph pass in about twenty parts with
 //     nothing culled, so the colour, mask and shadow passes meet every object
 //     (shadow-depth programs, texture binds, the driver's own first-draw work)
 // The caller then draws a couple of ordinary frames and lifts the loader.
 // after the next frame (or 50 ms in a hidden tab, where frames stop)
 export const nextFrame = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; setTimeout(r, 0); } }; requestAnimationFrame(go); setTimeout(go, 50); });
 
-const BUDGET = 12;   // ms of work between frames
+const BUDGET = 6;   // ms of work between frames
+
+// Wait until the GPU has finished what this page has asked of it so far.
+// The loading screen draws in a worker (js/loader-book.js) but shares the
+// GPU with this page: a burst of uploads, compiles or draws queued here holds
+// its frames back until it is done. So each heavy step waits for the last to
+// drain before it starts, and the loader gets the GPU in between (a WebGL2
+// fence; without one, just the next frame).
+export async function gpuIdle(renderer, cap = 400) {
+  const gl = renderer.getContext();
+  if (!gl.fenceSync) return nextFrame();
+  const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!s) return nextFrame();
+  gl.flush();
+  const t = performance.now();
+  try {
+    while (gl.clientWaitSync(s, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - t < cap) await new Promise((r) => setTimeout(r, 4));
+  } finally { gl.deleteSync(s); }
+}
 
 // the glyph pass draws the scene a second time with mask materials swapped
 // in and no fog (js/ascii.js render): compile those variants as well
@@ -37,6 +57,8 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   const late = () => performance.now() > deadline;
   let tick = performance.now();
   const yieldIf = async (k) => { if (performance.now() - tick > BUDGET) { report(k); await nextFrame(); tick = performance.now(); } };
+  // after a step that loads the GPU (an upload, a compile, a draw): let it drain, then a frame
+  const settle = async (k) => { report(k); await gpuIdle(renderer); await nextFrame(); tick = performance.now(); };
   scene.updateMatrixWorld(true);
   ascii.collect();
 
@@ -52,7 +74,7 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   for (const tx of texs) {
     if (late()) break;
     try { renderer.initTexture(tx); } catch (e) { /* uploaded at first use instead */ }
-    await yieldIf(0.3 * ++n / texs.size);
+    await settle(0.3 * ++n / texs.size);   // one texture at a time
   }
   log.push(['textures', texs.size, Math.round(performance.now() - t)]);
 
@@ -62,13 +84,16 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   const chunks = [];
   for (const c of scene.children) { if (c.children.length > 1 && count(c) > 40) chunks.push(...c.children); else chunks.push(c); }
   for (let i = 0; i < chunks.length && !late(); i++) {
-    try { renderer.compile(chunks[i], camera, scene); } catch (e) { /* compiled when drawn */ }
-    await yieldIf(0.3 + 0.2 * i / chunks.length);
+    // (compileAsync: in parallel where the driver can, KHR_parallel_shader_compile)
+    try { await renderer.compileAsync(chunks[i], camera, scene); } catch (e) { /* compiled when drawn */ }
+    await settle(0.3 + 0.2 * i / chunks.length);
   }
   if (!late()) {
-    for (const x of extra) { try { renderer.compile(x, camera, scene); } catch (e) { /* compiled when drawn */ } await yieldIf(0.5); }
+    for (const x of extra) { try { await renderer.compileAsync(x, camera, scene); } catch (e) { /* compiled when drawn */ } await settle(0.5); }
     maskVariants(renderer, scene, camera, ascii);
+    await settle(0.5);
     try { await renderer.compileAsync(scene, camera); } catch (e) { /* compiled when drawn */ }
+    await settle(0.5);
   }
   log.push(['compiled', renderer.info.programs.length, Math.round(performance.now() - t)]);
 
@@ -88,12 +113,12 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
   scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
   toggled.forEach((c) => { c.visible = false; });
   try {
-    // in about twelve parts of similar size, a frame between whenever the budget is spent
+    // in about twenty parts of similar size, one a frame
     const sizes = toggled.map((c) => Math.max(1, count(c))), total = sizes.reduce((a, b) => a + b, 0);
     const parts = [];
     for (let i = 0, acc = 0, cur = []; i < toggled.length; i++) {
       cur.push(toggled[i]); acc += sizes[i];
-      if (acc >= total / 12 || i === toggled.length - 1) { parts.push(cur); cur = []; acc = 0; }
+      if (acc >= total / 20 || i === toggled.length - 1) { parts.push(cur); cur = []; acc = 0; }
     }
     for (let g = 0; g < parts.length && !late(); g++) {
       parts[g].forEach((c) => { c.visible = true; });
@@ -102,7 +127,7 @@ export async function warmUp({ renderer, scene, camera, ascii, extra = [], targe
       try { ascii.render(renderer, target); } catch (e) { console.warn('[warm-up] draw', e); }
       log.push(['draw', parts[g].length, Math.round(performance.now() - d0)]);
       parts[g].forEach((c) => { c.visible = false; });
-      await yieldIf(0.6 + 0.4 * (g + 1) / parts.length);
+      await settle(0.6 + 0.4 * (g + 1) / parts.length);   // one part a frame, each drained first
     }
   } finally {
     toggled.forEach((c) => { c.visible = true; });

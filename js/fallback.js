@@ -8,7 +8,7 @@
   var closeBtn = document.getElementById('simple-close');
   var lastFocus = null;
 
-  function hideLoader() { if (loader) { loader.classList.add('done'); setTimeout(function () { if (loader.parentNode) loader.remove(); }, 900); } }
+  function hideLoader() { if (loader) { loader.classList.add('done'); setTimeout(function () { if (loader.parentNode) loader.remove(); }, window.__loaderOutMs || 900); } }
 
   window.showSimple = function (note, opts) {
     opts = opts || {};
