@@ -23,7 +23,7 @@
 precision highp float;
 attribute vec3 aP; attribute vec4 aQ;
 uniform mat4 uVP; uniform vec3 uEye;
-uniform float uSceneSize, uBookSize, uT, uOpen, uStand, uSwarm, uTurn, uMound, uIn, uOut, uExit, uLant, uPass, uDup, uPx, uStill, uNG, uLift;
+uniform float uScale, uSceneSize, uBookSize, uT, uOpen, uStand, uSwarm, uTurn, uMound, uIn, uOut, uExit, uLant, uPass, uDup, uPx, uStill, uNG, uLift;
 uniform vec4 uAnim; uniform vec3 uAxis;
 uniform vec3 uPal[16];
 varying vec3 vC; varying float vG;
@@ -129,6 +129,7 @@ void main() {
         size *= 1.0 - 0.6 * fall;
       }
     }
+    p *= uScale;
     if (uDup > 0.5) p += (vec3(h(s, 5.1), h(s, 8.3), h(s, 2.9)) - 0.5) * 0.024;
     size = uSceneSize;
     if (uStill < 0.5) {
@@ -147,6 +148,8 @@ void main() {
       if (uOut > 0.0) {
         float g = clamp((uOut * 1.35 - (1.0 - o) * 0.35 - h3 * 0.15) / 0.5, 0.0, 1.0);
         if (g >= 1.0) { hide(); return; }
+        // solid glyphs can't fade (they would go dark against the sky), so they thin out instead
+        if (uPass < 0.5 && h(s, 55.3) < g * 0.9) { hide(); return; }
         float e = g * g;
         float a = h1 * 6.2832 + e * 2.0;
         p += vec3(cos(a) * 0.5, 0.7 + 0.9 * h2, sin(a) * 0.4) * e;
@@ -159,6 +162,7 @@ void main() {
   if (uExit > 0.0 && (kind < 3.5 || kind > 6.5)) {
     // the world is ready: everything lifts apart towards the viewer and fades
     float e = clamp(uExit * 1.5 - h2 * 0.5, 0.0, 1.0); e = e * e;
+    if (e >= 0.98 || (uPass < 0.5 && h(s, 61.7) < e)) { hide(); return; }   // (thin out, never go dark)
     vec3 d = normalize(p - vec3(0.0, 0.5, 0.0) + (vec3(h1, h2, h3) - 0.5) * 0.3);
     p += (d * 1.1 + vec3(0.0, 0.6, 0.0) + (uEye - p) * 0.12) * e;
     col *= 1.0 - e;
@@ -258,7 +262,7 @@ void main() {
     const mkProg = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; };
     const prog = mkProg(VS, FS), bprog = mkProg(BVS, BFS);
     const U = {}, BU = {};
-    for (const n of ['uSceneSize', 'uBookSize', 'uVP', 'uEye', 'uT', 'uOpen', 'uStand', 'uSwarm', 'uTurn', 'uMound', 'uIn', 'uOut', 'uExit', 'uLant', 'uPass', 'uDup', 'uPx', 'uStill', 'uNG', 'uLift', 'uAnim', 'uAxis', 'uPal', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['uScale', 'uSceneSize', 'uBookSize', 'uVP', 'uEye', 'uT', 'uOpen', 'uStand', 'uSwarm', 'uTurn', 'uMound', 'uIn', 'uOut', 'uExit', 'uLant', 'uPass', 'uDup', 'uPx', 'uStill', 'uNG', 'uLift', 'uAnim', 'uAxis', 'uPal', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
     for (const n of ['uRes', 'uT', 'uProg', 'uFade', 'uLineY', 'uCy']) BU[n] = gl.getUniformLocation(bprog, n);
 
     const SPEED = cfg.speed || 1;   // (?bookspeed=N, for tests)
@@ -406,7 +410,11 @@ void main() {
       pk.head.scenes.forEach((s, k) => {
         if (k >= MAXS) return;
         let sc = scenes[k];
-        if (!sc) { sc = scenes[k] = { id: s.id, name: s.name, n: 0, anim: s.anim || null, off: base.scenes + k * SCAP }; }
+        if (!sc) {
+          // a narrow or low place is drawn bigger, up to what the page and the frame hold
+          const e = s.ext || [1.35, 1.7, 0.95];
+          sc = scenes[k] = { id: s.id, name: s.name, n: 0, anim: s.anim || null, off: base.scenes + k * SCAP, scale: Math.max(1, Math.min(1.35, 1.6 / e[0], 1.15 / e[2], 2.2 / e[1])) };
+        }
         const take = Math.min(s.n, SCAP - sc.n, hi ? Infinity : (low ? 3000 : s.n));
         jobs.push({ sc, pk, B, from, count: take, done: 0 });
         from += s.n;
@@ -499,7 +507,9 @@ void main() {
     const T_COND = 3.0, T_HOLD = 1.0, T_OPEN = 2.4;
     const T_IN = 2.8, T_SHOW = 5.2, T_OUT = 1.9, T_TURN = 1.5;
     let clock = 0, pval = 0, progShown = 0, lantShown = 2, msgSince = 0, lastP = 0;
-    let done = false, doneAt = 0, doneReal = 0, exitK = 0;
+    // the exit runs on its own clock, which moves only while the page answers (a heartbeat each 100 ms):
+    // the page fades #loader on the world's frames (js/reveal.js), so if it stalls the two wait together
+    let done = false, doneAt = 0, exitMs = 0, lastHb = 0, exitK = 0;
     let cur = -1, curAt = 0, prev = -1, prevAt = 0, turnAt = -10, idx = 0;
     let ptrX = 0, ptrY = 0, ptrSX = 0, ptrSY = 0;
     const S = { open: 0, stand: 1, swarm: 0, mound: 0 };
@@ -521,7 +531,8 @@ void main() {
       if (d.type === 'p') { if (d.p > pval) { pval = d.p; msgSince = clock; } }
       else if (d.type === 'size') resize(d.w, d.h, d.dpr);
       else if (d.type === 'ptr') { ptrX = d.x; ptrY = d.y; }
-      else if (d.type === 'done') { if (!done) { done = true; doneAt = clock; doneReal = performance.now(); pval = 1; } }
+      else if (d.type === 'done') { if (!done) { done = true; doneAt = clock; lastHb = performance.now(); pval = 1; } }
+      else if (d.type === 'hb') lastHb = performance.now();
       else if (d.type === 'stop') { alive = false; }
     }
 
@@ -529,12 +540,15 @@ void main() {
     let last = performance.now(), lastDraw = 0;
     const stats = { frames: 0, maxGap: 0, over50: 0, over33: 0, start: performance.now(), sum: 0, long: [] };
     let lastStat = performance.now(), step30 = small, lateRun = 0;
+    // when frames run slow (the page is busy on the same GPU) the loader does less, rather than stutter:
+    // tier 1 draws each place once instead of twice, tier 2 also steps down to a steady 20 fps
+    let tier = 0, winSum = 0, winN = 0, tierAt = 0;
     function drawRange(first, count) {
       if (count <= 0) return;
       gl.drawArrays(gl.POINTS, first, count);
     }
     function sceneUniforms(sc, inK, outK) {
-      gl.uniform1f(U.uIn, inK); gl.uniform1f(U.uOut, outK);
+      gl.uniform1f(U.uIn, inK); gl.uniform1f(U.uOut, outK); gl.uniform1f(U.uScale, sc.scale);
       const a = sc.anim;
       if (a && a.type === 'spin') { gl.uniform4f(U.uAnim, 1, a.c[0], a.c[1], a.c[2]); const l = Math.hypot(a.axis[0], a.axis[1], a.axis[2]) || 1; gl.uniform3f(U.uAxis, a.axis[0] / l, a.axis[1] / l, a.axis[2] / l); }
       else if (a && a.type === 'petal') gl.uniform4f(U.uAnim, 2, 0, 0, 0);
@@ -546,26 +560,29 @@ void main() {
       if (!alive) { const ext = gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); return; }
       raf(frame);
       const gap = now - last;
-      if (step30 && now - lastDraw < 30) return;   // phones: a steady 30 fps
+      if ((tier > 1 && now - lastDraw < 47) || (step30 && now - lastDraw < 30)) return;   // phones: a steady 30 fps
       last = now;
       if (lastDraw) {
         const g = now - lastDraw;
         stats.frames++; stats.sum += g; if (g > stats.maxGap) stats.maxGap = g; if (g > 50) stats.over50++; if (g > 34) stats.over33++;
-        if (g > 400 && stats.long.length < 40) stats.long.push([Math.round(performance.timeOrigin + now - g), Math.round(g)]);   // (long gaps, for the tests)
+        if (g > 400 && stats.long.length < 300) stats.long.push([Math.round(performance.timeOrigin + now - g), Math.round(g)]);   // (long gaps, for the tests)
         // a desktop that can't hold 60 drops to a steady 30
         if (!step30) { lateRun = g > 24 ? lateRun + 1 : Math.max(0, lateRun - 0.25); if (lateRun > 20) step30 = true; }
+        winSum += Math.min(g, 400); winN++;
+        if (winSum > 1500) { if (tier < 2 && winSum / winN > (tier ? 60 : 48) && now - tierAt > 2000) { tier++; tierAt = now; } winSum = 0; winN = 0; }
       }
       const rdt = lastDraw ? (now - lastDraw) / 1000 : 1 / 60;
+      rdtMs = rdt * 1000;
       lastDraw = now;
       const dt = Math.max(0, Math.min(rdt, 0.05)) * SPEED;
       clock += dt;
-      if (now - lastStat > 1000) { lastStat = now; post({ type: 'stats', frames: stats.frames, maxGap: Math.round(stats.maxGap), over50: stats.over50, over33: stats.over33, fps: Math.round(1000 * stats.frames / Math.max(1, stats.sum)), mode: step30 ? 30 : 60, glyphs: drawnGlyphs, long: stats.long }); }
+      if (now - lastStat > 1000) { lastStat = now; post({ type: 'stats', frames: stats.frames, maxGap: Math.round(stats.maxGap), over50: stats.over50, over33: stats.over33, fps: Math.round(1000 * stats.frames / Math.max(1, stats.sum)), mode: tier > 1 ? 20 : step30 ? 30 : 60, tier, glyphs: drawnGlyphs, long: stats.long, clock: +clock.toFixed(2), scene: cur, exitK }); }
       if (jobs.length) runJobs(small ? 3 : 4);
       update(dt);
       if (still) { const key = Math.round(progShown * 16) + W * 7 + H + (cur >= 0 ? 1000 : 0) + (done ? 5000 : 0); if (key === drawnKey) return; drawnKey = key; }
       draw();
     }
-    let camD = 5, camYaw = 0, camEl = 0.4, tx = 0, ty = 0.8;
+    let camD = 5, camYaw = 0, camEl = 0.4, tx = 0, ty = 0.8, rdtMs = 16;
     function update(dt) {
       const t = clock;
       // progress shown: eases up to the real one, and creeps a little while a step runs long
@@ -581,7 +598,7 @@ void main() {
       } else {
         S.swarm = Math.min(1, t / T_COND);
         const to = (t - T_COND - T_HOLD) / T_OPEN;
-        S.stand = 1 - ease(to * 1.1);
+        S.stand = 1 - ease(to);
         S.open = ease(to * 1.15 - 0.15);
         if (done && to < 1) { S.swarm = 1; }
         // the chain: the first place rises once the book lies open, then each holds a while
@@ -592,7 +609,7 @@ void main() {
         S.mound = cur >= 0 ? Math.min(1, (t - curAt) / 2.2 + (idx > 1 ? 1 : 0)) : 0;
       }
       // the camera: slow drift round the book; low and close on the shut book, higher once it opens
-      const o = still ? 1 : ease((t - T_COND - T_HOLD) / (T_OPEN + 1));
+      const o = still ? 1 : ease((t - T_COND - T_HOLD) / T_OPEN);
       ptrSX += (ptrX - ptrSX) * (1 - Math.exp(-dt * 2)); ptrSY += (ptrY - ptrSY) * (1 - Math.exp(-dt * 2));
       // (a phone fits the open book's width, edge to edge; a wide screen its height)
       const fit = aspect < 1 ? 1.62 / (Math.tan(fovY / 2) * aspect) : 1.9 / Math.tan(fovY / 2) / Math.min(1.25, aspect * 0.75);
@@ -603,8 +620,8 @@ void main() {
       camEl = (still ? 0.5 : 0.12 + 0.38 * o + 0.04 * Math.sin(t * 0.07)) - ptrSY * 0.05;
       tx = 0; ty = 0.95 * (1 - o) + (aspect < 1 ? 1.25 : 0.72) * o;
       if (done) {
-        // (on the wall clock, not the scene's: it keeps time with #loader's fade even if frames are slow)
-        exitK = still ? 1 : Math.max(0, Math.min(1, (performance.now() - doneReal - 250) / 1900));
+        if (performance.now() - lastHb < 350) exitMs += Math.min(100, rdtMs);
+        exitK = still ? 1 : Math.max(0, Math.min(1, (exitMs - 250) / 1900));
         const e = ease(exitK);
         d *= 1 - 0.28 * e; ty += 0.25 * e; camEl -= 0.05 * e;
       }
@@ -625,7 +642,7 @@ void main() {
       gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.disableVertexAttribArray(lP); gl.disableVertexAttribArray(lQ);
       gl.enableVertexAttribArray(lV); gl.vertexAttribPointer(lV, 2, gl.FLOAT, false, 0, 0);
       gl.uniform2f(BU.uRes, canvas.width, canvas.height); gl.uniform1f(BU.uT, t); gl.uniform1f(BU.uProg, progShown);
-      gl.uniform1f(BU.uFade, 1 - 0.6 * ease(exitK)); gl.uniform1f(BU.uLineY, lineY); gl.uniform1f(BU.uCy, aspect < 1 ? 0.55 : 0.52);
+      gl.uniform1f(BU.uFade, 1 - 0.35 * ease(exitK)); gl.uniform1f(BU.uLineY, lineY); gl.uniform1f(BU.uCy, aspect < 1 ? 0.55 : 0.52);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.disableVertexAttribArray(lV);
       // the points
@@ -640,11 +657,11 @@ void main() {
       const live = [];
       if (cur >= 0 && scenes[cur]) {
         let inK = still ? 1 : Math.min(1, Math.max(0, (t - curAt) / T_IN));
-        if (done && !still) inK = Math.min(1, inK + Math.max(0, performance.now() - doneReal) / 600);
+        if (done && !still) inK = Math.min(1, inK + exitMs / 600);
         live.push([scenes[cur], inK, 0]);
       }
       if (!still && prev >= 0 && scenes[prev] && t - prevAt < T_OUT + 0.1) live.push([scenes[prev], 1, Math.min(1, (t - prevAt) / T_OUT)]);
-      const dups = low ? 1 : 2;
+      const dups = low || tier > 0 ? 1 : 2;
       let n = 0;
       for (const pass of PASSES) {
         // 3 depth splats (no colour), 0 the solid glyphs (depth-tested), 2 their glow (added light); 1 the lanterns and dust

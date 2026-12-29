@@ -57,12 +57,12 @@
 `;
   document.head.appendChild(css);
   root.classList.add('bk');
-  const cap = document.createElement('div'); cap.className = 'bk-cap'; cap.setAttribute('aria-hidden', 'true');
-  const name = document.createElement('div'); name.className = 'bk-name';
+  const cap = document.createElement('div'); cap.className = 'bk-cap';
+  const name = document.createElement('div'); name.className = 'bk-name'; name.setAttribute('aria-hidden', 'true');
   const msgEl = root.querySelector('.msg');
   // (the progress hairline is drawn in the scene, between the name and the step)
   cap.append(name);
-  if (msgEl) { msgEl.setAttribute('aria-hidden', 'false'); cap.append(msgEl); }
+  if (msgEl) cap.append(msgEl);   // (still inside #loader, its live region)
   root.appendChild(cap);
   let cv = document.createElement('canvas');
   cv.id = 'loader-art'; cv.setAttribute('aria-hidden', 'true');
@@ -142,6 +142,7 @@
     const m = window.__loadMsg;
     if (m && m !== sentMsg) { sentMsg = m; if (msgEl) msgEl.textContent = m; }
     if (root.classList.contains('done') && !sentDone) { sentDone = true; send({ type: 'done' }); }
+    else if (sentDone) send({ type: 'hb' });   // (the exit moves on only while the page answers)
   }
   const poll = setInterval(() => {
     if (!document.documentElement.contains(root)) { clearInterval(poll); stop(); return; }

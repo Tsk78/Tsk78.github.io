@@ -53,8 +53,8 @@ function liftLoader() {
   revealed = true;
   if (!el || el.classList.contains('done')) return;
   window.__loadP = 1; window.__loadMsg = 'Waking the ronin';   // (the last step shows before the panel says rendering)
-  requestAnimationFrame(() => { el.classList.add('done'); reveal.start(); });   // the camera glides in under the loader's exit (../../js/reveal.js)
-  setTimeout(() => el.remove(), window.__loaderOutMs || (reducedMotion ? 700 : 1500));   // (../../js/loader.js says how long its exit takes)
+  requestAnimationFrame(() => { el.classList.add('done'); reveal.start(el); });   // the loader fades over the world's first frames as the camera glides in (../../js/reveal.js)
+  setTimeout(() => el.remove(), 20000);   // (only if the world never draws)
 }
 
 // ------------------------------------------------------------------ events

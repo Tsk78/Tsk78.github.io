@@ -7,7 +7,8 @@
 // uint32 positions (x, y, z at 10 bits each inside header.box) and one byte
 // per point: class << 5 | brightness (0..31). Classes: 0 stone, 1 wood,
 // 2 foliage, 3 pale, 4 water, 5 lit, 6 rune, 7 the scene's animated part
-// (header anim: spin about an axis, or falling petals).
+// (header anim: spin about an axis, or falling petals). Header ext: the
+// scene's half-width, height and half-depth.
 // Run from the repo root with the site served on :8768:
 //   python3 -m http.server 8768 &  node tools/glyph-book/bake.mjs
 import fs from 'fs';
@@ -44,7 +45,7 @@ const tweaks = Object.fromEntries(process.argv.slice(3).map((a) => a.split('='))
 
 const q = (v, a, b) => Math.max(0, Math.min(1023, Math.round((v - a) / (b - a) * 1023)));
 function pack(scenes, key, from, n) {
-  const header = { v: 1, box: BOX, scenes: scenes.map((s) => ({ id: s.id, name: s.name, n, anim: s.anim })) };
+  const header = { v: 1, box: BOX, scenes: scenes.map((s) => ({ id: s.id, name: s.name, n, anim: s.anim, ext: s.ext })) };
   let js = Buffer.from(JSON.stringify(header));
   const pad = (4 - (js.length % 4)) % 4; js = Buffer.concat([js, Buffer.alloc(pad, 32)]);
   const total = n * scenes.length, pos = new Uint32Array(total), col = new Uint8Array(total);
@@ -73,7 +74,7 @@ for (const [world, list] of Object.entries(WORLDS)) {
     if (tweaks[s.id] !== undefined) spec.yaw = tweaks[s.id];
     const r = await pg.evaluate((sp) => window.bake(sp), spec);
     console.log(world, s.id, r.pts.length / 5, 'points', r.anim ? JSON.stringify(r.anim) : '');
-    scenes.push({ ...s, pts: r.pts, anim: r.anim || undefined });
+    scenes.push({ ...s, pts: r.pts, anim: r.anim || undefined, ext: r.ext });
   }
   const lo = pack(scenes, world, 0, LO), hi = pack(scenes, world, LO, HI);
   fs.writeFileSync(`assets/loader/${world}-lo.bin`, lo);

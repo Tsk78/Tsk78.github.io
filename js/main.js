@@ -1896,14 +1896,18 @@ async function boot() {
   files.tick = null;
   if (why === 'ready') {
     placeRest();
-    await warmUpValley((p) => bar(0.9 + 0.1 * p));
-  } else console.info('[valley] opening at the load cap; the rest streams in behind the intro');
+    await warmUpValley((p) => bar(0.9 + 0.1 * p), Math.max(LOAD_CAP, performance.now() + 20000));   // (late in the cap still gets its warm-up: else the first frames compile it all)
+  } else {
+    // at the cap, warm what is already placed (paced, under the loader) so the
+    // reveal is not one long compile; the rest streams in behind the intro
+    console.info('[valley] opening at the load cap; the rest streams in behind the intro');
+    await warmUpValley((p) => bar(0.9 + 0.1 * p), performance.now() + 20000);
+  }
   window.__valleyReady = { why, at: Math.round(performance.now()) };
   loaderEl.classList.add('done');
-  reveal.start();   // the camera glides in under the loader's exit (js/reveal.js)
-  setTimeout(() => loaderEl.remove(), window.__loaderOutMs || (matchMedia('(prefers-reduced-motion: reduce)').matches ? 700 : 1500));   // (js/loader.js says how long its exit takes)
+  reveal.start(loaderEl);   // the loader fades over the world's first frames as the camera glides in (js/reveal.js)
+  setTimeout(() => loaderEl.remove(), 20000);   // (only if the world never draws)
   window.__worldReady = true;
-  if (why !== 'ready') renderer.compileAsync(scene, camera).catch(() => {});
   last = performance.now();
   requestAnimationFrame(frame);
   if (why === 'ready') window.__allLoaded = true;
@@ -1938,10 +1942,10 @@ function placeRest() {
 // Warm up behind the loading screen (js/warmup.js: textures uploaded, shaders
 // compiled and linked, the scene drawn a part at a time with nothing culled),
 // then one ordinary frame from the opening shot.
-async function warmUpValley(report) {
-  const w = await warmUp({ renderer, scene, camera, ascii, extra: V2 ? [fxPass.scene] : [], target: composer.renderTarget2, report: (k) => report(0.9 * k), deadline: LOAD_CAP });
+async function warmUpValley(report, deadline = LOAD_CAP) {
+  const w = await warmUp({ renderer, scene, camera, ascii, extra: V2 ? [fxPass.scene] : [], target: composer.renderTarget2, report: (k) => report(0.9 * k), deadline });
   await afterFrame();
-  if (performance.now() < LOAD_CAP) composer.render(0);
+  if (performance.now() < deadline) composer.render(0);
   window.__warm = w;
 }
 
