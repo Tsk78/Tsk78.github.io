@@ -85,10 +85,10 @@ def place(src, box, rect):
 def bbox(uv, pad=0.004): return (uv[:, 0].min() - pad, uv[:, 1].min() - pad, uv[:, 0].max() + pad, uv[:, 1].max() + pad)
 def remap(m, sel, fn): m.uv[sel] = fn(m.uv[sel])
 # flat colours
-SW = {}; SWR = (1728, 960, 320, 320)
+SW = {}; SWR = (720, 1840, 300, 120); SWT = 60
 def swatch(name, rgb):
-    i = len(SW); x = SWR[0] + (i % 5) * 64; y = SWR[1] + (i // 5) * 64
-    atlas[y:y + 64, x:x + 64] = rgb; SW[name] = ((x + 32) / AT, (y + 32) / AT); return SW[name]
+    i = len(SW); x = SWR[0] + (i % 5) * SWT; y = SWR[1] + (i // 5) * SWT
+    atlas[y:y + SWT, x:x + SWT] = rgb; SW[name] = ((x + SWT / 2) / AT, (y + SWT / 2) / AT); return SW[name]
 
 def raster(m, sel_tri=None):
     """atlas-space maps of a part: posed position per texel and a coverage mask"""
@@ -194,7 +194,7 @@ def tail(sgn):
     R, C = 15, 8; Gd = []
     for r in range(R):
         t = r / (R - 1); y = 1.035 - (1.035 - 0.5) * t ** 0.9
-        x0 = 0.004 + 0.022 * ss(0.12, 1, t); x1 = 0.168 - 0.085 * t ** 1.2 + 0.012 * np.sin(t * 3.0)
+        x0 = 0.004 + 0.022 * ss(0.12, 1, t); x1 = 0.168 * WAIST_K - 0.065 * t ** 1.2 + 0.012 * np.sin(t * 3.0)
         row = []
         for c in range(C):
             u = c / (C - 1); x = x0 + (x1 - x0) * u
@@ -238,7 +238,7 @@ def blob(c, r, n=8, squash=(1, 1, 0.45)):
     for i in range(n): a = i / n * 2 * np.pi; P.append(c + np.array([np.cos(a) * r, np.sin(a) * r, 0]))
     for i in range(n): tri.append((0, 1 + (i + 1) % n, 1 + i))
     return np.array(P), tri
-for sx in (-0.045, 0.045):
+for sx in (-0.04, 0.04):
     bp, bt = blob(np.array([sx, 1.028, back_z(abs(sx), 1.028) - 0.002]), 0.011)
     w = np.tile(near_w(bp[0]), (len(bp), 1))
     tails = merge([tails, raw_mesh(bp, bt, [uv_silk] * len(bp), w, (0, 0, 0.75))])
@@ -301,90 +301,7 @@ hat = raw_mesh(hp, htri, huv, hw, (0.0, 0, 0.5))      # silk plush: a soft sheen
 parts['hat'] = hat
 
 # ------------------------------------------------------------- head
-skin_src = load(f'{A.npm}/skins/middleage_caucasian_male/textures/middleage_lightskinned_male_diffuse.png')
-hl = islands(head); hi = {}
-for l in np.unique(hl):
-    s = hl == l; hi[l] = dict(sel=s, n=int((hl[head.tri[:, 0]] == l).sum()), c=head.P[s].mean(0), bb=bbox(head.uv[s]))
-main = max(hi.values(), key=lambda d: d['n'])
-mouth = [d for d in hi.values() if d['n'] > 100 and d is not main and abs(d['c'][0]) < 0.01 and d['c'][1] > 1.47]
-sockets = [d for d in hi.values() if d['n'] > 100 and abs(d['c'][0]) > 0.015]
-neckI = [d for d in hi.values() if d['n'] > 100 and d['c'][1] < 1.47]
-kill = np.zeros(len(head.P), bool)
-for d in mouth: kill |= d['sel']
-for d in hi.values():
-    if d['n'] <= 100: kill |= d['sel']
-head_uv0 = head.uv.copy()
-RH = (1024, 0, 704, 1344)
-remap(head, main['sel'], place(skin_src, main['bb'], RH))
-for d in neckI: remap(head, d['sel'], place(skin_src, d['bb'], (1728, 576, 320, 168)))
-sb = (min(d['bb'][0] for d in sockets), min(d['bb'][1] for d in sockets), max(d['bb'][2] for d in sockets), max(d['bb'][3] for d in sockets))
-fn = place(skin_src, sb, (1728, 744, 256, 160))
-for d in sockets: remap(head, d['sel'], fn)
-setcol(head, (0, 1, 0.12))
-head = subset(head, ~kill[head.tri].any(1)); parts['head'] = head
-
-# paint the head by position (posed space, metres)
-pos, mk = raster(head)
-ys, xs = np.nonzero(mk & (np.arange(AT)[None, :] >= RH[0]) & (np.arange(AT)[None, :] < RH[0] + RH[2]) & (np.arange(AT)[:, None] < RH[1] + RH[3]))
-p = pos[ys, xs]; ax = np.abs(p[:, 0])
-eye = parts['eyes'].P[parts['eyes'].P[:, 0] > 0].mean(0); EY = eye[1]
-lipU = LAND['lipU']
-es = (np.abs(head.P[:, 0]) > 0.074) & (head.P[:, 1] > 1.47)      # the ears' outer rims stand clear of the skull
-earv = np.abs(head.P)[es]; earv[:, 2] = head.P[es, 2]
-ear_lo, ear_hi = earv.min(0) - np.array([0, 0.012, 0.006]), earv.max(0) + np.array([0, 0.004, 0.004])
-print('eye', eye.round(3), 'ear', ear_lo.round(3), ear_hi.round(3), 'lipU', lipU.round(3))
-base = atlas[ys, xs].copy()
-# skin: pores, a little blood in the cheeks, nose and ears
-pore = vnoise(p, (900, 900, 900)) - 0.5
-skc = base * (1 + 0.05 * pore[:, None])
-flush = np.exp(-(((ax - 0.045) / 0.022) ** 2 + ((p[:, 1] - (EY - 0.032)) / 0.02) ** 2)) * (p[:, 2] > 0.06) * 0.14 \
-      + np.exp(-((ax / 0.014) ** 2 + ((p[:, 1] - (EY - 0.035)) / 0.014) ** 2)) * (p[:, 2] > 0.13) * 0.12 + ((ax > ear_lo[0] - 0.002) & (p[:, 1] > ear_lo[1])) * 0.10
-skc = skc * (1 - flush[:, None]) + skc * np.array([1.08, 0.72, 0.66]) * flush[:, None]
-# beard shadow on the jaw and upper lip
-shade = ss(lipU[1] + 0.012, lipU[1] - 0.012, p[:, 1]) * ss(0.0, 0.05, p[:, 2]) * (1 - np.exp(-((ax / 0.022) ** 2 + ((p[:, 1] - (lipU[1] - 0.012)) / 0.011) ** 2)))
-skc = skc * (1 - 0.13 * shade[:, None]) + np.array([0.33, 0.33, 0.36]) * 0.13 * shade[:, None]
-atlas[ys, xs] = np.clip(skc, 0, 1)
-# hair: dark, greying at the temples; the hairline by azimuth round the head
-def hair_at(p):
-    """0..1: how much of each point of the head (posed space) is under hair; also the sideburn part and the azimuth"""
-    ax = np.abs(p[:, 0])
-    phi = np.degrees(np.arctan2(ax, p[:, 2] - zc))
-    ET = ear_hi[1] + 0.001
-    line = np.interp(phi, [0, 25, 50, 68, 80, 100, 112, 128, 150, 180], [EY + 0.068, EY + 0.068, EY + 0.05, EY + 0.036, ET, ET, EY - 0.01, EY - 0.05, EY - 0.066, EY - 0.07])
-    jit = (vnoise(p, (70, 25, 70)) - 0.5) * 0.008 + (vnoise(p, (700, 60, 700)) - 0.5) * 0.004
-    is_ear = (ax > 0.0715) & (p[:, 1] > ear_lo[1] - 0.003) & (p[:, 1] < ear_hi[1] - 0.003) & (p[:, 2] < ear_hi[2] + 0.003) & (p[:, 2] > ear_lo[2] + 0.005)
-    hair = ss(-0.003, 0.003, p[:, 1] - line + jit)
-    # sideburns, down in front of the ear to the lobe
-    sb_ = ss(ear_hi[2] - 0.002, ear_hi[2] + 0.003, p[:, 2]) * ss(ear_hi[2] + 0.021, ear_hi[2] + 0.013, p[:, 2] + jit) * ss(ear_lo[1] + 0.016, ear_lo[1] + 0.026, p[:, 1] + jit) * (p[:, 1] < EY + 0.045) * (ax > 0.045)
-    return np.maximum(hair, sb_) * (~is_ear), sb_, phi
-hair, sb_, phi = hair_at(p)
-# (hair is matt: the vertices under it leave the skin's sheen and scatter behind)
-hv = hair_at(head.P)[0]
-head.col = head.col * (1 - hv[:, None]) + np.array([0.0, 0.12, 0.0]) * hv[:, None]
-strand = vnoise(p, (1500, 90, 1500)) * 0.6 + vnoise(p, (600, 30, 600)) * 0.4
-grey = np.clip(ss(35, 70, phi) * ss(140, 100, phi) * ss(EY + 0.075, EY + 0.0, p[:, 1]) * 0.8 + sb_ * ss(EY + 0.04, EY + 0.02, p[:, 1]) * 0.45, 0, 0.9) * (0.4 + 0.9 * vnoise(p, (900, 60, 900)))
-hc_ = (np.array([0.1, 0.082, 0.07])[None] * (0.55 + 0.9 * strand[:, None])) * (1 - grey[:, None]) + np.array([0.5, 0.5, 0.52])[None] * (0.5 + 0.7 * strand[:, None]) * grey[:, None]
-atlas[ys, xs] = atlas[ys, xs] * (1 - hair[:, None] * 0.96) + hc_ * hair[:, None] * 0.96
-# eyebrows: an arc over each eye, fuller at the nose and thin at the temple
-u = np.clip((ax - 0.008) / 0.05, 0, 1)
-by = EY + 0.0185 + 0.0065 * np.sin(u * np.pi * 0.7) - 0.003 * u * u
-th = 0.0058 - 0.003 * u
-bst = vnoise(p, (500, 1800, 500)) * 0.6 + vnoise(p, (2000, 3000, 2000)) * 0.4
-brow = ss(th, th * 0.15, np.abs(p[:, 1] - by)) * ss(0.006, 0.013, ax) * ss(0.057, 0.047, ax) * (p[:, 2] > 0.09) * (0.45 + 0.75 * bst)
-blend_c = np.array([0.16, 0.13, 0.11]) * (1 - 0.3 * u[:, None]) + np.array([0.4, 0.4, 0.4]) * 0.3 * u[:, None]
-atlas[ys, xs] = atlas[ys, xs] * (1 - np.clip(brow, 0, 0.85)[:, None]) + blend_c * np.clip(brow, 0, 0.85)[:, None]
-# the moustache: full under the nose, following the lip out to the corners
-mu = np.clip(ax / 0.036, 0, 1)
-my = lipU[1] + 0.0085 - 0.009 * mu ** 1.8
-mth = 0.0078 * (1 - 0.6 * mu ** 2)
-mst = vnoise(p, (2200, 400, 700)) * 0.6 + vnoise(p, (900, 200, 300)) * 0.4
-mo = ss(mth, mth * 0.3, np.abs(p[:, 1] - my)) * ss(0.037, 0.031, ax) * (p[:, 2] > 0.1) * (0.55 + 0.6 * mst)
-mcol = np.array([0.13, 0.105, 0.09])[None] * (0.6 + 0.8 * mst[:, None]) * 0.7 + np.array([0.5, 0.5, 0.52])[None] * 0.3 * (0.3 + mst[:, None])
-atlas[ys, xs] = atlas[ys, xs] * (1 - np.clip(mo, 0, 0.93)[:, None]) + mcol * np.clip(mo, 0, 0.93)[:, None]
-# a dark line where the lids meet the eye (lashes)
-de = np.sqrt((ax - eye[0]) ** 2 + (p[:, 1] - eye[1]) ** 2 * 3.2 + (p[:, 2] - eye[2]) ** 2 * 0.2)
-lash = ss(0.0145, 0.012, de) * (p[:, 2] > eye[2] - 0.004) * 0.4
-atlas[ys, xs] = atlas[ys, xs] * (1 - lash[:, None]) + np.array([0.1, 0.07, 0.06]) * lash[:, None]
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'face.py')).read())
 
 # ------------------------------------------------------------- hands: kid gloves
 hands = parts['hands']; gl_ = islands(hands)
@@ -402,19 +319,15 @@ setcol(hands, (0.12, 0, 0.3)); parts['hands'] = hands
 # ------------------------------------------------------------- shoes and eyes
 shoes = parts['shoes']
 shoe_src = load(f'{A.npm}/proxies/clothes/shoes03/textures/shoes03_diffuse.png')
-shoes.uv = place(shoe_src, (0, 0, 1, 1), (1728, 0, 320, 320))(shoes.uv); setcol(shoes, (0, 0, 0.82))
+shoes.uv = place(shoe_src, (0, 0, 1, 1), (0, 1504, 320, 320))(shoes.uv); setcol(shoes, (0, 0, 0.82))
 eyes = parts['eyes']
 eye_src = load(f'{A.mh}/eyes/materials/brown_eye.png')
-# amber-hazel irises (the automaton's amber eyes, kept as a man's)
-el = eye_src.mean(-1, keepdims=True); sat = eye_src.max(-1, keepdims=True) - eye_src.min(-1, keepdims=True)
-iris = np.clip((sat - 0.1) / 0.1, 0, 1) * np.clip((0.6 - el) / 0.1, 0, 1)
-amber = np.clip(el / 0.2, 0, 1.25) * np.array([0.8, 0.52, 0.2])
-eye_src = eye_src * (1 - iris) + amber * iris
-eyes.uv = place(eye_src, (0, 0, 1, 1), (1728, 320, 256, 256))(eyes.uv); setcol(eyes, (0, 0, 0.93))
+eye_src = paint_eyes(eye_src)      # face.py
+eyes.uv = place(eye_src, (0, 0, 1, 1), (328, 1504, 384, 384))(eyes.uv); setcol(eyes, (0, 0, 0.93))
 
 # ------------------------------------------------------------- export
 lift = -min(m.P[:, 1].min() for m in parts.values())
-meta = {'bones': BONES, 'lift': float(lift), 'height': float(parts['hat'].P[:, 1].max() + lift), 'head_top': float(parts['head'].P[:, 1].max()), 'hat_brim': HB, 'parts': {},
+meta = {'face': meta_face, 'bones': BONES, 'lift': float(lift), 'height': float(parts['hat'].P[:, 1].max() + lift), 'head_top': float(parts['head'].P[:, 1].max()), 'hat_brim': HB, 'parts': {},
         'land': {k: v.round(4).tolist() for k, v in LAND.items()}}
 blob = b''
 for n, m in parts.items():
@@ -427,8 +340,9 @@ for n, m in parts.items():
     meta['parts'][n] = d
     print(n, d['verts'], d['tris'])
 meta['ibm'] = IBM.transpose(0, 2, 1).reshape(-1).round(7).tolist()
-meta['nodes'] = rj['nodes']; meta['root'] = rj['scenes'][0]['nodes'][0]; meta['joints'] = skin['joints']
+meta['nodes'] = NODES2; meta['root'] = rj['scenes'][0]['nodes'][0]; meta['joints'] = skin['joints']
 json.dump(meta, open(f'{A.out}/parts.json', 'w')); open(f'{A.out}/parts.bin', 'wb').write(blob)
 im = Image.fromarray((np.clip(atlas, 0, 1) * 255 + 0.5).astype(np.uint8))
 im.save(f'{A.out}/atlas_2k.png')
+Image.fromarray((np.clip(skin_detail, 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{A.out}/skin_2k.png')
 print('lift', lift, 'height', meta['height'])

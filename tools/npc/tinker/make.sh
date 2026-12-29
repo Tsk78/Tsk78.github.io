@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuilds runemere/models/life/tinker.glb and its two atlases.
+# Rebuilds runemere/models/life/tinker.glb, its two atlases and the head's two detail textures.
 #   bash tools/npc/tinker/make.sh <work dir>      (from the repo root; needs git, node, npm, python3 with numpy and Pillow)
 # The inputs are MakeHuman's CC0 assets (see runemere/models/life/CREDITS.txt).
 # They are data only: nothing that comes with them is run.
@@ -19,5 +19,5 @@ if [ ! -d "$W/node/node_modules/gltfpack" ]; then mkdir -p "$W/node"; (cd "$W/no
 python3 -I "$T/build_tinker.py" --mh "$W/mhdata" --npm "$W/npm/package/public/data" --rig "$R/assets/knight/body.glb" --out "$W/build"
 NODE_PATH="$W/node/node_modules" node "$T/pack.cjs" "$W/build" "$W/build/tinker_raw.glb"
 "$W/node/node_modules/.bin/gltfpack" -i "$W/build/tinker_raw.glb" -o "$R/runemere/models/life/tinker.glb" -cc -kn -ke -kv -vp 14 -vtf -vn 8
-python3 -I "$T/textures.py" "$W/build/atlas_2k.png" "$R/runemere/models/life"
+python3 -I "$T/textures.py" "$W/build" "$R/runemere/models/life"
 ls -la "$R/runemere/models/life" | grep tinker

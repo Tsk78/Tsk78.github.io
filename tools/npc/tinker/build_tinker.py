@@ -16,12 +16,17 @@ What it does:
      height); a transform per bone takes MakeHuman's pose (arms out, forearms
      forward, legs apart) to the rig's bind pose, joint to joint, and linear
      blend skinning with the collapsed weights bakes the mesh there
+     (skeleton.py first gives him his own joints on the rig's bones; hands.py
+     curls the fingers and turns the forearm on the base mesh)
   3. the clothes: MakeHuman's proxies (suit, shoes) fitted to the man by their
      own vertex references, weights taken from the body under them
-  4. stage2.py: the tailcoat cut, tails, hat, chain, pocket square, gloves,
-     the atlas and what is painted on it
-Writes <out>/parts.json + parts.bin (each part in the rig's bind space) and
-<out>/atlas_2k.png; pack.cjs simplifies and merges them into the GLB.
+  4. anatomy.py: the tailoring, done in the standing pose (waist, back,
+     shoulder line, sleeves, trouser legs) and taken back to the bind pose
+  5. stage2.py: the tailcoat cut, tails, hat, chain, pocket square, gloves,
+     the atlas; face.py: the head's place in it and everything painted there
+Writes <out>/parts.json + parts.bin (each part in the rig's bind space),
+<out>/atlas_2k.png and <out>/skin_2k.png (the head's detail texture);
+pack.cjs simplifies and merges the parts into the GLB.
 """
 import argparse, json, os, sys
 import numpy as np
@@ -42,6 +47,7 @@ BI = {n: i for i, n in enumerate(BONES)}
 a = rj['accessors'][skin['inverseBindMatrices']]; bv = rj['bufferViews'][a['bufferView']]
 IBM = np.frombuffer(rbin, '<f4', a['count'] * 16, bv.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, 4, 4).transpose(0, 2, 1)
 TJ = {n: np.linalg.inv(IBM[i])[:3, 3] for i, n in enumerate(BONES)}   # rest joints (m)
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'skeleton.py')).read())   # his own joints on the rig's bones
 
 # ------------------------------------------------------- the human (dm)
 V, VT, G = load_obj(f'{A.mh}/3dobjs/base.obj')
@@ -75,7 +81,8 @@ def rig_bone(b):
         b = sk['bones'][b]['parent']
     return 'Quadril'
 Wb = np.zeros((NV, len(BONES)))
-for b, lst in json.load(open(f'{A.mh}/rigs/default_weights.mhw'))['weights'].items():
+MHW = json.load(open(f'{A.mh}/rigs/default_weights.mhw'))['weights']
+for b, lst in MHW.items():
     arr = np.array(lst); Wb[arr[:, 0].astype(int), BI[rig_bone(b)]] += arr[:, 1]
 
 S = 0.1   # dm -> m, then scaled so the legs fit the rig
@@ -84,6 +91,7 @@ kneeL, ankL = head_of('lowerleg01.L'), head_of('foot.L')
 g = (TJ['Quadril'][1] - TJ['Pe_E'][1]) / ((hipL[1] - ankL[1]) * S)
 S *= g
 V = V * S
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hands.py')).read())   # relaxed hands, before the clothes are fitted
 hip = (head_of('upperleg01.L') + head_of('upperleg01.R')) / 2
 neck, headj = head_of('neck01'), head_of('head')
 zref = hip[2]
@@ -199,4 +207,5 @@ for n, m in parts.items():
 LAND = {k: (T['Cabeca'] @ np.append(head_of(b) if isinstance(b, str) else b, 1))[:3] for k, b in
         {'eyeL': 'eye.L', 'eyeR': 'eye.R', 'jaw': 'jaw', 'lipU': 'oris05', 'lipL': 'oris01', 'headj': 'head'}.items()}
 print({k: v.round(3).tolist() for k, v in LAND.items()})
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'anatomy.py')).read())   # the tailoring, in the standing pose
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stage2.py')).read())

@@ -69,7 +69,7 @@ const arr = (T, [off, n]) => new T(bin.buffer.slice(bin.byteOffset + off, bin.by
     gl.nodes.push({ name, mesh: gl.meshes.length - 1, ...(skinned ? { skin: 0 } : {}) }); gl.scenes[0].nodes.push(gl.nodes.length - 1);
     console.log(name, 'verts', off, 'tris', I.length / 3); total += I.length / 3;
   }
-  gl.extras = { lift: meta.lift, height: meta.height, hatBrim: meta.hat_brim, headTop: meta.head_top };
+  gl.extras = { lift: meta.lift, height: meta.height, hatBrim: meta.hat_brim, headTop: meta.head_top, skin: meta.face };
   gl.scenes[0].extras = gl.extras;
   let o = 0; const parts = [];
   for (let i = 0; i < chunks.length; i++) { const pad = (4 - o % 4) % 4; if (pad) { parts.push(Buffer.alloc(pad)); o += pad; } gl.bufferViews[i].byteOffset = o; parts.push(chunks[i]); o += chunks[i].length; }
