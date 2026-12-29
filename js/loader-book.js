@@ -257,7 +257,7 @@ void main() {
   const BVS = `attribute vec2 aV; varying vec2 vU; void main() { vU = aV * 0.5 + 0.5; gl_Position = vec4(aV, 0.0, 1.0); }`;
   const BFS = `
 precision mediump float;
-uniform vec2 uRes; uniform float uT, uProg, uFade, uLineY, uCy;
+uniform vec2 uRes; uniform float uT, uProg, uFade, uLineY, uCy, uK;
 varying vec2 vU;
 float hs(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
@@ -272,15 +272,15 @@ void main() {
   c *= 1.0 - 0.75 * smoothstep(0.25, 0.85, length(v * vec2(1.0, 1.15)));
   c += (hs(px + fract(uT) * 91.0) - 0.5) * 0.012;
   // the progress line: a hairline of gold that fills, its head glowing
-  float w = min(uRes.x * 0.42, 340.0 * uRes.y / max(uRes.y, 1.0) * (uRes.x > uRes.y ? 1.0 : 0.8));
-  float x = px.x - (uRes.x - w) * 0.5, dy = abs(px.y - uLineY);
+  float w = min(uRes.x * 0.42, 340.0 * uK * (uRes.x > uRes.y ? 1.0 : 0.8));
+  float x = px.x - (uRes.x - w) * 0.5, dy = abs(px.y - uLineY) / uK;
   float glow = 0.0;
   if (x > -40.0 && x < w + 40.0) {
     float in1 = step(0.0, x) * step(x, w);
     float lit = step(x, w * uProg);
     float line = in1 * smoothstep(1.4, 0.3, dy);
     c += line * mix(vec3(0.12, 0.07, 0.18), vec3(1.0, 0.78, 0.42), lit);
-    vec2 hd = vec2(x - w * uProg, dy);
+    vec2 hd = vec2((x - w * uProg) / uK, dy);
     float g = exp(-dot(hd, hd) / 60.0) * step(0.002, uProg);
     c += vec3(1.0, 0.7, 0.35) * g * 0.6; glow = g;
   }
@@ -337,7 +337,7 @@ void main() {
     const prog = mkProg(VS, FS), bprog = mkProg(BVS, BFS);
     const U = {}, BU = {};
     for (const n of ['uMaxPx', 'uScale', 'uSceneSize', 'uBookSize', 'uVP', 'uEye', 'uT', 'uOpen', 'uStand', 'uSwarm', 'uTurn', 'uMound', 'uIn', 'uOut', 'uExit', 'uLant', 'uPass', 'uDup', 'uPx', 'uStill', 'uNG', 'uLift', 'uSpread', 'uPageDim', 'uFore', 'uAnim', 'uAxis', 'uPal', 'uA', 'uGrid']) U[n] = gl.getUniformLocation(prog, n);
-    for (const n of ['uRes', 'uT', 'uProg', 'uFade', 'uLineY', 'uCy']) BU[n] = gl.getUniformLocation(bprog, n);
+    for (const n of ['uRes', 'uT', 'uProg', 'uFade', 'uLineY', 'uCy', 'uK']) BU[n] = gl.getUniformLocation(bprog, n);
 
     const SPEED = cfg.speed || 1;   // (?bookspeed=N, for tests)
     const still = !!cfg.still, small = !!cfg.small, low = small && !!cfg.lowEnd;   // (the low tier is for older phones only)
@@ -678,16 +678,18 @@ void main() {
     let W = cfg.w, H = cfg.h, dpr = cfg.dpr, drawnKey = -2;
     const VP = new Float32Array(16), V = new Float32Array(16), P = new Float32Array(16);
     let fovY = 0.7, pxScale = 1, aspect = 1, lineY = 40;
+    // (res: the share of full resolution drawn; the slow tiers draw fewer pixels, see the frame)
+    let res = 1;
     function resize(w, h, d) {
       W = w; H = h; dpr = d;
-      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      canvas.width = Math.round(W * dpr * res); canvas.height = Math.round(H * dpr * res);
       gl.viewport(0, 0, canvas.width, canvas.height);
       aspect = W / H;
       fovY = aspect < 1 ? 0.9 : 0.68;
       // the glyph's world size: tiny, for a fine grain (a little bigger on phones, which draw fewer)
       const glyph = small ? 0.034 : 0.03;
       pxScale = glyph * canvas.height / 2 / Math.tan(fovY / 2);
-      lineY = (cfg.lineFromBottom || 64) * dpr;
+      lineY = (cfg.lineFromBottom || 64) * dpr * res;
       drawnKey = -1;
       sizeBloom();
     }
@@ -749,8 +751,12 @@ void main() {
     const stats = { frames: 0, maxGap: 0, over50: 0, over33: 0, sum: 0, long: [] };
     let lastStat = performance.now(), step30 = small, lateRun = 0;
     // when frames run slow (the page is busy on the same GPU) the loader does less, rather than stutter:
-    // tier 1 steps down to a steady 20 fps, tier 2 also draws each place with one copy fewer
+    // tier 1 steps down to a steady 20 fps, tier 2 also draws each place with one copy fewer and fewer pixels, tier 3 fewer still
     let tier = cfg.tier != null ? cfg.tier : 0, winSum = 0, winN = 0, tierAt = 0;   // (?booktier=N pins it, for tests)
+    // tiers 2 and 3 draw at 80% and 62% of the resolution: the canvas is scaled up by the page, a
+    // little softer, the same picture; on a GPU shared with a busy page, fewer pixels leave it more room
+    function setRes() { const r = [1, 1, 0.8, 0.62][tier] || 1; if (r !== res) { res = r; resize(W, H, dpr); } }
+    setRes();
     function sceneUniforms(sc, inK, outK) {
       gl.uniform1f(U.uIn, inK); gl.uniform1f(U.uOut, outK); gl.uniform1f(U.uScale, sc.scale);
       const a = sc.anim;
@@ -770,7 +776,7 @@ void main() {
         // a desktop that can't hold 60 drops to a steady 30
         if (!step30) { lateRun = g > 24 ? lateRun + 1 : Math.max(0, lateRun - 0.25); if (lateRun > 20) step30 = true; }
         winSum += Math.min(g, 400); winN++;
-        if (winSum > 1500) { if (tier < 2 && cfg.tier == null && winSum / winN > (tier ? 60 : 48) && now - tierAt > 2000) { tier++; tierAt = now; } winSum = 0; winN = 0; }
+        if (winSum > 1500) { if (tier < 3 && cfg.tier == null && winSum / winN > [48, 60, 75][tier] && now - tierAt > 2000) { tier++; tierAt = now; setRes(); } winSum = 0; winN = 0; }
       }
       const rdt = lastDraw ? (now - lastDraw) / 1000 : 1 / 60;
       rdtMs = rdt * 1000;
@@ -864,7 +870,7 @@ void main() {
       gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.disableVertexAttribArray(lQ); gl.disableVertexAttribArray(lN);
       gl.enableVertexAttribArray(lV); gl.vertexAttribPointer(lV, 2, gl.FLOAT, false, 0, 0);
       gl.uniform2f(BU.uRes, canvas.width, canvas.height); gl.uniform1f(BU.uT, clock); gl.uniform1f(BU.uProg, progShown);
-      gl.uniform1f(BU.uFade, 1 - 0.35 * ease(exitK)); gl.uniform1f(BU.uLineY, lineY); gl.uniform1f(BU.uCy, aspect < 1 ? 0.55 : 0.52);
+      gl.uniform1f(BU.uFade, 1 - 0.35 * ease(exitK)); gl.uniform1f(BU.uLineY, lineY); gl.uniform1f(BU.uCy, aspect < 1 ? 0.55 : 0.52); gl.uniform1f(BU.uK, res);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     let drawnGlyphs = 0;
@@ -896,7 +902,7 @@ void main() {
       // copies of each place's glyphs: three on a desktop, four on a phone (it has fewer points), one fewer when frames run slow
       const dups = Math.max(1, (low ? 3 : small ? 4 : 3) - (tier > 1 ? 1 : 0));
       const spread = small ? 0.021 : 0.017;
-      gl.uniform1f(U.uSceneSize, 1.0); gl.uniform1f(U.uMaxPx, 9 * dpr);
+      gl.uniform1f(U.uSceneSize, 1.0); gl.uniform1f(U.uMaxPx, 9 * dpr * res);
       let n = 0;
       // 3 depth splats (no colour), 0 the solid glyphs (depth-tested); 1 the lanterns and dust (added light)
       for (const pass of [3, 0, 1]) {
